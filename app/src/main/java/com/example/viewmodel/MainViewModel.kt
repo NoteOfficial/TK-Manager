@@ -1,0 +1,1112 @@
+package com.example.viewmodel
+
+import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.ApkSignerEngine
+import com.example.core.ApkSplitMerger
+import com.example.core.ArscParser
+import com.example.core.AtomicBuildPipeline
+import com.example.core.AxmlParser
+import com.example.core.DexInspector
+import com.example.core.InstallResultReceiver
+import com.example.core.RootAndInstallerEngine
+import com.example.core.WorkspaceStorageEngine
+import com.example.core.ZipArchiveEngine
+import com.example.data.AnimationMode
+import com.example.data.AppDatabase
+import com.example.data.AppLanguage
+import com.example.data.AppPreferences
+import com.example.data.BookmarkRecord
+import com.example.data.HistoryRecord
+import com.example.data.PreferencesRepository
+import com.example.data.StorageAccessMode
+import com.example.data.ThemeMode
+import com.example.data.WorkspaceRepository
+import com.example.ui.components.GlassPopupState
+import com.example.ui.theme.TaskVisualState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+
+enum class ActivePane { LEFT, RIGHT }
+
+enum class EditorKind { CODE, AXML, DEX_SMALI, ARSC, HEX }
+
+data class EditorSession(
+    val title: String,
+    val subtitle: String,
+    val kind: EditorKind,
+    val content: String,
+    val filePath: String? = null,
+    val editable: Boolean = false
+)
+
+data class InstalledAppItem(
+    val label: String,
+    val packageName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val isSystem: Boolean,
+    val splitCount: Int,
+    val totalSizeBytes: Long,
+    val appInfo: ApplicationInfo,
+    val icon: Drawable?
+)
+
+data class PendingInstallConfirmation(
+    val paths: List<String>,
+    val displayTitle: String
+)
+
+data class MainUiState(
+    val selectedBottomTab: Int = 0, // 0=TK Manager, 1=ApkSplit, 2=Profile
+    val apkSplitSegment: Int = 0,   // 0=Merger, 1=Functions, 2=Inspector, 3=Apps
+    val hasAllFilesAccess: Boolean = false,
+    val rootAvailable: Boolean = false,
+    val workspaceInitResult: WorkspaceStorageEngine.WorkspaceInitResult? = null,
+    val taskState: TaskVisualState = TaskVisualState.IDLE,
+    val statusBannerText: String = "",
+    // Dual-pane File Manager
+    val activePane: ActivePane = ActivePane.LEFT,
+    val leftPath: String = "",
+    val rightPath: String = "",
+    val leftEntries: List<WorkspaceStorageEngine.FileEntry> = emptyList(),
+    val rightEntries: List<WorkspaceStorageEngine.FileEntry> = emptyList(),
+    val leftSelectedPaths: Set<String> = emptySet(),
+    val rightSelectedPaths: Set<String> = emptySet(),
+    val showHiddenFiles: Boolean = true,
+    // ApkSplit Merger
+    val splitInputPaths: List<String> = emptyList(),
+    val bundleAnalysis: ApkSplitMerger.BundleAnalysis? = null,
+    val selectedSplitIds: Set<String> = emptySet(),
+    val mergeOutputName: String = "merged_app.apk",
+    val autoSignMerged: Boolean = true,
+    val lastMergeResult: ApkSplitMerger.MergeResult? = null,
+    // APK Inspector & Archive Browser
+    val inspectedApkReport: ZipArchiveEngine.ApkFullReport? = null,
+    val archiveListing: ZipArchiveEngine.ArchiveListing? = null,
+    // Installed Apps
+    val installedApps: List<InstalledAppItem> = emptyList(),
+    val isLoadingApps: Boolean = false,
+    val appSearchQuery: String = "",
+    val includeSystemApps: Boolean = false,
+    // Overlays / Modals
+    val editorSession: EditorSession? = null,
+    val glassPopup: GlassPopupState? = null,
+    val pendingInstall: PendingInstallConfirmation? = null,
+    val showPreferencesSheet: Boolean = false,
+    val logoSlotPreviewState: TaskVisualState = TaskVisualState.IDLE
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val prefsRepo = PreferencesRepository(application)
+    private val workspaceRepo = WorkspaceRepository(AppDatabase.getInstance(application))
+
+    val preferences: StateFlow<AppPreferences> = prefsRepo.preferencesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
+
+    val historyRecords: StateFlow<List<HistoryRecord>> = workspaceRepo.historyFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val bookmarks: StateFlow<List<BookmarkRecord>> = workspaceRepo.bookmarksFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _uiState = MutableStateFlow(MainUiState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    val tkTools = TkEngineController(
+        app = application,
+        scope = viewModelScope,
+        workspaceRepo = workspaceRepo,
+        getPrefs = { preferences.value },
+        onPopup = { popup -> _uiState.update { it.copy(glassPopup = popup) } },
+        onTaskState = { st -> _uiState.update { it.copy(taskState = st) } },
+        onRefreshPanes = { refreshBothPanes() }
+    )
+
+    val apkSplitSuite = ApkSplitSuiteController(
+        app = application,
+        scope = viewModelScope,
+        workspaceRepo = workspaceRepo,
+        getPrefs = { preferences.value },
+        onPopup = { popup -> _uiState.update { it.copy(glassPopup = popup) } },
+        onTaskState = { st -> _uiState.update { it.copy(taskState = st) } },
+        onRefreshPanes = { refreshBothPanes() }
+    )
+
+    init {
+        InstallResultReceiver.setStatusCallback { success, message ->
+            viewModelScope.launch {
+                val state = if (success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+                _uiState.update {
+                    it.copy(
+                        taskState = state,
+                        glassPopup = GlassPopupState(
+                            title = if (success) "PackageInstaller" else "Install Failed",
+                            message = message,
+                            taskState = state
+                        )
+                    )
+                }
+                workspaceRepo.logOperation(
+                    "INSTALL",
+                    if (success) "System PackageInstaller" else "Install Failed",
+                    "",
+                    if (success) "SUCCESS" else "WARNING_FAIL",
+                    message
+                )
+            }
+        }
+        bootstrapEnvironment()
+    }
+
+    fun bootstrapEnvironment() {
+        viewModelScope.launch {
+            val prefs = prefsRepo.preferencesFlow.first()
+            val ctx = getApplication<Application>()
+            val (hasStorage, rootOk, initRes) = withContext(Dispatchers.IO) {
+                val perm = WorkspaceStorageEngine.hasAllFilesPermission(ctx)
+                val root = RootAndInstallerEngine.isRootAvailable()
+                val res = WorkspaceStorageEngine.initializeWorkspace(ctx, prefs.customWorkspaceDir)
+                Triple(perm, root, res)
+            }
+
+            val rootPath = initRes.rootPath
+            val defaultRight = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "apks").absolutePath
+            val leftStart = if (prefs.rememberLastPaths && prefs.lastLeftPath.isNotEmpty() && File(prefs.lastLeftPath).exists()) {
+                prefs.lastLeftPath
+            } else {
+                rootPath
+            }
+            val rightStart = if (prefs.rememberLastPaths && prefs.lastRightPath.isNotEmpty() && File(prefs.lastRightPath).exists()) {
+                prefs.lastRightPath
+            } else if (File(defaultRight).exists()) {
+                defaultRight
+            } else {
+                rootPath
+            }
+
+            _uiState.update {
+                it.copy(
+                    hasAllFilesAccess = hasStorage,
+                    rootAvailable = rootOk,
+                    workspaceInitResult = initRes,
+                    leftPath = leftStart,
+                    rightPath = rightStart,
+                    taskState = if (initRes.success) TaskVisualState.IDLE else TaskVisualState.WARNING_FAIL,
+                    statusBannerText = initRes.message
+                )
+            }
+            refreshBothPanes()
+            apkSplitSuite.refreshKeyProfiles()
+            loadInstalledApps()
+        }
+    }
+
+    fun refreshPermissionAndWorkspace() {
+        viewModelScope.launch {
+            val prefs = preferences.value
+            val ctx = getApplication<Application>()
+            val (hasStorage, rootOk, initRes) = withContext(Dispatchers.IO) {
+                val perm = WorkspaceStorageEngine.hasAllFilesPermission(ctx)
+                val root = RootAndInstallerEngine.isRootAvailable()
+                val res = WorkspaceStorageEngine.initializeWorkspace(ctx, prefs.customWorkspaceDir)
+                Triple(perm, root, res)
+            }
+            _uiState.update {
+                it.copy(
+                    hasAllFilesAccess = hasStorage,
+                    rootAvailable = rootOk,
+                    workspaceInitResult = initRes,
+                    taskState = if (initRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
+                    glassPopup = GlassPopupState(
+                        title = "Workspace Initializer",
+                        message = initRes.message,
+                        taskState = if (initRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
+                        details = listOf(
+                            "Root: ${initRes.rootPath}",
+                            "Verified folders: ${initRes.verifiedFolders.size}/11",
+                            if (initRes.failedFolders.isNotEmpty()) "Failed: ${initRes.failedFolders.joinToString()}" else "All 11 folders active"
+                        )
+                    )
+                )
+            }
+            refreshBothPanes()
+        }
+    }
+
+    fun selectBottomTab(index: Int) {
+        _uiState.update { it.copy(selectedBottomTab = index) }
+    }
+
+    fun selectApkSplitSegment(index: Int) {
+        _uiState.update { it.copy(apkSplitSegment = index) }
+    }
+
+    fun setActivePane(pane: ActivePane) {
+        _uiState.update { it.copy(activePane = pane) }
+    }
+
+    fun navigatePane(pane: ActivePane, path: String) {
+        viewModelScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                WorkspaceStorageEngine.listDirectory(path, _uiState.value.showHiddenFiles)
+            }
+            _uiState.update {
+                if (pane == ActivePane.LEFT) {
+                    it.copy(leftPath = path, leftEntries = entries, leftSelectedPaths = emptySet(), activePane = ActivePane.LEFT)
+                } else {
+                    it.copy(rightPath = path, rightEntries = entries, rightSelectedPaths = emptySet(), activePane = ActivePane.RIGHT)
+                }
+            }
+            if (preferences.value.rememberLastPaths) {
+                prefsRepo.update { p ->
+                    if (pane == ActivePane.LEFT) p.copy(lastLeftPath = path) else p.copy(lastRightPath = path)
+                }
+            }
+        }
+    }
+
+    fun navigateUp(pane: ActivePane) {
+        val current = if (pane == ActivePane.LEFT) _uiState.value.leftPath else _uiState.value.rightPath
+        val parent = File(current).parentFile ?: return
+        navigatePane(pane, parent.absolutePath)
+    }
+
+    fun refreshBothPanes() {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val (left, right) = withContext(Dispatchers.IO) {
+                WorkspaceStorageEngine.listDirectory(state.leftPath, state.showHiddenFiles) to
+                    WorkspaceStorageEngine.listDirectory(state.rightPath, state.showHiddenFiles)
+            }
+            _uiState.update {
+                it.copy(leftEntries = left, rightEntries = right)
+            }
+        }
+    }
+
+    fun toggleSelectEntry(pane: ActivePane, path: String) {
+        _uiState.update { st ->
+            if (pane == ActivePane.LEFT) {
+                val next = if (path in st.leftSelectedPaths) st.leftSelectedPaths - path else st.leftSelectedPaths + path
+                st.copy(leftSelectedPaths = next, activePane = ActivePane.LEFT)
+            } else {
+                val next = if (path in st.rightSelectedPaths) st.rightSelectedPaths - path else st.rightSelectedPaths + path
+                st.copy(rightSelectedPaths = next, activePane = ActivePane.RIGHT)
+            }
+        }
+    }
+
+    fun clearSelection(pane: ActivePane) {
+        _uiState.update {
+            if (pane == ActivePane.LEFT) it.copy(leftSelectedPaths = emptySet()) else it.copy(rightSelectedPaths = emptySet())
+        }
+    }
+
+    fun createNewFolder(pane: ActivePane, name: String) {
+        val dir = if (pane == ActivePane.LEFT) _uiState.value.leftPath else _uiState.value.rightPath
+        runWorkspaceTask("NEW_FOLDER", "Create Folder") {
+            WorkspaceStorageEngine.createDirectory(dir, name)
+        }
+    }
+
+    fun createNewFile(pane: ActivePane, name: String) {
+        val dir = if (pane == ActivePane.LEFT) _uiState.value.leftPath else _uiState.value.rightPath
+        runWorkspaceTask("NEW_FILE", "Create File") {
+            WorkspaceStorageEngine.createEmptyFile(dir, name)
+        }
+    }
+
+    fun renameSelected(pane: ActivePane, sourcePath: String, newName: String) {
+        val bak = preferences.value.createBakBackup
+        runWorkspaceTask("RENAME", "Rename Item") {
+            WorkspaceStorageEngine.renameFile(sourcePath, newName, bak)
+        }
+    }
+
+    fun copySelectedToOtherPane(fromPane: ActivePane) {
+        val st = _uiState.value
+        val selected = if (fromPane == ActivePane.LEFT) st.leftSelectedPaths else st.rightSelectedPaths
+        val destDir = if (fromPane == ActivePane.LEFT) st.rightPath else st.leftPath
+        if (selected.isEmpty()) return
+        val prefs = preferences.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val results = withContext(Dispatchers.IO) {
+                selected.map { WorkspaceStorageEngine.copyFileOrDirectory(it, destDir, prefs.preserveFileTimestamp, prefs.createBakBackup) }
+            }
+            val ok = results.all { it.success }
+            val msg = if (ok) "Copied ${results.size} item(s) to $destDir" else results.first { !it.success }.message
+            finishTask("COPY", "Copy Items", destDir, ok, msg, results.map { it.message })
+            refreshBothPanes()
+        }
+    }
+
+    fun moveSelectedToOtherPane(fromPane: ActivePane) {
+        val st = _uiState.value
+        val selected = if (fromPane == ActivePane.LEFT) st.leftSelectedPaths else st.rightSelectedPaths
+        val destDir = if (fromPane == ActivePane.LEFT) st.rightPath else st.leftPath
+        if (selected.isEmpty()) return
+        val prefs = preferences.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val results = withContext(Dispatchers.IO) {
+                selected.map { WorkspaceStorageEngine.moveFileOrDirectory(it, destDir, prefs.preserveFileTimestamp, prefs.createBakBackup) }
+            }
+            val ok = results.all { it.success }
+            val msg = if (ok) "Moved ${results.size} item(s) to $destDir" else results.first { !it.success }.message
+            finishTask("MOVE", "Move Items", destDir, ok, msg, results.map { it.message })
+            clearSelection(fromPane)
+            refreshBothPanes()
+        }
+    }
+
+    fun deleteSelected(pane: ActivePane) {
+        val st = _uiState.value
+        val selected = if (pane == ActivePane.LEFT) st.leftSelectedPaths else st.rightSelectedPaths
+        if (selected.isEmpty()) return
+        val prefs = preferences.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val results = withContext(Dispatchers.IO) {
+                selected.map {
+                    WorkspaceStorageEngine.deleteFileOrMoveToRecycle(
+                        it,
+                        prefs.customWorkspaceDir,
+                        prefs.preventAccidentalDeletion,
+                        true
+                    )
+                }
+            }
+            val ok = results.all { it.success }
+            val msg = if (ok) "Moved ${results.size} item(s) to .recycle/" else results.first { !it.success }.message
+            finishTask("DELETE", "Delete / Recycle", "", ok, msg, results.map { it.message })
+            clearSelection(pane)
+            refreshBothPanes()
+        }
+    }
+
+    fun compressSelectedToZip(pane: ActivePane, archiveName: String) {
+        val st = _uiState.value
+        val selected = if (pane == ActivePane.LEFT) st.leftSelectedPaths.toList() else st.rightSelectedPaths.toList()
+        if (selected.isEmpty()) return
+        val safeName = if (archiveName.endsWith(".zip", true)) archiveName else "$archiveName.zip"
+        val outDir = WorkspaceStorageEngine.getSubfolder(preferences.value.customWorkspaceDir, "Compressed").absolutePath
+        val outPath = File(outDir, safeName).absolutePath
+        runWorkspaceTask("COMPRESS", "Compress ZIP") {
+            ZipArchiveEngine.compressToZip(selected, outPath, 6, null)
+        }
+    }
+
+    fun extractArchiveFile(archivePath: String) {
+        val baseName = File(archivePath).nameWithoutExtension
+        val outDir = File(
+            WorkspaceStorageEngine.getSubfolder(preferences.value.customWorkspaceDir, "Extracted"),
+            baseName
+        ).absolutePath
+        runWorkspaceTask("EXTRACT", "Extract Archive") {
+            ZipArchiveEngine.extractArchive(archivePath, outDir, null)
+        }
+    }
+
+    fun cleanTempDirectory() {
+        val customDir = preferences.value.customWorkspaceDir
+        runWorkspaceTask("CLEAN_TEMP", "Clean Temp/") {
+            WorkspaceStorageEngine.cleanTempDirectory(customDir)
+        }
+    }
+
+    fun addBookmark(path: String) {
+        viewModelScope.launch {
+            val label = File(path).name.ifEmpty { "Root" }
+            workspaceRepo.addBookmark(path, label)
+            _uiState.update {
+                it.copy(
+                    taskState = TaskVisualState.SUCCESS,
+                    glassPopup = GlassPopupState("Bookmark Added", path, TaskVisualState.SUCCESS)
+                )
+            }
+        }
+    }
+
+    fun removeBookmark(path: String) {
+        viewModelScope.launch { workspaceRepo.removeBookmark(path) }
+    }
+
+    fun showFileHashes(path: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = File(path)
+                    val hashes = WorkspaceStorageEngine.computeFileHashes(path)
+                    Triple(file.name, file.length(), hashes)
+                }
+            }
+            result.onSuccess { (name, size, h) ->
+                _uiState.update {
+                    it.copy(
+                        taskState = TaskVisualState.SUCCESS,
+                        glassPopup = GlassPopupState(
+                            title = name,
+                            message = "Size: $size bytes",
+                            taskState = TaskVisualState.SUCCESS,
+                            details = listOf(
+                                "MD5: ${h.md5}",
+                                "SHA-1: ${h.sha1}",
+                                "SHA-256: ${h.sha256}"
+                            )
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        taskState = TaskVisualState.WARNING_FAIL,
+                        glassPopup = GlassPopupState("Hash Error", err.message ?: "Failed", TaskVisualState.WARNING_FAIL)
+                    )
+                }
+            }
+        }
+    }
+
+    fun openTextOrHexInEditor(path: String, forceHex: Boolean) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val sessionRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = File(path)
+                    val ext = f.extension.lowercase(Locale.US)
+                    if (forceHex || ext in setOf("so", "dex", "arsc", "bin", "png", "webp", "jpg")) {
+                        val bytes = WorkspaceStorageEngine.readFileBytes(path, 32 * 1024)
+                        if (!forceHex && ext == "dex") {
+                            val dex = DexInspector.inspect(WorkspaceStorageEngine.readFileBytes(path, 16 * 1024 * 1024), 250)
+                            EditorSession(f.name, "DEX v${dex.dexVersion} • ${dex.classCount} classes", EditorKind.DEX_SMALI,
+                                if (dex.valid) dex.smaliOutline else dex.errorMessage, path, false)
+                        } else if (!forceHex && ext == "arsc") {
+                            val arsc = ArscParser.parse(WorkspaceStorageEngine.readFileBytes(path, 16 * 1024 * 1024), 200)
+                            EditorSession(f.name, "resources.arsc • ${arsc.globalStringCount} strings", EditorKind.ARSC,
+                                if (arsc.valid) arsc.formattedReport else arsc.errorMessage, path, false)
+                        } else {
+                            EditorSession(f.name, "Hex View (first ${bytes.size} bytes)", EditorKind.HEX, formatHexDump(bytes), path, false)
+                        }
+                    } else if (ext == "xml") {
+                        val raw = WorkspaceStorageEngine.readFileBytes(path, 2 * 1024 * 1024)
+                        val axml = AxmlParser.parse(raw)
+                        if (axml.valid && raw.size >= 4 && raw[0] == 0x03.toByte()) {
+                            EditorSession(f.name, "Binary AXML Decoded", EditorKind.AXML, axml.xmlText, path, false)
+                        } else {
+                            EditorSession(f.name, "${f.length()} bytes • UTF-8", EditorKind.CODE,
+                                WorkspaceStorageEngine.readTextFile(path, 512 * 1024), path, true)
+                        }
+                    } else {
+                        EditorSession(f.name, "${f.length()} bytes • UTF-8", EditorKind.CODE,
+                            WorkspaceStorageEngine.readTextFile(path, 512 * 1024), path, true)
+                    }
+                }
+            }
+            sessionRes.onSuccess { session ->
+                _uiState.update { it.copy(taskState = TaskVisualState.IDLE, editorSession = session) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        taskState = TaskVisualState.WARNING_FAIL,
+                        glassPopup = GlassPopupState("Open Failed", err.message ?: "Unable to read file", TaskVisualState.WARNING_FAIL)
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveEditorContent(path: String, content: String) {
+        val prefs = preferences.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val res = withContext(Dispatchers.IO) {
+                WorkspaceStorageEngine.writeTextFile(path, content, prefs.createBakBackup, prefs.preserveFileTimestamp)
+            }
+            finishTask("EDIT_SAVE", "Save File", path, res.success, res.message)
+            if (res.success) {
+                _uiState.update { st ->
+                    st.copy(editorSession = st.editorSession?.copy(content = content))
+                }
+                refreshBothPanes()
+            }
+        }
+    }
+
+    fun closeEditor() {
+        _uiState.update { it.copy(editorSession = null) }
+    }
+
+    // ---- APK Inspector & Archive Browser ----
+
+    fun browseArchive(path: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val listing = withContext(Dispatchers.IO) {
+                ZipArchiveEngine.listArchiveEntries(path)
+            }
+            _uiState.update {
+                it.copy(
+                    taskState = if (listing.valid) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
+                    archiveListing = listing,
+                    selectedBottomTab = 1,
+                    apkSplitSegment = 2,
+                    glassPopup = if (!listing.valid) {
+                        GlassPopupState("Archive Error", listing.errorMessage, TaskVisualState.WARNING_FAIL)
+                    } else null
+                )
+            }
+        }
+    }
+
+    fun inspectApk(apkPath: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val (report, listing) = withContext(Dispatchers.IO) {
+                ZipArchiveEngine.inspectApkFull(apkPath) to ZipArchiveEngine.listArchiveEntries(apkPath)
+            }
+            _uiState.update {
+                it.copy(
+                    taskState = if (report.valid) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
+                    inspectedApkReport = report,
+                    archiveListing = listing,
+                    selectedBottomTab = 1,
+                    apkSplitSegment = 2
+                )
+            }
+            if (report.valid) {
+                apkSplitSuite.setFunctionTargetApk(apkPath)
+            }
+            workspaceRepo.logOperation(
+                "INSPECT",
+                File(apkPath).name,
+                apkPath,
+                if (report.valid) "SUCCESS" else "WARNING_FAIL",
+                if (report.valid) "Pkg: ${report.manifest?.packageName ?: "unknown"} | ${report.totalEntries} entries" else report.errorMessage
+            )
+        }
+    }
+
+    fun openApkEntryInEditor(apkPath: String, entryName: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val sessionRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = ZipArchiveEngine.readArchiveEntryBytes(apkPath, entryName, 16 * 1024 * 1024)
+                    val lower = entryName.lowercase(Locale.US)
+                    when {
+                        lower == "androidmanifest.xml" || lower.endsWith(".xml") -> {
+                            val axml = AxmlParser.parse(bytes)
+                            EditorSession(entryName, File(apkPath).name, EditorKind.AXML,
+                                if (axml.valid) axml.xmlText else formatHexDump(bytes), null, false)
+                        }
+                        lower.endsWith(".dex") -> {
+                            val dex = DexInspector.inspect(bytes, 300)
+                            EditorSession(entryName, "DEX v${dex.dexVersion} • ${dex.methodCount} methods", EditorKind.DEX_SMALI,
+                                if (dex.valid) dex.smaliOutline else dex.errorMessage, null, false)
+                        }
+                        lower == "resources.arsc" -> {
+                            val arsc = ArscParser.parse(bytes, 250)
+                            EditorSession(entryName, "ARSC • ${arsc.globalStringCount} strings", EditorKind.ARSC,
+                                if (arsc.valid) arsc.formattedReport else arsc.errorMessage, null, false)
+                        }
+                        lower.endsWith(".txt") || lower.endsWith(".json") || lower.endsWith(".mf") || lower.endsWith(".sf") || lower.endsWith(".properties") -> {
+                            EditorSession(entryName, "${bytes.size} bytes", EditorKind.CODE, String(bytes, Charsets.UTF_8), null, false)
+                        }
+                        else -> {
+                            EditorSession(entryName, "Hex (${bytes.size} bytes)", EditorKind.HEX, formatHexDump(bytes), null, false)
+                        }
+                    }
+                }
+            }
+            sessionRes.onSuccess { s ->
+                _uiState.update { it.copy(taskState = TaskVisualState.IDLE, editorSession = s) }
+            }.onFailure { e ->
+                _uiState.update {
+                    it.copy(
+                        taskState = TaskVisualState.WARNING_FAIL,
+                        glassPopup = GlassPopupState("Entry Read Failed", e.message ?: "Error", TaskVisualState.WARNING_FAIL)
+                    )
+                }
+            }
+        }
+    }
+
+    fun signApkFile(apkPath: String) {
+        val prefs = preferences.value
+        val suiteSt = apkSplitSuite.state.value
+        val signedDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Signed").absolutePath
+        val keystoreDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "keystore").absolutePath
+        val outName = File(apkPath).nameWithoutExtension + "_signed.apk"
+        val outPath = WorkspaceStorageEngine.uniqueTargetFile(File(signedDir, outName)).absolutePath
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val start = System.currentTimeMillis()
+            val (res, scanReport) = withContext(Dispatchers.IO) {
+                val sr = ApkSignerEngine.signApk(
+                    apkPath, outPath, keystoreDir, suiteSt.selectedScheme, suiteSt.selectedKeyProfileId
+                )
+                val targetFile = if (sr.success) File(sr.outputPath) else File(apkPath)
+                val scan = AtomicBuildPipeline.scanApk(
+                    "APK Sign (${suiteSt.selectedScheme.label})",
+                    targetFile,
+                    File(apkPath).length(),
+                    if (sr.success) AtomicBuildPipeline.PipelineStage.COMPLETE else AtomicBuildPipeline.PipelineStage.SIGNING,
+                    "Original preserved untouched",
+                    listOf(sr.message),
+                    System.currentTimeMillis() - start
+                )
+                sr to scan
+            }
+            _uiState.update { it.copy(taskState = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL) }
+            apkSplitSuite.showDiagnosticReport(scanReport)
+            workspaceRepo.logOperation(
+                "SIGN",
+                "Sign APK (${suiteSt.selectedScheme.label})",
+                res.outputPath.ifEmpty { apkPath },
+                if (res.success) "SUCCESS" else "WARNING_FAIL",
+                res.message
+            )
+            refreshBothPanes()
+        }
+    }
+
+    // ---- Split APK Merger ----
+
+    fun loadSplitsFromPaths(paths: List<String>, switchToTab: Boolean = true) {
+        if (paths.isEmpty()) return
+        val tempDir = WorkspaceStorageEngine.getSubfolder(preferences.value.customWorkspaceDir, "Temp").absolutePath
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    taskState = TaskVisualState.RUNNING,
+                    splitInputPaths = paths,
+                    selectedBottomTab = if (switchToTab) 1 else it.selectedBottomTab,
+                    apkSplitSegment = if (switchToTab) 0 else it.apkSplitSegment
+                )
+            }
+            val analysis = withContext(Dispatchers.IO) {
+                ApkSplitMerger.analyzeInputs(paths, tempDir)
+            }
+            val defaultIds = analysis.splits.filter { it.selectedByDefault }.map { it.id }.toSet()
+            val outName = if (analysis.detectedPackage.isNotEmpty()) {
+                "${analysis.detectedPackage}_merged.apk"
+            } else {
+                File(paths.first()).nameWithoutExtension + "_merged.apk"
+            }
+            _uiState.update {
+                it.copy(
+                    taskState = if (analysis.valid) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
+                    bundleAnalysis = analysis,
+                    selectedSplitIds = defaultIds,
+                    mergeOutputName = outName,
+                    glassPopup = if (!analysis.valid) {
+                        GlassPopupState("Split Analysis Failed", analysis.errorMessage, TaskVisualState.WARNING_FAIL)
+                    } else null
+                )
+            }
+        }
+    }
+
+    fun toggleSplitItem(id: String) {
+        _uiState.update { st ->
+            val next = if (id in st.selectedSplitIds) st.selectedSplitIds - id else st.selectedSplitIds + id
+            st.copy(selectedSplitIds = next)
+        }
+    }
+
+    fun updateMergeOutputName(name: String) {
+        _uiState.update { it.copy(mergeOutputName = name) }
+    }
+
+    fun toggleAutoSignMerged(enabled: Boolean) {
+        _uiState.update { it.copy(autoSignMerged = enabled) }
+    }
+
+    fun runSplitMerge() {
+        val st = _uiState.value
+        val analysis = st.bundleAnalysis ?: return
+        val chosen = analysis.splits.filter { it.id in st.selectedSplitIds }
+        val prefs = preferences.value
+        val suiteSt = apkSplitSuite.state.value
+        val mergedDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Merged").absolutePath
+        val tempDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Temp").absolutePath
+        val keystoreDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "keystore").absolutePath
+
+        val rawName = st.mergeOutputName.trim().ifEmpty { "merged_output.apk" }
+        val finalName = if (rawName.endsWith(".apk", true)) rawName else "$rawName.apk"
+        val outFile = WorkspaceStorageEngine.uniqueTargetFile(File(mergedDir, finalName))
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            apkSplitSuite.setMergeRunning(true, 0.05f)
+            val totalInputBytes = chosen.sumOf { it.sizeBytes }
+            val (result, report) = withContext(Dispatchers.IO) {
+                val res = ApkSplitMerger.mergeSplitsToApk(
+                    chosen,
+                    outFile.absolutePath,
+                    tempDir,
+                    keystoreDir,
+                    st.autoSignMerged,
+                    suiteSt.selectedScheme,
+                    suiteSt.selectedKeyProfileId,
+                    suiteSt.zipCompressionLevel,
+                    suiteSt.cleanSplitAttributes,
+                    ApkSplitMerger.ConsoleListener { line, progress ->
+                        apkSplitSuite.appendConsole(line, progress)
+                    }
+                )
+                val targetFile = if (res.success) File(res.outputApkPath) else outFile
+                val scan = AtomicBuildPipeline.scanApk(
+                    "Split APK Merger (${res.schemeUsed})",
+                    targetFile,
+                    totalInputBytes,
+                    if (res.success) AtomicBuildPipeline.PipelineStage.COMPLETE else AtomicBuildPipeline.PipelineStage.ROLLED_BACK,
+                    if (res.success) "Clean (Temp cleaned)" else "Rolled back Temp staging",
+                    res.consoleLogs,
+                    res.elapsedMs
+                )
+                val finalReport = if (!res.success) {
+                    AtomicBuildPipeline.PipelineDiagnosticReport(
+                        false,
+                        scan.operationTitle,
+                        outFile.absolutePath,
+                        AtomicBuildPipeline.PipelineStage.ROLLED_BACK,
+                        false,
+                        0L,
+                        totalInputBytes,
+                        false,
+                        0,
+                        false,
+                        analysis.detectedPackage,
+                        0L,
+                        0,
+                        0,
+                        res.totalDexCount,
+                        false,
+                        scan.arscStatus,
+                        "Unsigned",
+                        false,
+                        "Rolled back staged Temp chunks",
+                        res.message,
+                        scan.detectedLimitations,
+                        res.consoleLogs,
+                        res.elapsedMs
+                    )
+                } else scan
+                res to finalReport
+            }
+            _uiState.update {
+                it.copy(
+                    taskState = if (result.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
+                    lastMergeResult = result
+                )
+            }
+            if (result.success) {
+                apkSplitSuite.setFunctionTargetApk(result.outputApkPath)
+            }
+            apkSplitSuite.showDiagnosticReport(report)
+            workspaceRepo.logOperation(
+                "MERGE_SPLIT",
+                finalName,
+                result.outputApkPath,
+                if (result.success) "SUCCESS" else "WARNING_FAIL",
+                result.message
+            )
+            refreshBothPanes()
+        }
+    }
+
+    // ---- SAF Import ----
+
+    fun importDocumentsViaSaf(uris: List<Uri>, openInSplitAfter: Boolean) {
+        if (uris.isEmpty()) return
+        val ctx = getApplication<Application>()
+        val prefs = preferences.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val importedPaths = mutableListOf<String>()
+            var lastError = ""
+            withContext(Dispatchers.IO) {
+                for (uri in uris) {
+                    val name = queryDisplayName(ctx, uri)
+                    val res = WorkspaceStorageEngine.copyUriToWorkspaceTemp(ctx, uri, name, prefs.customWorkspaceDir)
+                    if (res.success && res.outputPath.isNotEmpty()) {
+                        importedPaths.add(res.outputPath)
+                    } else if (lastError.isEmpty()) {
+                        lastError = res.message
+                    }
+                }
+            }
+            if (importedPaths.isNotEmpty()) {
+                if (openInSplitAfter && prefs.autoOpenSplitOnSelect) {
+                    loadSplitsFromPaths(importedPaths, switchToTab = true)
+                } else {
+                    finishTask(
+                        "SAF_IMPORT",
+                        "SAF Import",
+                        importedPaths.first(),
+                        true,
+                        "Imported ${importedPaths.size} file(s) to Temp/"
+                    )
+                }
+                refreshBothPanes()
+            } else {
+                finishTask("SAF_IMPORT", "SAF Import", "", false, lastError.ifEmpty { "Failed to import selected file(s)" })
+            }
+        }
+    }
+
+    // ---- Installation (Root > System Installer) ----
+
+    fun requestInstallPackages(paths: List<String>, displayTitle: String) {
+        if (preferences.value.doubleConfirmationInstall) {
+            _uiState.update { it.copy(pendingInstall = PendingInstallConfirmation(paths, displayTitle)) }
+        } else {
+            executeInstallPackages(paths, displayTitle)
+        }
+    }
+
+    fun dismissInstallConfirmation() {
+        _uiState.update { it.copy(pendingInstall = null) }
+    }
+
+    fun confirmInstallAndExecute() {
+        val pending = _uiState.value.pendingInstall ?: return
+        _uiState.update { it.copy(pendingInstall = null) }
+        executeInstallPackages(pending.paths, pending.displayTitle)
+    }
+
+    private fun executeInstallPackages(paths: List<String>, displayTitle: String) {
+        val ctx = getApplication<Application>()
+        val prefs = preferences.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val outcome = withContext(Dispatchers.IO) {
+                RootAndInstallerEngine.installPackageWithPriority(
+                    ctx,
+                    paths,
+                    prefs.rootInstallEnabled,
+                    prefs.apkVerificationBeforeInstall
+                )
+            }
+            val state = if (outcome.launchedOrSucceeded) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            _uiState.update {
+                it.copy(
+                    taskState = state,
+                    glassPopup = GlassPopupState(
+                        title = "Install: $displayTitle",
+                        message = outcome.message,
+                        taskState = state,
+                        details = listOf("Method: ${outcome.methodUsed}")
+                    )
+                )
+            }
+            workspaceRepo.logOperation(
+                "INSTALL",
+                displayTitle,
+                paths.firstOrNull() ?: "",
+                if (outcome.launchedOrSucceeded) "SUCCESS" else "WARNING_FAIL",
+                "${outcome.methodUsed}: ${outcome.message}"
+            )
+        }
+    }
+
+    // ---- Installed Apps ----
+
+    fun loadInstalledApps() {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingApps = true) }
+            val list = withContext(Dispatchers.IO) {
+                val pm = ctx.packageManager
+                val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                apps.mapNotNull { info ->
+                    runCatching {
+                        val pkgInfo = pm.getPackageInfo(info.packageName, 0)
+                        val label = pm.getApplicationLabel(info).toString()
+                        val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                        val splits = info.splitSourceDirs?.size ?: 0
+                        var size = info.sourceDir?.let { File(it).length() } ?: 0L
+                        info.splitSourceDirs?.forEach { s -> size += File(s).length() }
+                        val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
+                        InstalledAppItem(
+                            label = label,
+                            packageName = info.packageName,
+                            versionName = pkgInfo.versionName ?: "1.0",
+                            versionCode = verCode,
+                            isSystem = isSys,
+                            splitCount = splits,
+                            totalSizeBytes = size,
+                            appInfo = info,
+                            icon = runCatching { pm.getApplicationIcon(info) }.getOrNull()
+                        )
+                    }.getOrNull()
+                }.sortedBy { it.label.lowercase(Locale.US) }
+            }
+            _uiState.update { it.copy(installedApps = list, isLoadingApps = false) }
+        }
+    }
+
+    fun updateAppSearchQuery(query: String) {
+        _uiState.update { it.copy(appSearchQuery = query) }
+    }
+
+    fun toggleIncludeSystemApps(include: Boolean) {
+        _uiState.update { it.copy(includeSystemApps = include) }
+    }
+
+    fun exportInstalledApp(app: InstalledAppItem) {
+        val apksDir = WorkspaceStorageEngine.getSubfolder(preferences.value.customWorkspaceDir, "apks").absolutePath
+        runWorkspaceTask("EXPORT_APP", "Export ${app.label}") {
+            RootAndInstallerEngine.exportInstalledApp(app.appInfo, app.label, apksDir)
+        }
+    }
+
+    // ---- Preferences, Themes, Language, History ----
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { prefsRepo.update { it.copy(themeMode = mode) } }
+    }
+
+    fun setLanguage(lang: AppLanguage) {
+        viewModelScope.launch { prefsRepo.update { it.copy(language = lang) } }
+    }
+
+    fun setPreferencesOpen(open: Boolean) {
+        _uiState.update { it.copy(showPreferencesSheet = open) }
+    }
+
+    fun updatePreferences(transform: (AppPreferences) -> AppPreferences) {
+        viewModelScope.launch { prefsRepo.update(transform) }
+    }
+
+    fun cycleLogoPreviewState() {
+        _uiState.update { st ->
+            val next = when (st.logoSlotPreviewState) {
+                TaskVisualState.IDLE -> TaskVisualState.RUNNING
+                TaskVisualState.RUNNING -> TaskVisualState.SUCCESS
+                TaskVisualState.SUCCESS -> TaskVisualState.WARNING_FAIL
+                TaskVisualState.WARNING_FAIL -> TaskVisualState.IDLE
+            }
+            st.copy(logoSlotPreviewState = next)
+        }
+    }
+
+    fun deleteHistoryItem(id: Long) {
+        viewModelScope.launch { workspaceRepo.deleteHistoryItem(id) }
+    }
+
+    fun clearAllHistory() {
+        viewModelScope.launch { workspaceRepo.clearHistory() }
+    }
+
+    fun dismissGlassPopup() {
+        _uiState.update { it.copy(glassPopup = null) }
+    }
+
+    private fun runWorkspaceTask(
+        opType: String,
+        title: String,
+        block: () -> WorkspaceStorageEngine.OperationResult
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val res = withContext(Dispatchers.IO) { block() }
+            finishTask(opType, title, res.outputPath, res.success, res.message)
+            refreshBothPanes()
+        }
+    }
+
+    private suspend fun finishTask(
+        opType: String,
+        title: String,
+        path: String,
+        success: Boolean,
+        message: String,
+        details: List<String> = emptyList()
+    ) {
+        val state = if (success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+        _uiState.update {
+            it.copy(
+                taskState = state,
+                statusBannerText = message,
+                glassPopup = GlassPopupState(
+                    title = title,
+                    message = message,
+                    taskState = state,
+                    details = details.ifEmpty { if (path.isNotEmpty()) listOf(path) else emptyList() }
+                )
+            )
+        }
+        workspaceRepo.logOperation(
+            opType,
+            title,
+            path,
+            if (success) "SUCCESS" else "WARNING_FAIL",
+            message
+        )
+    }
+
+    private fun queryDisplayName(context: android.content.Context, uri: Uri): String {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) return cursor.getString(idx) ?: "document"
+            }
+        }
+        return uri.lastPathSegment ?: "document"
+    }
+
+    private fun formatHexDump(bytes: ByteArray): String {
+        val limit = minOf(bytes.size, 8192)
+        val sb = StringBuilder()
+        var offset = 0
+        while (offset < limit) {
+            sb.append(String.format(Locale.US, "%08X  ", offset))
+            val ascii = StringBuilder()
+            for (i in 0 until 16) {
+                if (offset + i < limit) {
+                    val b = bytes[offset + i].toInt() and 0xFF
+                    sb.append(String.format(Locale.US, "%02X ", b))
+                    ascii.append(if (b in 32..126) b.toChar() else '.')
+                } else {
+                    sb.append("   ")
+                }
+                if (i == 7) sb.append(' ')
+            }
+            sb.append(" |").append(ascii).append("|\n")
+            offset += 16
+        }
+        if (bytes.size > limit) {
+            sb.append("\n... truncated at ").append(limit).append(" bytes ...")
+        }
+        return sb.toString()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        tkTools.release()
+    }
+}

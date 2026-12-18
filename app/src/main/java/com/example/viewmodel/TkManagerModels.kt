@@ -1,0 +1,159 @@
+package com.example.viewmodel
+
+import android.graphics.drawable.Drawable
+import com.example.core.ArscEditorEngine
+import com.example.core.SmaliDexEngine
+import com.example.core.ZipArchiveEngine
+
+data class TextBufferTab(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val kind: EditorKind,
+    val content: String,
+    val filePath: String? = null,
+    val apkPath: String? = null,
+    val apkEntryName: String? = null,
+    val editable: Boolean = true,
+    val cursorIndex: Int = 0,
+    val softWrap: Boolean = false,
+    val readOnlyMode: Boolean = false,
+    val smoothMode: Boolean = true
+)
+
+data class VirtualApkState(
+    val apkPath: String,
+    val currentFolderPrefix: String = "",
+    val allEntries: List<ZipArchiveEngine.ArchiveEntryInfo> = emptyList(),
+    val dexFiles: List<String> = emptyList()
+)
+
+enum class DexOpenMode {
+    DEX_EDITOR_PLUS, DEX_EDITOR, REPAIR_DEX, DEX_PROPERTY, DEX2JAR, DEX2SMALI, TRANSLATION_MODE
+}
+
+enum class DexEditorTab {
+    EXPLORER, HISTORY, SEARCH, STRINGS
+}
+
+data class SmaliOpenTab(
+    val classDescriptor: String,
+    val simpleName: String,
+    val smaliContent: String,
+    val syntaxCheck: SmaliDexEngine.SyntaxCheckResult
+)
+
+data class DexEditorState(
+    val sourceApkPath: String?, // null if standalone .dex
+    val standaloneDexPath: String?,
+    val availableDexEntries: List<String>,
+    val selectedDexEntries: Set<String>,
+    val activeDexEntry: String,
+    val dexBytes: ByteArray = ByteArray(0),
+    val modelInfo: SmaliDexEngine.DexModelInfo? = null,
+    val activeTab: DexEditorTab = DexEditorTab.EXPLORER,
+    val openSmaliTabs: List<SmaliOpenTab> = emptyList(),
+    val activeSmaliIndex: Int = -1,
+    val classHistory: List<String> = emptyList(),
+    val searchQuery: String = "",
+    val searchScope: SmaliDexEngine.SearchScope = SmaliDexEngine.SearchScope.SMALI,
+    val searchMatchCase: Boolean = false,
+    val searchRegex: Boolean = false,
+    val searchExact: Boolean = false,
+    val searchHits: List<SmaliDexEngine.SearchHit> = emptyList(),
+    val dexVersionTarget: String = "039", // 035..039
+    val stripSource: Boolean = false,
+    val stripLine: Boolean = false,
+    val stripParam: Boolean = false,
+    val stripPrologue: Boolean = false,
+    val stripLocal: Boolean = false,
+    val translationMode: Boolean = false,
+    val stringEdits: Map<String, String> = emptyMap()
+)
+
+data class ArscEditorState(
+    val sourceApkPath: String?,
+    val standaloneArscPath: String?,
+    val arscBytes: ByteArray = ByteArray(0),
+    val document: ArscEditorEngine.ArscDocument? = null,
+    val selectedTypeFilter: String = "ALL",
+    val valueSearchQuery: String = "",
+    val idSearchQuery: String = "",
+    val translationMode: Boolean = false,
+    val editedStringsByIndex: Map<Int, String> = emptyMap()
+)
+
+data class HtmlPreviewState(
+    val filePath: String,
+    val rootDir: String,
+    val htmlContent: String
+)
+
+enum class BulkReplaceTarget {
+    TEXT_BUFFER, DEX_STRINGS, ARSC_STRINGS
+}
+
+data class BulkMatchItem(
+    val id: String,
+    val location: String,
+    val before: String,
+    val after: String,
+    val stringPoolIndex: Int = -1,
+    val selected: Boolean = true
+)
+
+data class BulkReplaceState(
+    val target: BulkReplaceTarget,
+    val findQuery: String = "",
+    val replaceWith: String = "",
+    val matchCase: Boolean = false,
+    val useRegex: Boolean = false,
+    val matches: List<BulkMatchItem> = emptyList(),
+    val statusNote: String = ""
+)
+
+data class ExtendedAppDetail(
+    val label: String,
+    val packageName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val fileSizeBytes: Long,
+    val signatureSummary: String,
+    val certFingerprint: String,
+    val protectionSummary: String,
+    val targetSdk: Int,
+    val minSdk: Int,
+    val isInstalled: Boolean,
+    val dataDir: String,
+    val apkPath: String,
+    val firstInstallTimeMs: Long,
+    val lastUpdateTimeMs: Long,
+    val uid: Int,
+    val isSystem: Boolean,
+    val splitCount: Int,
+    val icon: Drawable?
+)
+
+data class PluginSchemeItem(
+    val name: String,
+    val path: String,
+    val sizeBytes: Long,
+    val enabled: Boolean
+)
+
+data class RemoteServerState(
+    val isRunning: Boolean = false,
+    val url: String = "",
+    val requestCount: Int = 0,
+    val lastLog: String = "Stopped"
+)
+
+enum class TkSidebarTool {
+    NONE,
+    PLUGIN_MANAGER,
+    REMOTE_MANAGEMENT,
+    SCREEN_COLOR_PICKER,
+    EXTRACT_APK,
+    ACTIVITY_RECORD,
+    SMALI_INSTRUCTIONS
+}

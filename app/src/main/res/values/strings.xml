@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">ApkSplit dev</string>
+    <string name="accessibility_service_description">Optional quick-assist helper for ApkSplit dev package installer confirmation flows.</string>
+</resources>

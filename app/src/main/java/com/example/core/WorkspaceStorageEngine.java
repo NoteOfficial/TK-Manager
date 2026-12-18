@@ -1,0 +1,681 @@
+package com.example.core;
+
+import android.content.Context;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.StatFs;
+
+import androidx.documentfile.provider.DocumentFile;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
+public final class WorkspaceStorageEngine {
+
+    public static final String WORKSPACE_FOLDER_NAME = "TK Managerv0";
+
+    public static final String[] REQUIRED_SUBFOLDERS = new String[]{
+            ".recycle",
+            "apks",
+            "Merged",
+            "Compressed",
+            "Signed",
+            "Extracted",
+            "Projects",
+            "keys",
+            "keystore",
+            "injectionSchemes",
+            "Temp"
+    };
+
+    public static final class WorkspaceInitResult {
+        public final boolean success;
+        public final boolean permissionRequired;
+        public final String rootPath;
+        public final List<String> verifiedFolders;
+        public final List<String> failedFolders;
+        public final long freeBytes;
+        public final long totalBytes;
+        public final String message;
+
+        public WorkspaceInitResult(
+                boolean success,
+                boolean permissionRequired,
+                String rootPath,
+                List<String> verifiedFolders,
+                List<String> failedFolders,
+                long freeBytes,
+                long totalBytes,
+                String message
+        ) {
+            this.success = success;
+            this.permissionRequired = permissionRequired;
+            this.rootPath = rootPath;
+            this.verifiedFolders = verifiedFolders;
+            this.failedFolders = failedFolders;
+            this.freeBytes = freeBytes;
+            this.totalBytes = totalBytes;
+            this.message = message;
+        }
+    }
+
+    public static final class FileEntry {
+        public final String name;
+        public final String path;
+        public final boolean isDirectory;
+        public final long sizeBytes;
+        public final long lastModified;
+        public final String extension;
+        public final boolean isHidden;
+        public final boolean canWrite;
+        public final int childCount;
+
+        public FileEntry(
+                String name,
+                String path,
+                boolean isDirectory,
+                long sizeBytes,
+                long lastModified,
+                String extension,
+                boolean isHidden,
+                boolean canWrite,
+                int childCount
+        ) {
+            this.name = name;
+            this.path = path;
+            this.isDirectory = isDirectory;
+            this.sizeBytes = sizeBytes;
+            this.lastModified = lastModified;
+            this.extension = extension;
+            this.isHidden = isHidden;
+            this.canWrite = canWrite;
+            this.childCount = childCount;
+        }
+    }
+
+    public static final class OperationResult {
+        public final boolean success;
+        public final String outputPath;
+        public final String message;
+        public final int itemsAffected;
+        public final long bytesAffected;
+
+        public OperationResult(boolean success, String outputPath, String message, int itemsAffected, long bytesAffected) {
+            this.success = success;
+            this.outputPath = outputPath;
+            this.message = message;
+            this.itemsAffected = itemsAffected;
+            this.bytesAffected = bytesAffected;
+        }
+    }
+
+    public static final class HashDigest {
+        public final String md5;
+        public final String sha1;
+        public final String sha256;
+
+        public HashDigest(String md5, String sha1, String sha256) {
+            this.md5 = md5;
+            this.sha1 = sha1;
+            this.sha256 = sha256;
+        }
+    }
+
+    private WorkspaceStorageEngine() {}
+
+    public static boolean hasAllFilesPermission(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        return true;
+    }
+
+    public static File resolveWorkspaceRoot(String customBaseDir) {
+        if (customBaseDir != null && !customBaseDir.trim().isEmpty()) {
+            File custom = new File(customBaseDir.trim());
+            if (custom.getName().equals(WORKSPACE_FOLDER_NAME)) {
+                return custom;
+            }
+            return new File(custom, WORKSPACE_FOLDER_NAME);
+        }
+        File extRoot = Environment.getExternalStorageDirectory();
+        if (extRoot == null) {
+            extRoot = new File("/storage/emulated/0");
+        }
+        return new File(extRoot, WORKSPACE_FOLDER_NAME);
+    }
+
+    public static File getSubfolder(String customBaseDir, String subfolder) {
+        return new File(resolveWorkspaceRoot(customBaseDir), subfolder);
+    }
+
+    public static WorkspaceInitResult initializeWorkspace(Context context, String customBaseDir) {
+        boolean hasPerm = hasAllFilesPermission(context);
+        File root = resolveWorkspaceRoot(customBaseDir);
+        List<String> verified = new ArrayList<>();
+        List<String> failed = new ArrayList<>();
+
+        if (!hasPerm && !root.exists()) {
+            return new WorkspaceInitResult(
+                    false,
+                    true,
+                    root.getAbsolutePath(),
+                    verified,
+                    Arrays.asList(REQUIRED_SUBFOLDERS),
+                    0L,
+                    0L,
+                    "All-files storage permission required to create " + root.getAbsolutePath()
+            );
+        }
+
+        if (!root.exists() && !root.mkdirs()) {
+            return new WorkspaceInitResult(
+                    false,
+                    !hasPerm,
+                    root.getAbsolutePath(),
+                    verified,
+                    Arrays.asList(REQUIRED_SUBFOLDERS),
+                    0L,
+                    0L,
+                    "Failed to create root workspace directory: " + root.getAbsolutePath()
+            );
+        }
+
+        for (String sub : REQUIRED_SUBFOLDERS) {
+            File dir = new File(root, sub);
+            if (dir.exists()) {
+                if (dir.isDirectory()) {
+                    verified.add(sub);
+                } else {
+                    failed.add(sub);
+                }
+            } else if (dir.mkdirs()) {
+                verified.add(sub);
+            } else {
+                failed.add(sub);
+            }
+        }
+
+        long free = 0L;
+        long total = 0L;
+        try {
+            StatFs statFs = new StatFs(root.getAbsolutePath());
+            free = statFs.getAvailableBytes();
+            total = statFs.getTotalBytes();
+        } catch (Throwable ignored) {
+        }
+
+        boolean ok = failed.isEmpty();
+        String msg = ok
+                ? "Workspace ready (" + verified.size() + " folders)"
+                : "Partial workspace init: failed " + failed.size() + " folder(s)";
+        return new WorkspaceInitResult(ok, !hasPerm && !ok, root.getAbsolutePath(), verified, failed, free, total, msg);
+    }
+
+    public static List<FileEntry> listDirectory(String dirPath, boolean showHidden) {
+        File dir = new File(dirPath);
+        if (!dir.exists() || !dir.isDirectory()) {
+            return Collections.emptyList();
+        }
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return Collections.emptyList();
+        }
+        List<FileEntry> entries = new ArrayList<>(children.length);
+        for (File f : children) {
+            boolean hidden = f.isHidden() || f.getName().startsWith(".");
+            if (!showHidden && hidden && !f.getName().equals(".recycle")) {
+                continue;
+            }
+            String ext = "";
+            if (!f.isDirectory()) {
+                String n = f.getName();
+                int dot = n.lastIndexOf('.');
+                if (dot >= 0 && dot < n.length() - 1) {
+                    ext = n.substring(dot + 1).toLowerCase(Locale.US);
+                }
+            }
+            int count = 0;
+            if (f.isDirectory()) {
+                String[] sub = f.list();
+                count = sub != null ? sub.length : 0;
+            }
+            entries.add(new FileEntry(
+                    f.getName(),
+                    f.getAbsolutePath(),
+                    f.isDirectory(),
+                    f.isDirectory() ? 0L : f.length(),
+                    f.lastModified(),
+                    ext,
+                    hidden,
+                    f.canWrite(),
+                    count
+            ));
+        }
+        Collections.sort(entries, new Comparator<FileEntry>() {
+            @Override
+            public int compare(FileEntry a, FileEntry b) {
+                if (a.isDirectory != b.isDirectory) {
+                    return a.isDirectory ? -1 : 1;
+                }
+                return a.name.compareToIgnoreCase(b.name);
+            }
+        });
+        return entries;
+    }
+
+    public static List<FileEntry> listSafTree(Context context, Uri treeUri) {
+        DocumentFile root = DocumentFile.fromTreeUri(context, treeUri);
+        if (root == null || !root.exists()) {
+            return Collections.emptyList();
+        }
+        DocumentFile[] files = root.listFiles();
+        List<FileEntry> result = new ArrayList<>(files.length);
+        for (DocumentFile df : files) {
+            String name = df.getName() != null ? df.getName() : "unknown";
+            String ext = "";
+            if (!df.isDirectory()) {
+                int dot = name.lastIndexOf('.');
+                if (dot >= 0 && dot < name.length() - 1) {
+                    ext = name.substring(dot + 1).toLowerCase(Locale.US);
+                }
+            }
+            result.add(new FileEntry(
+                    name,
+                    df.getUri().toString(),
+                    df.isDirectory(),
+                    df.isDirectory() ? 0L : df.length(),
+                    df.lastModified(),
+                    ext,
+                    name.startsWith("."),
+                    df.canWrite(),
+                    0
+            ));
+        }
+        return result;
+    }
+
+    public static OperationResult copyUriToWorkspaceTemp(Context context, Uri sourceUri, String desiredName, String customBaseDir) {
+        try {
+            File tempDir = getSubfolder(customBaseDir, "Temp");
+            if (!tempDir.exists() && !tempDir.mkdirs()) {
+                tempDir = new File(context.getCacheDir(), "tk_temp");
+                tempDir.mkdirs();
+            }
+            String safeName = (desiredName == null || desiredName.trim().isEmpty())
+                    ? "imported_" + System.currentTimeMillis()
+                    : desiredName.replaceAll("[\\\\/:*?\"<>|]", "_");
+            File target = uniqueTargetFile(new File(tempDir, safeName));
+            long copied = 0L;
+            try (InputStream in = context.getContentResolver().openInputStream(sourceUri);
+                 OutputStream out = new BufferedOutputStream(new FileOutputStream(target))) {
+                if (in == null) {
+                    return new OperationResult(false, "", "Unable to open selected document stream", 0, 0L);
+                }
+                byte[] buf = new byte[16384];
+                int read;
+                while ((read = in.read(buf)) != -1) {
+                    out.write(buf, 0, read);
+                    copied += read;
+                }
+                out.flush();
+            }
+            return new OperationResult(true, target.getAbsolutePath(), "Imported via SAF (" + copied + " bytes)", 1, copied);
+        } catch (Exception e) {
+            return new OperationResult(false, "", "SAF import failed: " + e.getMessage(), 0, 0L);
+        }
+    }
+
+    public static OperationResult createDirectory(String parentPath, String folderName) {
+        if (folderName == null || folderName.trim().isEmpty()) {
+            return new OperationResult(false, "", "Folder name cannot be empty", 0, 0L);
+        }
+        File target = new File(parentPath, folderName.trim());
+        if (target.exists()) {
+            return new OperationResult(false, target.getAbsolutePath(), "Already exists: " + target.getName(), 0, 0L);
+        }
+        if (target.mkdirs()) {
+            return new OperationResult(true, target.getAbsolutePath(), "Created folder " + target.getName(), 1, 0L);
+        }
+        return new OperationResult(false, "", "Permission denied creating " + target.getAbsolutePath(), 0, 0L);
+    }
+
+    public static OperationResult createEmptyFile(String parentPath, String fileName) {
+        if (fileName == null || fileName.trim().isEmpty()) {
+            return new OperationResult(false, "", "File name cannot be empty", 0, 0L);
+        }
+        File target = new File(parentPath, fileName.trim());
+        try {
+            if (target.exists()) {
+                return new OperationResult(false, target.getAbsolutePath(), "File already exists", 0, 0L);
+            }
+            if (target.createNewFile()) {
+                return new OperationResult(true, target.getAbsolutePath(), "Created file " + target.getName(), 1, 0L);
+            }
+            return new OperationResult(false, "", "Failed to create file", 0, 0L);
+        } catch (IOException e) {
+            return new OperationResult(false, "", "Error creating file: " + e.getMessage(), 0, 0L);
+        }
+    }
+
+    public static OperationResult renameFile(String sourcePath, String newName, boolean createBak) {
+        File src = new File(sourcePath);
+        if (!src.exists()) {
+            return new OperationResult(false, "", "Source does not exist", 0, 0L);
+        }
+        if (newName == null || newName.trim().isEmpty()) {
+            return new OperationResult(false, "", "Invalid new name", 0, 0L);
+        }
+        File dest = new File(src.getParentFile(), newName.trim());
+        if (dest.exists()) {
+            return new OperationResult(false, dest.getAbsolutePath(), "Target name already exists", 0, 0L);
+        }
+        if (createBak && src.isFile()) {
+            createBackupFile(src);
+        }
+        if (src.renameTo(dest)) {
+            return new OperationResult(true, dest.getAbsolutePath(), "Renamed to " + dest.getName(), 1, dest.length());
+        }
+        return new OperationResult(false, "", "Rename failed for " + src.getName(), 0, 0L);
+    }
+
+    public static OperationResult copyFileOrDirectory(String sourcePath, String targetDirPath, boolean preserveTime, boolean createBak) {
+        File src = new File(sourcePath);
+        File targetDir = new File(targetDirPath);
+        if (!src.exists()) {
+            return new OperationResult(false, "", "Source not found: " + sourcePath, 0, 0L);
+        }
+        if (!targetDir.exists() && !targetDir.mkdirs()) {
+            return new OperationResult(false, "", "Cannot access target folder: " + targetDirPath, 0, 0L);
+        }
+        File dest = new File(targetDir, src.getName());
+        if (dest.getAbsolutePath().equals(src.getAbsolutePath())) {
+            dest = uniqueTargetFile(dest);
+        } else if (dest.exists() && createBak && dest.isFile()) {
+            createBackupFile(dest);
+        }
+        try {
+            long[] stats = new long[2]; // [count, bytes]
+            copyRecursive(src, dest, preserveTime, stats);
+            return new OperationResult(true, dest.getAbsolutePath(), "Copied " + stats[0] + " item(s)", (int) stats[0], stats[1]);
+        } catch (IOException e) {
+            return new OperationResult(false, "", "Copy failed: " + e.getMessage(), 0, 0L);
+        }
+    }
+
+    public static OperationResult moveFileOrDirectory(String sourcePath, String targetDirPath, boolean preserveTime, boolean createBak) {
+        File src = new File(sourcePath);
+        File targetDir = new File(targetDirPath);
+        if (!src.exists()) {
+            return new OperationResult(false, "", "Source not found", 0, 0L);
+        }
+        if (!targetDir.exists() && !targetDir.mkdirs()) {
+            return new OperationResult(false, "", "Target folder unavailable", 0, 0L);
+        }
+        File dest = uniqueTargetFile(new File(targetDir, src.getName()));
+        long origTime = src.lastModified();
+        long size = src.isFile() ? src.length() : computeDirectorySize(src);
+        if (src.renameTo(dest)) {
+            if (preserveTime) {
+                dest.setLastModified(origTime);
+            }
+            return new OperationResult(true, dest.getAbsolutePath(), "Moved to " + dest.getName(), 1, size);
+        }
+        OperationResult copied = copyFileOrDirectory(sourcePath, targetDirPath, preserveTime, createBak);
+        if (!copied.success) {
+            return copied;
+        }
+        deleteRecursively(src);
+        return new OperationResult(true, copied.outputPath, "Moved " + copied.itemsAffected + " item(s)", copied.itemsAffected, copied.bytesAffected);
+    }
+
+    public static OperationResult deleteFileOrMoveToRecycle(
+            String path,
+            String customBaseDir,
+            boolean preventDeletion,
+            boolean moveToRecycle
+    ) {
+        File target = new File(path);
+        if (!target.exists()) {
+            return new OperationResult(false, "", "File does not exist", 0, 0L);
+        }
+        if (preventDeletion) {
+            return new OperationResult(false, "", "Deletion blocked by 'Prevent accidental deletion' preference", 0, 0L);
+        }
+        File recycleDir = getSubfolder(customBaseDir, ".recycle");
+        if (moveToRecycle && !target.getAbsolutePath().startsWith(recycleDir.getAbsolutePath())) {
+            if (!recycleDir.exists()) {
+                recycleDir.mkdirs();
+            }
+            OperationResult moved = moveFileOrDirectory(path, recycleDir.getAbsolutePath(), true, false);
+            if (moved.success) {
+                return new OperationResult(true, moved.outputPath, "Moved to .recycle/", moved.itemsAffected, moved.bytesAffected);
+            }
+        }
+        long bytes = target.isFile() ? target.length() : computeDirectorySize(target);
+        int count = deleteRecursively(target);
+        if (count > 0) {
+            return new OperationResult(true, "", "Permanently deleted " + count + " item(s)", count, bytes);
+        }
+        return new OperationResult(false, "", "Failed to delete " + target.getName(), 0, 0L);
+    }
+
+    public static OperationResult cleanTempDirectory(String customBaseDir) {
+        File tempDir = getSubfolder(customBaseDir, "Temp");
+        if (!tempDir.exists() || !tempDir.isDirectory()) {
+            return new OperationResult(true, tempDir.getAbsolutePath(), "Temp folder is already clean", 0, 0L);
+        }
+        File[] children = tempDir.listFiles();
+        if (children == null || children.length == 0) {
+            return new OperationResult(true, tempDir.getAbsolutePath(), "Temp folder is empty", 0, 0L);
+        }
+        int deleted = 0;
+        long reclaimed = 0L;
+        for (File f : children) {
+            reclaimed += f.isFile() ? f.length() : computeDirectorySize(f);
+            deleted += deleteRecursively(f);
+        }
+        return new OperationResult(true, tempDir.getAbsolutePath(), "Cleaned " + deleted + " temp item(s)", deleted, reclaimed);
+    }
+
+    public static void createBackupFile(File target) {
+        if (!target.exists() || !target.isFile()) return;
+        File bak = new File(target.getAbsolutePath() + ".bak");
+        try (InputStream in = new BufferedInputStream(new FileInputStream(target));
+             OutputStream out = new BufferedOutputStream(new FileOutputStream(bak))) {
+            byte[] buf = new byte[16384];
+            int r;
+            while ((r = in.read(buf)) != -1) {
+                out.write(buf, 0, r);
+            }
+            out.flush();
+            bak.setLastModified(target.lastModified());
+        } catch (IOException ignored) {
+        }
+    }
+
+    public static String readTextFile(String path, int maxBytes) throws IOException {
+        File file = new File(path);
+        if (!file.exists() || !file.isFile()) {
+            throw new IOException("File not found: " + path);
+        }
+        int limit = (int) Math.min(file.length(), maxBytes);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(Math.max(limit, 256));
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
+            byte[] buf = new byte[8192];
+            int total = 0;
+            while (total < limit) {
+                int toRead = Math.min(buf.length, limit - total);
+                int r = in.read(buf, 0, toRead);
+                if (r <= 0) break;
+                baos.write(buf, 0, r);
+                total += r;
+            }
+        }
+        return baos.toString(StandardCharsets.UTF_8.name());
+    }
+
+    public static byte[] readFileBytes(String path, int maxBytes) throws IOException {
+        File file = new File(path);
+        if (!file.exists() || !file.isFile()) {
+            throw new IOException("File not found: " + path);
+        }
+        int limit = (int) Math.min(file.length(), maxBytes);
+        byte[] out = new byte[limit];
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
+            int offset = 0;
+            while (offset < limit) {
+                int r = in.read(out, offset, limit - offset);
+                if (r <= 0) break;
+                offset += r;
+            }
+            if (offset < limit) {
+                return Arrays.copyOf(out, offset);
+            }
+        }
+        return out;
+    }
+
+    public static OperationResult writeTextFile(String path, String content, boolean createBak, boolean preserveTime) {
+        File file = new File(path);
+        long oldTime = file.exists() ? file.lastModified() : System.currentTimeMillis();
+        if (createBak && file.exists()) {
+            createBackupFile(file);
+        }
+        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(file))) {
+            byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+            out.write(bytes);
+            out.flush();
+            if (preserveTime && file.exists()) {
+                file.setLastModified(oldTime);
+            }
+            return new OperationResult(true, file.getAbsolutePath(), "Saved " + bytes.length + " bytes", 1, bytes.length);
+        } catch (IOException e) {
+            return new OperationResult(false, "", "Write failed: " + e.getMessage(), 0, 0L);
+        }
+    }
+
+    public static HashDigest computeFileHashes(String path) throws Exception {
+        MessageDigest md5 = MessageDigest.getInstance("MD5");
+        MessageDigest sha1 = MessageDigest.getInstance("SHA-1");
+        MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new BufferedInputStream(new FileInputStream(path))) {
+            byte[] buf = new byte[16384];
+            int r;
+            while ((r = in.read(buf)) != -1) {
+                md5.update(buf, 0, r);
+                sha1.update(buf, 0, r);
+                sha256.update(buf, 0, r);
+            }
+        }
+        return new HashDigest(toHex(md5.digest()), toHex(sha1.digest()), toHex(sha256.digest()));
+    }
+
+    public static String toHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(String.format(Locale.US, "%02x", b & 0xFF));
+        }
+        return sb.toString();
+    }
+
+    public static File uniqueTargetFile(File candidate) {
+        if (!candidate.exists()) {
+            return candidate;
+        }
+        String name = candidate.getName();
+        String base = name;
+        String ext = "";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            base = name.substring(0, dot);
+            ext = name.substring(dot);
+        }
+        File parent = candidate.getParentFile();
+        for (int i = 1; i < 1000; i++) {
+            File next = new File(parent, base + "_" + i + ext);
+            if (!next.exists()) {
+                return next;
+            }
+        }
+        return new File(parent, base + "_" + System.currentTimeMillis() + ext);
+    }
+
+    private static void copyRecursive(File src, File dest, boolean preserveTime, long[] stats) throws IOException {
+        if (src.isDirectory()) {
+            if (!dest.exists() && !dest.mkdirs()) {
+                throw new IOException("Cannot create directory " + dest.getAbsolutePath());
+            }
+            stats[0]++;
+            File[] children = src.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    copyRecursive(child, new File(dest, child.getName()), preserveTime, stats);
+                }
+            }
+            if (preserveTime) {
+                dest.setLastModified(src.lastModified());
+            }
+        } else {
+            try (InputStream in = new BufferedInputStream(new FileInputStream(src));
+                 OutputStream out = new BufferedOutputStream(new FileOutputStream(dest))) {
+                byte[] buf = new byte[16384];
+                int r;
+                while ((r = in.read(buf)) != -1) {
+                    out.write(buf, 0, r);
+                    stats[1] += r;
+                }
+                out.flush();
+            }
+            stats[0]++;
+            if (preserveTime) {
+                dest.setLastModified(src.lastModified());
+            }
+        }
+    }
+
+    public static int deleteRecursively(File target) {
+        int count = 0;
+        if (target.isDirectory()) {
+            File[] children = target.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    count += deleteRecursively(child);
+                }
+            }
+        }
+        if (target.delete()) {
+            count++;
+        }
+        return count;
+    }
+
+    public static long computeDirectorySize(File dir) {
+        if (dir == null || !dir.exists()) return 0L;
+        if (dir.isFile()) return dir.length();
+        long total = 0L;
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File f : children) {
+                total += f.isFile() ? f.length() : computeDirectorySize(f);
+            }
+        }
+        return total;
+    }
+}

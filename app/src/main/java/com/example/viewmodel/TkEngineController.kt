@@ -1,0 +1,1238 @@
+package com.example.viewmodel
+
+import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import com.example.core.ApkSignerEngine
+import com.example.core.ArscEditorEngine
+import com.example.core.AxmlEditorEngine
+import com.example.core.AxmlParser
+import com.example.core.LanWebServerEngine
+import com.example.core.RootAndInstallerEngine
+import com.example.core.SmaliDexEngine
+import com.example.core.WorkspaceStorageEngine
+import com.example.core.ZipArchiveEngine
+import com.example.data.AppPreferences
+import com.example.data.WorkspaceRepository
+import com.example.ui.components.GlassPopupState
+import com.example.ui.theme.TaskVisualState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+import java.util.regex.Pattern
+
+data class TkToolsState(
+    val activeSidebarTool: TkSidebarTool = TkSidebarTool.NONE,
+    val pluginSchemes: List<PluginSchemeItem> = emptyList(),
+    val remoteServer: RemoteServerState = RemoteServerState(),
+    val appDetailModal: ExtendedAppDetail? = null,
+    // Multi-file Text / AXML / Smali buffer switcher
+    val openBuffers: List<TextBufferTab> = emptyList(),
+    val activeBufferIndex: Int = -1,
+    val isEditorVisible: Boolean = false,
+    // Virtual APK folder view
+    val virtualApk: VirtualApkState? = null,
+    // DEX / Smali Editor Plus
+    val dexEditor: DexEditorState? = null,
+    val pendingDexOpenTarget: Triple<String?, String?, String?>? = null, // (apkPath, dexEntry, standalonePath)
+    // ARSC Editor
+    val arscEditor: ArscEditorState? = null,
+    val pendingArscOpenTarget: Pair<String?, String?>? = null, // (apkPath, standalonePath)
+    // HTML Web Functions & Offline Preview
+    val pendingHtmlFile: String? = null,
+    val htmlPreview: HtmlPreviewState? = null,
+    // Unified Search + Match List + Bulk Replace All
+    val bulkReplace: BulkReplaceState? = null
+)
+
+class TkEngineController(
+    private val app: Application,
+    private val scope: CoroutineScope,
+    private val workspaceRepo: WorkspaceRepository,
+    private val getPrefs: () -> AppPreferences,
+    private val onPopup: (GlassPopupState) -> Unit,
+    private val onTaskState: (TaskVisualState) -> Unit,
+    private val onRefreshPanes: () -> Unit
+) {
+    private val _state = MutableStateFlow(TkToolsState())
+    val state: StateFlow<TkToolsState> = _state.asStateFlow()
+
+    private val lanServer = LanWebServerEngine()
+
+    fun release() {
+        lanServer.stop()
+    }
+
+    // ---- Sidebar Drawer Tools ----
+
+    fun openSidebarTool(tool: TkSidebarTool) {
+        _state.update { it.copy(activeSidebarTool = tool) }
+        if (tool == TkSidebarTool.PLUGIN_MANAGER) {
+            loadPluginSchemes()
+        }
+    }
+
+    fun closeSidebarTool() {
+        _state.update { it.copy(activeSidebarTool = TkSidebarTool.NONE) }
+    }
+
+    fun loadPluginSchemes() {
+        scope.launch {
+            val prefs = getPrefs()
+            val list = withContext(Dispatchers.IO) {
+                val schemesDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "injectionSchemes")
+                val keysDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "keys")
+                val items = mutableListOf<PluginSchemeItem>()
+                listOf(schemesDir, keysDir).forEach { dir ->
+                    dir.listFiles()?.forEach { f ->
+                        if (f.isFile && !f.name.endsWith(".bak")) {
+                            items.add(
+                                PluginSchemeItem(
+                                    name = f.name,
+                                    path = f.absolutePath,
+                                    sizeBytes = f.length(),
+                                    enabled = !f.name.endsWith(".disabled")
+                                )
+                            )
+                        }
+                    }
+                }
+                items.sortedBy { it.name.lowercase(Locale.US) }
+            }
+            _state.update { it.copy(pluginSchemes = list) }
+        }
+    }
+
+    fun createSamplePluginScheme(name: String) {
+        val prefs = getPrefs()
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                val dir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "injectionSchemes")
+                if (!dir.exists()) dir.mkdirs()
+                val safe = name.trim().ifEmpty { "scheme_${System.currentTimeMillis() / 1000}" }
+                val file = File(dir, if (safe.endsWith(".json")) safe else "$safe.json")
+                val payload = """
+                    {
+                      "name": "$safe",
+                      "version": "1.1.0",
+                      "target": "dex_string_pool",
+                      "enabled": true
+                    }
+                """.trimIndent()
+                WorkspaceStorageEngine.writeTextFile(file.absolutePath, payload, false, true)
+            }
+            if (res.success) {
+                loadPluginSchemes()
+                onRefreshPanes()
+            }
+        }
+    }
+
+    fun togglePluginScheme(item: PluginSchemeItem) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                val f = File(item.path)
+                val target = if (item.enabled) {
+                    File(f.parentFile, f.name + ".disabled")
+                } else {
+                    File(f.parentFile, f.name.removeSuffix(".disabled"))
+                }
+                f.renameTo(target)
+            }
+            loadPluginSchemes()
+        }
+    }
+
+    fun toggleRemoteServer(port: Int = 8080) {
+        if (lanServer.isRunning()) {
+            lanServer.stop()
+        } else {
+            val root = WorkspaceStorageEngine.resolveWorkspaceRoot(getPrefs().customWorkspaceDir)
+            if (!root.exists()) root.mkdirs()
+            scope.launch(Dispatchers.IO) {
+                lanServer.start(root, port) { running, url, count, log ->
+                    _state.update {
+                        it.copy(remoteServer = RemoteServerState(running, url, count, log))
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Extract APK & Extended App Detail ----
+
+    fun inspectAppDetail(appItem: InstalledAppItem) {
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val detail = withContext(Dispatchers.IO) {
+                val pm = app.packageManager
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pm.getPackageInfo(appItem.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(appItem.packageName, PackageManager.GET_SIGNATURES)
+                }
+                val srcPath = appItem.appInfo.sourceDir ?: ""
+                val sig = if (srcPath.isNotEmpty()) ApkSignerEngine.inspectSignature(srcPath) else null
+                val flags = appItem.appInfo.flags
+                val protList = mutableListOf<String>()
+                if ((flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) protList.add("Debuggable")
+                if ((flags and ApplicationInfo.FLAG_ALLOW_BACKUP) != 0) protList.add("AllowBackup")
+                if ((flags and ApplicationInfo.FLAG_TEST_ONLY) != 0) protList.add("TestOnly")
+                if (appItem.splitCount > 0) protList.add("SplitAPK(${appItem.splitCount + 1})")
+                if (protList.isEmpty()) protList.add("Release / Standard")
+
+                val minSdk = appItem.appInfo.minSdkVersion
+                ExtendedAppDetail(
+                    label = appItem.label,
+                    packageName = appItem.packageName,
+                    versionName = appItem.versionName,
+                    versionCode = appItem.versionCode,
+                    fileSizeBytes = appItem.totalSizeBytes,
+                    signatureSummary = sig?.schemeSummary ?: "System Package",
+                    certFingerprint = sig?.sha256Fingerprint ?: "",
+                    protectionSummary = protList.joinToString(" • "),
+                    targetSdk = appItem.appInfo.targetSdkVersion,
+                    minSdk = minSdk,
+                    isInstalled = true,
+                    dataDir = appItem.appInfo.dataDir ?: "",
+                    apkPath = srcPath,
+                    firstInstallTimeMs = pkgInfo.firstInstallTime,
+                    lastUpdateTimeMs = pkgInfo.lastUpdateTime,
+                    uid = appItem.appInfo.uid,
+                    isSystem = appItem.isSystem,
+                    splitCount = appItem.splitCount,
+                    icon = appItem.icon
+                )
+            }
+            onTaskState(TaskVisualState.IDLE)
+            _state.update { it.copy(appDetailModal = detail) }
+        }
+    }
+
+    fun dismissAppDetail() {
+        _state.update { it.copy(appDetailModal = null) }
+    }
+
+    fun extractAppToExtractedFolder(appItem: InstalledAppItem) {
+        val extractedDir = WorkspaceStorageEngine.getSubfolder(getPrefs().customWorkspaceDir, "Extracted").absolutePath
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val res = withContext(Dispatchers.IO) {
+                RootAndInstallerEngine.exportInstalledApp(appItem.appInfo, appItem.label, extractedDir)
+            }
+            val state = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(state)
+            onPopup(
+                GlassPopupState(
+                    title = "Extract APK: ${appItem.label}",
+                    message = res.message,
+                    taskState = state,
+                    details = if (res.outputPath.isNotEmpty()) listOf("Saved to: ${res.outputPath}") else emptyList()
+                )
+            )
+            workspaceRepo.logOperation(
+                "EXTRACT_APK",
+                appItem.label,
+                res.outputPath,
+                if (res.success) "SUCCESS" else "WARNING_FAIL",
+                res.message
+            )
+            onRefreshPanes()
+        }
+    }
+
+    // ---- Multi-File Text / AXML Buffer Editor ----
+
+    fun openFileInBufferEditor(path: String, forceKind: EditorKind? = null) {
+        val existingIdx = _state.value.openBuffers.indexOfFirst { it.filePath == path && (forceKind == null || it.kind == forceKind) }
+        if (existingIdx >= 0) {
+            _state.update { it.copy(activeBufferIndex = existingIdx, isEditorVisible = true) }
+            return
+        }
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val tabRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = File(path)
+                    val ext = f.extension.lowercase(Locale.US)
+                    val kind = forceKind ?: when {
+                        ext == "xml" -> EditorKind.AXML
+                        ext == "dex" -> EditorKind.DEX_SMALI
+                        ext == "arsc" -> EditorKind.ARSC
+                        ext in setOf("so", "bin", "png", "jpg", "webp") -> EditorKind.HEX
+                        else -> EditorKind.CODE
+                    }
+                    when (kind) {
+                        EditorKind.HEX -> {
+                            val bytes = WorkspaceStorageEngine.readFileBytes(path, 32 * 1024)
+                            TextBufferTab("file:$path:hex", f.name, "Hex View (${bytes.size} B)", EditorKind.HEX, formatHex(bytes), path, editable = false)
+                        }
+                        EditorKind.AXML -> {
+                            val bytes = WorkspaceStorageEngine.readFileBytes(path, 2 * 1024 * 1024)
+                            if (bytes.size >= 4 && bytes[0] == 0x03.toByte()) {
+                                val parsed = AxmlParser.parse(bytes)
+                                TextBufferTab("file:$path", f.name, "Binary AXML", EditorKind.AXML,
+                                    if (parsed.valid) parsed.xmlText else parsed.errorMessage, path, editable = true)
+                            } else {
+                                TextBufferTab("file:$path", f.name, "XML • ${f.length()} B", EditorKind.CODE,
+                                    WorkspaceStorageEngine.readTextFile(path, 1024 * 1024), path, editable = true)
+                            }
+                        }
+                        else -> {
+                            val text = WorkspaceStorageEngine.readTextFile(path, 1024 * 1024)
+                            TextBufferTab("file:$path", f.name, "${ext.uppercase(Locale.US)} • ${f.length()} B", EditorKind.CODE, text, path, editable = true)
+                        }
+                    }
+                }
+            }
+            tabRes.onSuccess { tab ->
+                onTaskState(TaskVisualState.IDLE)
+                _state.update { st ->
+                    val next = st.openBuffers + tab
+                    st.copy(openBuffers = next, activeBufferIndex = next.lastIndex, isEditorVisible = true)
+                }
+            }.onFailure { err ->
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("Open Failed", err.message ?: "Error reading file", TaskVisualState.WARNING_FAIL))
+            }
+        }
+    }
+
+    fun openApkEntryInBufferEditor(apkPath: String, entryName: String) {
+        val existingIdx = _state.value.openBuffers.indexOfFirst { it.apkPath == apkPath && it.apkEntryName == entryName }
+        if (existingIdx >= 0) {
+            _state.update { it.copy(activeBufferIndex = existingIdx, isEditorVisible = true) }
+            return
+        }
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val tabRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = ZipArchiveEngine.readArchiveEntryBytes(apkPath, entryName, 8 * 1024 * 1024)
+                    val lower = entryName.lowercase(Locale.US)
+                    when {
+                        lower == "androidmanifest.xml" || lower.endsWith(".xml") -> {
+                            val parsed = AxmlParser.parse(bytes)
+                            TextBufferTab(
+                                id = "apk:$apkPath:$entryName",
+                                title = File(entryName).name,
+                                subtitle = "${File(apkPath).name} • AXML",
+                                kind = EditorKind.AXML,
+                                content = if (parsed.valid) parsed.xmlText else formatHex(bytes),
+                                apkPath = apkPath,
+                                apkEntryName = entryName,
+                                editable = entryName == "AndroidManifest.xml" && parsed.valid
+                            )
+                        }
+                        lower.endsWith(".txt") || lower.endsWith(".json") || lower.endsWith(".html") ||
+                            lower.endsWith(".properties") || lower.endsWith(".mf") || lower.endsWith(".sf") -> {
+                            TextBufferTab(
+                                id = "apk:$apkPath:$entryName",
+                                title = File(entryName).name,
+                                subtitle = "${File(apkPath).name} • ${bytes.size} B",
+                                kind = EditorKind.CODE,
+                                content = String(bytes, Charsets.UTF_8),
+                                apkPath = apkPath,
+                                apkEntryName = entryName,
+                                editable = false
+                            )
+                        }
+                        else -> {
+                            TextBufferTab(
+                                id = "apk:$apkPath:$entryName",
+                                title = File(entryName).name,
+                                subtitle = "Hex (${bytes.size} B)",
+                                kind = EditorKind.HEX,
+                                content = formatHex(bytes),
+                                apkPath = apkPath,
+                                apkEntryName = entryName,
+                                editable = false
+                            )
+                        }
+                    }
+                }
+            }
+            tabRes.onSuccess { tab ->
+                onTaskState(TaskVisualState.IDLE)
+                _state.update { st ->
+                    val next = st.openBuffers + tab
+                    st.copy(openBuffers = next, activeBufferIndex = next.lastIndex, isEditorVisible = true)
+                }
+            }.onFailure { err ->
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("Entry Open Error", err.message ?: "Failed", TaskVisualState.WARNING_FAIL))
+            }
+        }
+    }
+
+    fun selectEditorBuffer(index: Int) {
+        _state.update { st ->
+            if (index in st.openBuffers.indices) st.copy(activeBufferIndex = index, isEditorVisible = true) else st
+        }
+    }
+
+    fun updateActiveBufferContent(newContent: String, cursor: Int) {
+        _state.update { st ->
+            val idx = st.activeBufferIndex
+            if (idx !in st.openBuffers.indices) return@update st
+            val updated = st.openBuffers.toMutableList()
+            updated[idx] = updated[idx].copy(content = newContent, cursorIndex = cursor)
+            st.copy(openBuffers = updated)
+        }
+    }
+
+    fun updateActiveBufferOptions(softWrap: Boolean? = null, readOnly: Boolean? = null, smooth: Boolean? = null) {
+        _state.update { st ->
+            val idx = st.activeBufferIndex
+            if (idx !in st.openBuffers.indices) return@update st
+            val updated = st.openBuffers.toMutableList()
+            val cur = updated[idx]
+            updated[idx] = cur.copy(
+                softWrap = softWrap ?: cur.softWrap,
+                readOnlyMode = readOnly ?: cur.readOnlyMode,
+                smoothMode = smooth ?: cur.smoothMode
+            )
+            st.copy(openBuffers = updated)
+        }
+    }
+
+    fun minimizeEditor() {
+        _state.update { it.copy(isEditorVisible = false) }
+    }
+
+    fun restoreEditor() {
+        if (_state.value.openBuffers.isNotEmpty()) {
+            _state.update { it.copy(isEditorVisible = true) }
+        }
+    }
+
+    fun closeBufferAt(index: Int) {
+        _state.update { st ->
+            if (index !in st.openBuffers.indices) return@update st
+            val list = st.openBuffers.toMutableList().apply { removeAt(index) }
+            val nextIdx = if (list.isEmpty()) -1 else index.coerceAtMost(list.lastIndex)
+            st.copy(openBuffers = list, activeBufferIndex = nextIdx, isEditorVisible = list.isNotEmpty() && st.isEditorVisible)
+        }
+    }
+
+    fun saveActiveBuffer() {
+        val st = _state.value
+        val idx = st.activeBufferIndex
+        if (idx !in st.openBuffers.indices) return
+        val buf = st.openBuffers[idx]
+        if (!buf.editable || buf.readOnlyMode) return
+        val prefs = getPrefs()
+
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val res = withContext(Dispatchers.IO) {
+                if (buf.apkPath != null && buf.apkEntryName == "AndroidManifest.xml") {
+                    val enc = AxmlEditorEngine.encodeXmlToBinaryAxml(buf.content)
+                    if (!enc.success) {
+                        WorkspaceStorageEngine.OperationResult(false, "", enc.message, 0, 0L)
+                    } else {
+                        AxmlEditorEngine.patchEntryInApkWithRollback(buf.apkPath, "AndroidManifest.xml", enc.axmlBytes, prefs.createBakBackup)
+                    }
+                } else if (buf.filePath != null) {
+                    WorkspaceStorageEngine.writeTextFile(buf.filePath, buf.content, prefs.createBakBackup, prefs.preserveFileTimestamp)
+                } else {
+                    WorkspaceStorageEngine.OperationResult(false, "", "Buffer is read-only", 0, 0L)
+                }
+            }
+            val vState = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vState)
+            onPopup(GlassPopupState("Save ${buf.title}", res.message, vState))
+            workspaceRepo.logOperation("SAVE_BUFFER", buf.title, res.outputPath, if (res.success) "SUCCESS" else "WARNING_FAIL", res.message)
+            onRefreshPanes()
+        }
+    }
+
+    // ---- Virtual APK Folder View ----
+
+    fun openVirtualApk(apkPath: String) {
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val listing = withContext(Dispatchers.IO) { ZipArchiveEngine.listArchiveEntries(apkPath) }
+            if (!listing.valid) {
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("Invalid APK", listing.errorMessage, TaskVisualState.WARNING_FAIL))
+                return@launch
+            }
+            val dexList = listing.entries.filter { !it.isDirectory && it.name.matches(Regex("classes[0-9]*\\.dex")) }
+                .map { it.name }.sorted()
+            onTaskState(TaskVisualState.IDLE)
+            _state.update {
+                it.copy(
+                    virtualApk = VirtualApkState(
+                        apkPath = apkPath,
+                        currentFolderPrefix = "",
+                        allEntries = listing.entries,
+                        dexFiles = dexList
+                    )
+                )
+            }
+        }
+    }
+
+    fun navigateVirtualApk(prefix: String) {
+        _state.update { st ->
+            st.copy(virtualApk = st.virtualApk?.copy(currentFolderPrefix = prefix))
+        }
+    }
+
+    fun closeVirtualApk() {
+        _state.update { it.copy(virtualApk = null) }
+    }
+
+    // ---- DEX / Smali Editor Plus ----
+
+    fun promptDexOpenWith(apkPath: String?, dexEntry: String?, standaloneDexPath: String?) {
+        _state.update { it.copy(pendingDexOpenTarget = Triple(apkPath, dexEntry, standaloneDexPath)) }
+    }
+
+    fun dismissDexOpenPrompt() {
+        _state.update { it.copy(pendingDexOpenTarget = null) }
+    }
+
+    fun executeDexOpenWith(mode: DexOpenMode) {
+        val target = _state.value.pendingDexOpenTarget ?: return
+        _state.update { it.copy(pendingDexOpenTarget = null) }
+        val (apkPath, dexEntry, standalonePath) = target
+        val prefs = getPrefs()
+
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val rawBytes = withContext(Dispatchers.IO) {
+                if (apkPath != null && dexEntry != null) {
+                    ZipArchiveEngine.readArchiveEntryBytes(apkPath, dexEntry, 48 * 1024 * 1024)
+                } else if (standalonePath != null) {
+                    WorkspaceStorageEngine.readFileBytes(standalonePath, 48 * 1024 * 1024)
+                } else ByteArray(0)
+            }
+
+            when (mode) {
+                DexOpenMode.REPAIR_DEX -> {
+                    val res = withContext(Dispatchers.IO) { SmaliDexEngine.repairDexHeader(rawBytes) }
+                    if (!res.success) {
+                        onTaskState(TaskVisualState.WARNING_FAIL)
+                        onPopup(GlassPopupState("Repair DEX Failed", res.message, TaskVisualState.WARNING_FAIL))
+                    } else {
+                        val writeRes = withContext(Dispatchers.IO) {
+                            if (apkPath != null && dexEntry != null) {
+                                AxmlEditorEngine.patchEntryInApkWithRollback(apkPath, dexEntry, res.dexBytes, prefs.createBakBackup)
+                            } else if (standalonePath != null) {
+                                WorkspaceStorageEngine.createBackupFile(File(standalonePath))
+                                File(standalonePath).writeBytes(res.dexBytes)
+                                WorkspaceStorageEngine.OperationResult(true, standalonePath, res.message, 1, res.dexBytes.size.toLong())
+                            } else {
+                                WorkspaceStorageEngine.OperationResult(false, "", "No output target", 0, 0L)
+                            }
+                        }
+                        val st = if (writeRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+                        onTaskState(st)
+                        onPopup(GlassPopupState("Repair DEX", writeRes.message, st))
+                    }
+                }
+                DexOpenMode.DEX_PROPERTY -> {
+                    val model = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(rawBytes) }
+                    onTaskState(if (model.valid) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL)
+                    onPopup(
+                        GlassPopupState(
+                            title = "DEX Property (${dexEntry ?: File(standalonePath ?: "").name})",
+                            message = if (model.valid) "DEX v${model.dexVersion} • ${model.classCount} Classes" else model.errorMessage,
+                            taskState = if (model.valid) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
+                            details = if (model.valid) listOf(
+                                "Methods: ${model.methodCount} / ${SmaliDexEngine.DEX_METHOD_LIMIT}",
+                                "Fields: ${model.fieldCount}",
+                                "Strings: ${model.stringCount}",
+                                "Types: ${model.poolStats["types"] ?: 0} • Protos: ${model.poolStats["protos"] ?: 0}"
+                            ) else emptyList()
+                        )
+                    )
+                }
+                DexOpenMode.DEX2JAR -> {
+                    val outDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Projects").absolutePath
+                    val name = (dexEntry ?: File(standalonePath ?: "classes.dex").name).removeSuffix(".dex") + "_classes.jar"
+                    val res = withContext(Dispatchers.IO) { SmaliDexEngine.exportDexMetadataJar(rawBytes, File(outDir, name).absolutePath) }
+                    val st = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+                    onTaskState(st)
+                    onPopup(GlassPopupState("Dex2Jar", res.message, st, listOf(res.outputPath)))
+                    onRefreshPanes()
+                }
+                DexOpenMode.DEX2SMALI -> {
+                    val outBase = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Extracted").absolutePath
+                    val tempDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Temp").absolutePath
+                    val res = withContext(Dispatchers.IO) {
+                        val srcFile = if (standalonePath != null) File(standalonePath) else {
+                            File(tempDir, "baksmali_${System.currentTimeMillis()}.dex").apply {
+                                parentFile?.mkdirs()
+                                writeBytes(rawBytes)
+                            }
+                        }
+                        val outDir = File(outBase, (dexEntry ?: srcFile.name).replace(".dex", "_smali"))
+                        val r = SmaliDexEngine.disassembleDexToFolder(srcFile.absolutePath, outDir.absolutePath, 28)
+                        if (standalonePath == null) srcFile.delete()
+                        r
+                    }
+                    val st = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+                    onTaskState(st)
+                    onPopup(GlassPopupState("Dex2Smali", res.message, st, listOf(res.outputPath)))
+                    onRefreshPanes()
+                }
+                DexOpenMode.DEX_EDITOR_PLUS, DexOpenMode.DEX_EDITOR, DexOpenMode.TRANSLATION_MODE -> {
+                    val model = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(rawBytes) }
+                    if (!model.valid) {
+                        onTaskState(TaskVisualState.WARNING_FAIL)
+                        onPopup(GlassPopupState("DEX Load Failed", model.errorMessage, TaskVisualState.WARNING_FAIL))
+                        return@launch
+                    }
+                    val dexFiles = _state.value.virtualApk?.dexFiles?.ifEmpty { listOf(dexEntry ?: "classes.dex") }
+                        ?: listOf(dexEntry ?: File(standalonePath ?: "classes.dex").name)
+                    onTaskState(TaskVisualState.IDLE)
+                    _state.update {
+                        it.copy(
+                            dexEditor = DexEditorState(
+                                sourceApkPath = apkPath,
+                                standaloneDexPath = standalonePath,
+                                availableDexEntries = dexFiles,
+                                selectedDexEntries = setOf(dexEntry ?: dexFiles.first()),
+                                activeDexEntry = dexEntry ?: dexFiles.first(),
+                                dexBytes = rawBytes,
+                                modelInfo = model,
+                                activeTab = if (mode == DexOpenMode.TRANSLATION_MODE) DexEditorTab.STRINGS else DexEditorTab.EXPLORER,
+                                translationMode = mode == DexOpenMode.TRANSLATION_MODE
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun switchDexEditorEntry(entryName: String) {
+        val de = _state.value.dexEditor ?: return
+        val apkPath = de.sourceApkPath ?: return
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val bytes = withContext(Dispatchers.IO) {
+                ZipArchiveEngine.readArchiveEntryBytes(apkPath, entryName, 48 * 1024 * 1024)
+            }
+            val model = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(bytes) }
+            onTaskState(TaskVisualState.IDLE)
+            _state.update {
+                it.copy(
+                    dexEditor = de.copy(
+                        activeDexEntry = entryName,
+                        dexBytes = bytes,
+                        modelInfo = model,
+                        openSmaliTabs = emptyList(),
+                        activeSmaliIndex = -1
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleMultiDexSelection(entryName: String) {
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            val next = if (entryName in de.selectedDexEntries) de.selectedDexEntries - entryName else de.selectedDexEntries + entryName
+            st.copy(dexEditor = de.copy(selectedDexEntries = if (next.isEmpty()) setOf(de.activeDexEntry) else next))
+        }
+    }
+
+    fun setDexEditorTab(tab: DexEditorTab) {
+        _state.update { st -> st.copy(dexEditor = st.dexEditor?.copy(activeTab = tab)) }
+    }
+
+    fun updateDexCompileOpts(
+        version: String? = null,
+        stripSource: Boolean? = null,
+        stripLine: Boolean? = null,
+        stripParam: Boolean? = null,
+        stripPrologue: Boolean? = null,
+        stripLocal: Boolean? = null
+    ) {
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            st.copy(
+                dexEditor = de.copy(
+                    dexVersionTarget = version ?: de.dexVersionTarget,
+                    stripSource = stripSource ?: de.stripSource,
+                    stripLine = stripLine ?: de.stripLine,
+                    stripParam = stripParam ?: de.stripParam,
+                    stripPrologue = stripPrologue ?: de.stripPrologue,
+                    stripLocal = stripLocal ?: de.stripLocal
+                )
+            )
+        }
+    }
+
+    fun openSmaliClassInDexEditor(classDescriptor: String) {
+        val de = _state.value.dexEditor ?: return
+        val existing = de.openSmaliTabs.indexOfFirst { it.classDescriptor == classDescriptor }
+        if (existing >= 0) {
+            _state.update { it.copy(dexEditor = de.copy(activeSmaliIndex = existing)) }
+            return
+        }
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val opts = SmaliDexEngine.CompilationOpts(
+                SmaliDexEngine.apiLevelForDexVersion(de.dexVersionTarget),
+                de.stripSource, de.stripLine, de.stripParam, de.stripPrologue, de.stripLocal
+            )
+            val smali = withContext(Dispatchers.IO) {
+                SmaliDexEngine.disassembleClassToSmali(de.dexBytes, classDescriptor, opts)
+            }
+            val check = SmaliDexEngine.checkSmaliSyntax(smali)
+            val simple = classDescriptor.substringAfterLast('/').removeSuffix(";")
+            val tab = SmaliOpenTab(classDescriptor, simple, smali, check)
+            onTaskState(TaskVisualState.IDLE)
+            _state.update { st ->
+                val cur = st.dexEditor ?: return@update st
+                val nextTabs = cur.openSmaliTabs + tab
+                val nextHistory = (listOf(classDescriptor) + cur.classHistory.filterNot { it == classDescriptor }).take(30)
+                st.copy(dexEditor = cur.copy(openSmaliTabs = nextTabs, activeSmaliIndex = nextTabs.lastIndex, classHistory = nextHistory))
+            }
+        }
+    }
+
+    fun updateActiveSmaliContent(newText: String) {
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            val idx = de.activeSmaliIndex
+            if (idx !in de.openSmaliTabs.indices) return@update st
+            val tabs = de.openSmaliTabs.toMutableList()
+            tabs[idx] = tabs[idx].copy(smaliContent = newText, syntaxCheck = SmaliDexEngine.checkSmaliSyntax(newText))
+            st.copy(dexEditor = de.copy(openSmaliTabs = tabs))
+        }
+    }
+
+    fun switchSmaliTab(index: Int) {
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            st.copy(dexEditor = de.copy(activeSmaliIndex = index))
+        }
+    }
+
+    fun closeSmaliTab(index: Int) {
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            if (index !in de.openSmaliTabs.indices) return@update st
+            val next = de.openSmaliTabs.toMutableList().apply { removeAt(index) }
+            val nextIdx = if (next.isEmpty()) -1 else index.coerceAtMost(next.lastIndex)
+            st.copy(dexEditor = de.copy(openSmaliTabs = next, activeSmaliIndex = nextIdx))
+        }
+    }
+
+    fun compileActiveSmaliToDex() {
+        val de = _state.value.dexEditor ?: return
+        val idx = de.activeSmaliIndex
+        if (idx !in de.openSmaliTabs.indices) return
+        val tab = de.openSmaliTabs[idx]
+        val prefs = getPrefs()
+        val tempDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Temp")
+
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val opts = SmaliDexEngine.CompilationOpts(
+                SmaliDexEngine.apiLevelForDexVersion(de.dexVersionTarget),
+                de.stripSource, de.stripLine, de.stripParam, de.stripPrologue, de.stripLocal
+            )
+            val res = withContext(Dispatchers.IO) {
+                SmaliDexEngine.compileSmaliIntoDex(de.dexBytes, tab.classDescriptor, tab.smaliContent, opts, tempDir)
+            }
+            if (!res.success) {
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("Smali Compile Failed", res.message, TaskVisualState.WARNING_FAIL))
+                return@launch
+            }
+            val saveRes = withContext(Dispatchers.IO) {
+                if (de.sourceApkPath != null) {
+                    AxmlEditorEngine.patchEntryInApkWithRollback(de.sourceApkPath, de.activeDexEntry, res.dexBytes, prefs.createBakBackup)
+                } else if (de.standaloneDexPath != null) {
+                    WorkspaceStorageEngine.createBackupFile(File(de.standaloneDexPath))
+                    File(de.standaloneDexPath).writeBytes(res.dexBytes)
+                    WorkspaceStorageEngine.OperationResult(true, de.standaloneDexPath, res.message, 1, res.dexBytes.size.toLong())
+                } else {
+                    WorkspaceStorageEngine.OperationResult(false, "", "No DEX destination", 0, 0L)
+                }
+            }
+            val updatedModel = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(res.dexBytes) }
+            val vState = if (saveRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vState)
+            if (saveRes.success) {
+                _state.update { st ->
+                    st.copy(dexEditor = st.dexEditor?.copy(dexBytes = res.dexBytes, modelInfo = updatedModel))
+                }
+            }
+            onPopup(GlassPopupState("Smali Compile", saveRes.message, vState, listOf("Methods: ${res.totalMethodRefs} / ${SmaliDexEngine.DEX_METHOD_LIMIT}")))
+            workspaceRepo.logOperation("SMALI_COMPILE", tab.simpleName, de.sourceApkPath ?: de.standaloneDexPath.orEmpty(),
+                if (saveRes.success) "SUCCESS" else "WARNING_FAIL", saveRes.message)
+        }
+    }
+
+    fun runDexSearch(
+        query: String,
+        scopeSel: SmaliDexEngine.SearchScope,
+        matchCase: Boolean,
+        regex: Boolean,
+        exact: Boolean
+    ) {
+        val de = _state.value.dexEditor ?: return
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val hits = withContext(Dispatchers.IO) {
+                SmaliDexEngine.searchDex(de.dexBytes, query, scopeSel, matchCase, regex, exact, 200)
+            }
+            onTaskState(TaskVisualState.IDLE)
+            _state.update { st ->
+                st.copy(
+                    dexEditor = st.dexEditor?.copy(
+                        searchQuery = query,
+                        searchScope = scopeSel,
+                        searchMatchCase = matchCase,
+                        searchRegex = regex,
+                        searchExact = exact,
+                        searchHits = hits
+                    )
+                )
+            }
+        }
+    }
+
+    fun closeDexEditor() {
+        _state.update { it.copy(dexEditor = null) }
+    }
+
+    fun updateDexStringTranslation(original: String, translated: String) {
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            val next = de.stringEdits.toMutableMap()
+            if (translated == original) next.remove(original) else next[original] = translated
+            st.copy(dexEditor = de.copy(stringEdits = next))
+        }
+    }
+
+    fun applyDexStringTranslations() {
+        val de = _state.value.dexEditor ?: return
+        if (de.stringEdits.isEmpty()) return
+        val prefs = getPrefs()
+        val tempDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Temp")
+
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val rewrite = withContext(Dispatchers.IO) {
+                SmaliDexEngine.bulkReplaceDexStrings(
+                    de.dexBytes,
+                    de.stringEdits,
+                    SmaliDexEngine.apiLevelForDexVersion(de.dexVersionTarget),
+                    tempDir
+                )
+            }
+            if (!rewrite.success) {
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("DEX Translation Failed", rewrite.message, TaskVisualState.WARNING_FAIL))
+                return@launch
+            }
+            val saveRes = withContext(Dispatchers.IO) {
+                if (de.sourceApkPath != null) {
+                    AxmlEditorEngine.patchEntryInApkWithRollback(de.sourceApkPath, de.activeDexEntry, rewrite.dexBytes, prefs.createBakBackup)
+                } else if (de.standaloneDexPath != null) {
+                    WorkspaceStorageEngine.createBackupFile(File(de.standaloneDexPath))
+                    File(de.standaloneDexPath).writeBytes(rewrite.dexBytes)
+                    WorkspaceStorageEngine.OperationResult(true, de.standaloneDexPath, rewrite.message, 1, rewrite.dexBytes.size.toLong())
+                } else WorkspaceStorageEngine.OperationResult(false, "", "No DEX destination", 0, 0L)
+            }
+            val refreshed = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(rewrite.dexBytes) }
+            val vState = if (saveRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vState)
+            if (saveRes.success) {
+                _state.update {
+                    it.copy(dexEditor = de.copy(dexBytes = rewrite.dexBytes, modelInfo = refreshed, stringEdits = emptyMap()))
+                }
+            }
+            onPopup(GlassPopupState("DEX Translations", saveRes.message, vState))
+        }
+    }
+
+    // ---- ARSC Editor ----
+
+    fun promptArscOpenWith(apkPath: String?, standaloneArscPath: String?) {
+        _state.update { it.copy(pendingArscOpenTarget = apkPath to standaloneArscPath) }
+    }
+
+    fun dismissArscPrompt() {
+        _state.update { it.copy(pendingArscOpenTarget = null) }
+    }
+
+    fun openArscEditor(translationMode: Boolean) {
+        val target = _state.value.pendingArscOpenTarget ?: return
+        _state.update { it.copy(pendingArscOpenTarget = null) }
+        val (apkPath, standalonePath) = target
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val bytes = withContext(Dispatchers.IO) {
+                if (apkPath != null) ZipArchiveEngine.readArchiveEntryBytes(apkPath, "resources.arsc", 32 * 1024 * 1024)
+                else if (standalonePath != null) WorkspaceStorageEngine.readFileBytes(standalonePath, 32 * 1024 * 1024)
+                else ByteArray(0)
+            }
+            val doc = withContext(Dispatchers.IO) { ArscEditorEngine.decode(bytes) }
+            if (!doc.valid) {
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("ARSC Error", doc.errorMessage, TaskVisualState.WARNING_FAIL))
+                return@launch
+            }
+            onTaskState(TaskVisualState.IDLE)
+            _state.update {
+                it.copy(
+                    arscEditor = ArscEditorState(
+                        sourceApkPath = apkPath,
+                        standaloneArscPath = standalonePath,
+                        arscBytes = bytes,
+                        document = doc,
+                        translationMode = translationMode
+                    )
+                )
+            }
+        }
+    }
+
+    fun updateArscFilters(type: String? = null, valueQuery: String? = null, idQuery: String? = null) {
+        _state.update { st ->
+            val ae = st.arscEditor ?: return@update st
+            st.copy(
+                arscEditor = ae.copy(
+                    selectedTypeFilter = type ?: ae.selectedTypeFilter,
+                    valueSearchQuery = valueQuery ?: ae.valueSearchQuery,
+                    idSearchQuery = idQuery ?: ae.idSearchQuery
+                )
+            )
+        }
+    }
+
+    fun editArscStringValue(poolIndex: Int, newValue: String) {
+        _state.update { st ->
+            val ae = st.arscEditor ?: return@update st
+            val next = ae.editedStringsByIndex.toMutableMap().apply { put(poolIndex, newValue) }
+            st.copy(arscEditor = ae.copy(editedStringsByIndex = next))
+        }
+    }
+
+    fun saveArscEdits() {
+        val ae = _state.value.arscEditor ?: return
+        if (ae.editedStringsByIndex.isEmpty()) return
+        val prefs = getPrefs()
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val rewrite = withContext(Dispatchers.IO) {
+                ArscEditorEngine.rewriteGlobalStrings(ae.arscBytes, ae.editedStringsByIndex)
+            }
+            if (!rewrite.success) {
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("ARSC Save Failed", rewrite.message, TaskVisualState.WARNING_FAIL))
+                return@launch
+            }
+            val saveRes = withContext(Dispatchers.IO) {
+                if (ae.sourceApkPath != null) {
+                    AxmlEditorEngine.patchEntryInApkWithRollback(ae.sourceApkPath, "resources.arsc", rewrite.arscBytes, prefs.createBakBackup)
+                } else if (ae.standaloneArscPath != null) {
+                    WorkspaceStorageEngine.createBackupFile(File(ae.standaloneArscPath))
+                    File(ae.standaloneArscPath).writeBytes(rewrite.arscBytes)
+                    WorkspaceStorageEngine.OperationResult(true, ae.standaloneArscPath, rewrite.message, 1, rewrite.arscBytes.size.toLong())
+                } else WorkspaceStorageEngine.OperationResult(false, "", "No ARSC destination", 0, 0L)
+            }
+            val refreshedDoc = withContext(Dispatchers.IO) { ArscEditorEngine.decode(rewrite.arscBytes) }
+            val vState = if (saveRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vState)
+            if (saveRes.success) {
+                _state.update {
+                    it.copy(arscEditor = ae.copy(arscBytes = rewrite.arscBytes, document = refreshedDoc, editedStringsByIndex = emptyMap()))
+                }
+            }
+            onPopup(GlassPopupState("ARSC Save", saveRes.message, vState))
+        }
+    }
+
+    fun toggleArscTranslationMode() {
+        _state.update { st ->
+            val ae = st.arscEditor ?: return@update st
+            st.copy(arscEditor = ae.copy(translationMode = !ae.translationMode))
+        }
+    }
+
+    fun addArscPoolString(newValue: String) {
+        val ae = _state.value.arscEditor ?: return
+        if (newValue.isBlank()) return
+        val prefs = getPrefs()
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val appendRes = withContext(Dispatchers.IO) {
+                ArscEditorEngine.appendPoolString(ae.arscBytes, newValue)
+            }
+            if (!appendRes.success) {
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("ARSC Add Failed", appendRes.message, TaskVisualState.WARNING_FAIL))
+                return@launch
+            }
+            val saveRes = withContext(Dispatchers.IO) {
+                if (ae.sourceApkPath != null) {
+                    AxmlEditorEngine.patchEntryInApkWithRollback(ae.sourceApkPath, "resources.arsc", appendRes.arscBytes, prefs.createBakBackup)
+                } else if (ae.standaloneArscPath != null) {
+                    WorkspaceStorageEngine.createBackupFile(File(ae.standaloneArscPath))
+                    File(ae.standaloneArscPath).writeBytes(appendRes.arscBytes)
+                    WorkspaceStorageEngine.OperationResult(true, ae.standaloneArscPath, appendRes.message, 1, appendRes.arscBytes.size.toLong())
+                } else WorkspaceStorageEngine.OperationResult(false, "", "No ARSC destination", 0, 0L)
+            }
+            val refreshedDoc = withContext(Dispatchers.IO) { ArscEditorEngine.decode(appendRes.arscBytes) }
+            val vState = if (saveRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vState)
+            if (saveRes.success) {
+                _state.update { it.copy(arscEditor = ae.copy(arscBytes = appendRes.arscBytes, document = refreshedDoc)) }
+            }
+            onPopup(GlassPopupState("ARSC Pool String Added", saveRes.message, vState))
+        }
+    }
+
+    fun closeArscEditor() {
+        _state.update { it.copy(arscEditor = null) }
+    }
+
+    // ---- HTML Web Functions & Offline Preview ----
+
+    fun promptHtmlFunctions(filePath: String) {
+        _state.update { it.copy(pendingHtmlFile = filePath) }
+    }
+
+    fun dismissHtmlPrompt() {
+        _state.update { it.copy(pendingHtmlFile = null) }
+    }
+
+    fun openHtmlOfflinePreview(filePath: String) {
+        _state.update { it.copy(pendingHtmlFile = null) }
+        scope.launch {
+            val content = withContext(Dispatchers.IO) {
+                runCatching { WorkspaceStorageEngine.readTextFile(filePath, 1024 * 1024) }.getOrDefault("<h3>Unable to load HTML</h3>")
+            }
+            val rootDir = File(filePath).parent ?: "/"
+            _state.update { it.copy(htmlPreview = HtmlPreviewState(filePath, rootDir, content)) }
+        }
+    }
+
+    fun closeHtmlPreview() {
+        _state.update { it.copy(htmlPreview = null) }
+    }
+
+    // ---- Unified Search + Match List + Bulk Replace All ----
+
+    fun openBulkReplace(target: BulkReplaceTarget) {
+        _state.update { it.copy(bulkReplace = BulkReplaceState(target = target)) }
+    }
+
+    fun closeBulkReplace() {
+        _state.update { it.copy(bulkReplace = null) }
+    }
+
+    fun computeBulkMatches(findQuery: String, replaceWith: String, matchCase: Boolean, useRegex: Boolean) {
+        val br = _state.value.bulkReplace ?: return
+        if (findQuery.isEmpty()) {
+            _state.update { it.copy(bulkReplace = br.copy(findQuery = findQuery, replaceWith = replaceWith, matches = emptyList())) }
+            return
+        }
+        val regex = runCatching {
+            if (useRegex) Pattern.compile(findQuery, if (matchCase) 0 else Pattern.CASE_INSENSITIVE)
+            else Pattern.compile(Pattern.quote(findQuery), if (matchCase) 0 else Pattern.CASE_INSENSITIVE)
+        }.getOrNull() ?: return
+
+        val matches = mutableListOf<BulkMatchItem>()
+        when (br.target) {
+            BulkReplaceTarget.TEXT_BUFFER -> {
+                val st = _state.value
+                val buf = st.openBuffers.getOrNull(st.activeBufferIndex)
+                if (buf != null) {
+                    val lines = buf.content.split('\n')
+                    lines.forEachIndexed { idx, line ->
+                        if (regex.matcher(line).find() && matches.size < 250) {
+                            val after = regex.matcher(line).replaceAll(replaceWith)
+                            matches.add(BulkMatchItem("ln_$idx", "Line ${idx + 1}", line.trim(), after.trim()))
+                        }
+                    }
+                }
+            }
+            BulkReplaceTarget.DEX_STRINGS -> {
+                val strings = _state.value.dexEditor?.modelInfo?.strings.orEmpty()
+                strings.forEachIndexed { idx, s ->
+                    if (regex.matcher(s).find() && matches.size < 250) {
+                        val after = regex.matcher(s).replaceAll(replaceWith)
+                        matches.add(BulkMatchItem("dex_$idx", "DEX String #$idx", s, after, idx))
+                    }
+                }
+            }
+            BulkReplaceTarget.ARSC_STRINGS -> {
+                val strings = _state.value.arscEditor?.document?.globalStrings.orEmpty()
+                strings.forEachIndexed { idx, s ->
+                    if (regex.matcher(s).find() && matches.size < 250) {
+                        val after = regex.matcher(s).replaceAll(replaceWith)
+                        matches.add(BulkMatchItem("arsc_$idx", "ARSC Pool #$idx", s, after, idx))
+                    }
+                }
+            }
+        }
+        _state.update {
+            it.copy(
+                bulkReplace = br.copy(
+                    findQuery = findQuery,
+                    replaceWith = replaceWith,
+                    matchCase = matchCase,
+                    useRegex = useRegex,
+                    matches = matches,
+                    statusNote = "${matches.size} match(es) previewed"
+                )
+            )
+        }
+    }
+
+    fun toggleBulkMatchItem(id: String) {
+        _state.update { st ->
+            val br = st.bulkReplace ?: return@update st
+            val next = br.matches.map { if (it.id == id) it.copy(selected = !it.selected) else it }
+            st.copy(bulkReplace = br.copy(matches = next))
+        }
+    }
+
+    fun setAllBulkMatchesSelected(selected: Boolean) {
+        _state.update { st ->
+            val br = st.bulkReplace ?: return@update st
+            st.copy(bulkReplace = br.copy(matches = br.matches.map { it.copy(selected = selected) }))
+        }
+    }
+
+    fun applyBulkReplaceAll() {
+        val br = _state.value.bulkReplace ?: return
+        val selected = br.matches.filter { it.selected }
+        if (selected.isEmpty()) return
+        val prefs = getPrefs()
+
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            when (br.target) {
+                BulkReplaceTarget.TEXT_BUFFER -> {
+                    val st = _state.value
+                    val buf = st.openBuffers.getOrNull(st.activeBufferIndex) ?: return@launch
+                    val regex = if (br.useRegex) {
+                        Pattern.compile(br.findQuery, if (br.matchCase) 0 else Pattern.CASE_INSENSITIVE)
+                    } else {
+                        Pattern.compile(Pattern.quote(br.findQuery), if (br.matchCase) 0 else Pattern.CASE_INSENSITIVE)
+                    }
+                    val selectedLineNums = selected.mapNotNull { it.id.removePrefix("ln_").toIntOrNull() }.toSet()
+                    val lines = buf.content.split('\n').mapIndexed { idx, line ->
+                        if (idx in selectedLineNums) regex.matcher(line).replaceAll(br.replaceWith) else line
+                    }
+                    val newText = lines.joinToString("\n")
+                    // Create .bak snapshot if disk file exists
+                    if (buf.filePath != null) {
+                        withContext(Dispatchers.IO) { WorkspaceStorageEngine.createBackupFile(File(buf.filePath)) }
+                    }
+                    updateActiveBufferContent(newText, 0)
+                    onTaskState(TaskVisualState.SUCCESS)
+                    _state.update { it.copy(bulkReplace = null) }
+                    onPopup(GlassPopupState("Bulk Replace Complete", "Updated ${selected.size} line(s) with .bak snapshot", TaskVisualState.SUCCESS))
+                }
+
+                BulkReplaceTarget.DEX_STRINGS -> {
+                    val de = _state.value.dexEditor ?: return@launch
+                    val tempDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Temp")
+                    val repMap = selected.associate { it.before to it.after }
+                    val rewrite = withContext(Dispatchers.IO) {
+                        SmaliDexEngine.bulkReplaceDexStrings(
+                            de.dexBytes,
+                            repMap,
+                            SmaliDexEngine.apiLevelForDexVersion(de.dexVersionTarget),
+                            tempDir
+                        )
+                    }
+                    if (!rewrite.success) {
+                        onTaskState(TaskVisualState.WARNING_FAIL)
+                        onPopup(GlassPopupState("DEX Replace Failed", rewrite.message, TaskVisualState.WARNING_FAIL))
+                        return@launch
+                    }
+                    val saveRes = withContext(Dispatchers.IO) {
+                        if (de.sourceApkPath != null) {
+                            AxmlEditorEngine.patchEntryInApkWithRollback(de.sourceApkPath, de.activeDexEntry, rewrite.dexBytes, true)
+                        } else if (de.standaloneDexPath != null) {
+                            WorkspaceStorageEngine.createBackupFile(File(de.standaloneDexPath))
+                            File(de.standaloneDexPath).writeBytes(rewrite.dexBytes)
+                            WorkspaceStorageEngine.OperationResult(true, de.standaloneDexPath, rewrite.message, 1, rewrite.dexBytes.size.toLong())
+                        } else WorkspaceStorageEngine.OperationResult(false, "", "No target", 0, 0L)
+                    }
+                    val refreshed = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(rewrite.dexBytes) }
+                    val vState = if (saveRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+                    onTaskState(vState)
+                    if (saveRes.success) {
+                        _state.update { it.copy(dexEditor = de.copy(dexBytes = rewrite.dexBytes, modelInfo = refreshed), bulkReplace = null) }
+                    }
+                    onPopup(GlassPopupState("DEX Bulk Replace", saveRes.message, vState))
+                }
+
+                BulkReplaceTarget.ARSC_STRINGS -> {
+                    val ae = _state.value.arscEditor ?: return@launch
+                    val repMap = selected.filter { it.stringPoolIndex >= 0 }.associate { it.stringPoolIndex to it.after }
+                    val rewrite = withContext(Dispatchers.IO) { ArscEditorEngine.rewriteGlobalStrings(ae.arscBytes, repMap) }
+                    if (!rewrite.success) {
+                        onTaskState(TaskVisualState.WARNING_FAIL)
+                        onPopup(GlassPopupState("ARSC Replace Failed", rewrite.message, TaskVisualState.WARNING_FAIL))
+                        return@launch
+                    }
+                    val saveRes = withContext(Dispatchers.IO) {
+                        if (ae.sourceApkPath != null) {
+                            AxmlEditorEngine.patchEntryInApkWithRollback(ae.sourceApkPath, "resources.arsc", rewrite.arscBytes, true)
+                        } else if (ae.standaloneArscPath != null) {
+                            WorkspaceStorageEngine.createBackupFile(File(ae.standaloneArscPath))
+                            File(ae.standaloneArscPath).writeBytes(rewrite.arscBytes)
+                            WorkspaceStorageEngine.OperationResult(true, ae.standaloneArscPath, rewrite.message, 1, rewrite.arscBytes.size.toLong())
+                        } else WorkspaceStorageEngine.OperationResult(false, "", "No target", 0, 0L)
+                    }
+                    val refreshed = withContext(Dispatchers.IO) { ArscEditorEngine.decode(rewrite.arscBytes) }
+                    val vState = if (saveRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+                    onTaskState(vState)
+                    if (saveRes.success) {
+                        _state.update { it.copy(arscEditor = ae.copy(arscBytes = rewrite.arscBytes, document = refreshed), bulkReplace = null) }
+                    }
+                    onPopup(GlassPopupState("ARSC Bulk Replace", saveRes.message, vState))
+                }
+            }
+        }
+    }
+
+    private fun formatHex(bytes: ByteArray): String {
+        val limit = minOf(bytes.size, 8192)
+        val sb = StringBuilder()
+        var offset = 0
+        while (offset < limit) {
+            sb.append(String.format(Locale.US, "%08X  ", offset))
+            val ascii = StringBuilder()
+            for (i in 0 until 16) {
+                if (offset + i < limit) {
+                    val b = bytes[offset + i].toInt() and 0xFF
+                    sb.append(String.format(Locale.US, "%02X ", b))
+                    ascii.append(if (b in 32..126) b.toChar() else '.')
+                } else {
+                    sb.append("   ")
+                }
+                if (i == 7) sb.append(' ')
+            }
+            sb.append(" |").append(ascii).append("|\n")
+            offset += 16
+        }
+        return sb.toString()
+    }
+}

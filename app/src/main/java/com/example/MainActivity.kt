@@ -1,0 +1,680 @@
+package com.example
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.FolderCopy
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.i18n.stringsFor
+import com.example.service.ApkSplitAccessibilityService
+import com.example.ui.components.Neon3DGlassPopup
+import com.example.ui.components.NeonTopAppBar
+import com.example.ui.components.ScanReportGlassPopup
+import com.example.ui.screens.ApkSplitScreen
+import com.example.ui.screens.ArscEditorModal
+import com.example.ui.screens.ArscOpenWithDialog
+import com.example.ui.screens.BulkReplaceModal
+import com.example.ui.screens.CloneApkDialog
+import com.example.ui.screens.CodeEditorOverlay
+import com.example.ui.screens.DexEditorPlusModal
+import com.example.ui.screens.DexOpenWithDialog
+import com.example.ui.screens.DexRedivisionDialog
+import com.example.ui.screens.HtmlPreviewModal
+import com.example.ui.screens.InjectComponentDialog
+import com.example.ui.screens.KeystoreManagerModal
+import com.example.ui.screens.KillSignatureVerificationDialog
+import com.example.ui.screens.MultiBufferTextEditorOverlay
+import com.example.ui.screens.PreferencesModal
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.TkDrawerSheetContent
+import com.example.ui.screens.TkManagerScreen
+import com.example.ui.screens.TkSidebarToolModal
+import com.example.ui.screens.VirtualApkBrowserModal
+import com.example.ui.screens.WebFunctionsDialog
+import com.example.ui.screens.XmlBatchReplaceDialog
+import com.example.ui.theme.ApkSplitTheme
+import com.example.ui.theme.LocalNeonExtras
+import com.example.viewmodel.BulkReplaceTarget
+import com.example.viewmodel.MainViewModel
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            ApkSplitRootApp(viewModel = viewModel)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.bootstrapEnvironment()
+    }
+}
+
+@Composable
+fun ApkSplitRootApp(viewModel: MainViewModel) {
+    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val tkToolsState by viewModel.tkTools.state.collectAsStateWithLifecycle()
+    val suiteState by viewModel.apkSplitSuite.state.collectAsStateWithLifecycle()
+    val history by viewModel.historyRecords.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val strings = stringsFor(prefs.language)
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
+
+    val legacyStorageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.refreshPermissionAndWorkspace()
+    }
+
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.refreshPermissionAndWorkspace()
+    }
+
+    val safTreeLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            viewModel.updatePreferences { it.copy(safTreeUri = uri.toString()) }
+        }
+    }
+
+    val safDocumentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.importDocumentsViaSaf(uris, openInSplitAfter = true)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            mediaPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_MEDIA_IMAGES,
+                    Manifest.permission.READ_MEDIA_VIDEO,
+                    Manifest.permission.READ_MEDIA_AUDIO
+                )
+            )
+        } else {
+            legacyStorageLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                )
+            )
+        }
+    }
+
+    ApkSplitTheme(
+        themeMode = prefs.themeMode,
+        highlightIntensity = prefs.highlightIntensity,
+        uiScale = prefs.uiScale,
+        animationSmoothness = prefs.animationSmoothness,
+        animationMode = prefs.animationMode
+    ) {
+        val extras = LocalNeonExtras.current
+
+        androidx.activity.compose.BackHandler(enabled = uiState.selectedBottomTab != 0) {
+            viewModel.selectBottomTab(0)
+        }
+        androidx.activity.compose.BackHandler(enabled = drawerState.isOpen) {
+            drawerScope.launch { drawerState.close() }
+        }
+
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = uiState.selectedBottomTab == 0,
+            drawerContent = {
+                TkDrawerSheetContent(
+                    customWorkspaceDir = prefs.customWorkspaceDir,
+                    openBufferCount = tkToolsState.openBuffers.size,
+                    onNavigateRoot = { viewModel.navigatePane(uiState.activePane, "/") },
+                    onNavigateStorage = {
+                        val storagePath = Environment.getExternalStorageDirectory()?.absolutePath ?: "/storage/emulated/0"
+                        viewModel.navigatePane(uiState.activePane, storagePath)
+                    },
+                    onOpenTool = { tool -> viewModel.tkTools.openSidebarTool(tool) },
+                    onRestoreTextEditor = {
+                        if (tkToolsState.openBuffers.isNotEmpty()) {
+                            viewModel.tkTools.restoreEditor()
+                        } else {
+                            viewModel.selectBottomTab(0)
+                        }
+                    },
+                    onCloseDrawer = { drawerScope.launch { drawerState.close() } }
+                )
+            }
+        ) {
+            Scaffold(
+                containerColor = extras.background,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                val subtitle = when (uiState.selectedBottomTab) {
+                    0 -> uiState.workspaceInitResult?.rootPath ?: strings.appVersionTag
+                    1 -> strings.installPriorityHint
+                    else -> strings.appVersionTag
+                }
+                NeonTopAppBar(
+                    title = strings.appTitle,
+                    subtitle = subtitle,
+                    taskState = uiState.taskState
+                )
+            },
+            bottomBar = {
+                NavigationBar(
+                    containerColor = extras.surface,
+                    windowInsets = WindowInsets.navigationBars
+                ) {
+                    val navColors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = extras.primaryGlow,
+                        selectedTextColor = extras.primaryGlow,
+                        indicatorColor = extras.primaryGlow.copy(alpha = 0.16f),
+                        unselectedIconColor = extras.textMuted,
+                        unselectedTextColor = extras.textMuted
+                    )
+
+                    NavigationBarItem(
+                        selected = uiState.selectedBottomTab == 0,
+                        onClick = { viewModel.selectBottomTab(0) },
+                        icon = {
+                            Icon(
+                                if (uiState.selectedBottomTab == 0) Icons.Filled.FolderCopy else Icons.Outlined.FolderCopy,
+                                contentDescription = strings.tabTkManager
+                            )
+                        },
+                        label = { Text(strings.tabTkManager, maxLines = 1) },
+                        colors = navColors,
+                        modifier = Modifier.testTag("bottom_tab_tk_manager")
+                    )
+
+                    NavigationBarItem(
+                        selected = uiState.selectedBottomTab == 1,
+                        onClick = { viewModel.selectBottomTab(1) },
+                        icon = {
+                            Icon(
+                                if (uiState.selectedBottomTab == 1) Icons.Filled.Build else Icons.Outlined.Build,
+                                contentDescription = strings.tabApkSplit
+                            )
+                        },
+                        label = { Text(strings.tabApkSplit, maxLines = 1) },
+                        colors = navColors,
+                        modifier = Modifier.testTag("bottom_tab_apksplit")
+                    )
+
+                    NavigationBarItem(
+                        selected = uiState.selectedBottomTab == 2,
+                        onClick = { viewModel.selectBottomTab(2) },
+                        icon = {
+                            Icon(
+                                if (uiState.selectedBottomTab == 2) Icons.Filled.Person else Icons.Outlined.Person,
+                                contentDescription = strings.tabProfile
+                            )
+                        },
+                        label = { Text(strings.tabProfile, maxLines = 1) },
+                        colors = navColors,
+                        modifier = Modifier.testTag("bottom_tab_profile")
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                when (uiState.selectedBottomTab) {
+                    0 -> TkManagerScreen(
+                        uiState = uiState,
+                        prefs = prefs,
+                        bookmarks = bookmarks,
+                        strings = strings,
+                        onRequestAllFilesPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                                runCatching { context.startActivity(intent) }
+                            } else {
+                                legacyStorageLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                                    )
+                                )
+                            }
+                        },
+                        onOpenSafFolderPicker = { safTreeLauncher.launch(null) },
+                        onInitWorkspace = { viewModel.refreshPermissionAndWorkspace() },
+                        onCleanTemp = { viewModel.cleanTempDirectory() },
+                        onSetActivePane = viewModel::setActivePane,
+                        onNavigatePane = viewModel::navigatePane,
+                        onNavigateUp = viewModel::navigateUp,
+                        onRefreshPanes = viewModel::refreshBothPanes,
+                        onToggleSelect = viewModel::toggleSelectEntry,
+                        onClearSelection = viewModel::clearSelection,
+                        onToggleDualPane = {
+                            viewModel.updatePreferences { it.copy(dualPaneEnabled = !it.dualPaneEnabled) }
+                        },
+                        onCopyOther = viewModel::copySelectedToOtherPane,
+                        onMoveOther = viewModel::moveSelectedToOtherPane,
+                        onDeleteSelected = viewModel::deleteSelected,
+                        onCreateFolder = viewModel::createNewFolder,
+                        onCreateFile = viewModel::createNewFile,
+                        onRenameFile = viewModel::renameSelected,
+                        onCompressSelected = viewModel::compressSelectedToZip,
+                        onExtractArchive = viewModel::extractArchiveFile,
+                        onBrowseArchive = viewModel::browseArchive,
+                        onInspectApk = viewModel::inspectApk,
+                        onSignApk = viewModel::signApkFile,
+                        onMergeSplit = { p -> viewModel.loadSplitsFromPaths(listOf(p), switchToTab = true) },
+                        onInstallApk = { p -> viewModel.requestInstallPackages(listOf(p), java.io.File(p).name) },
+                        onOpenEditor = viewModel::openTextOrHexInEditor,
+                        onShowHashes = viewModel::showFileHashes,
+                        onBookmarkPath = viewModel::addBookmark,
+                        onRemoveBookmark = viewModel::removeBookmark,
+                        onOpenDrawer = { drawerScope.launch { drawerState.open() } },
+                        openBufferCount = tkToolsState.openBuffers.size,
+                        onRestoreMinimizedEditor = { viewModel.tkTools.restoreEditor() },
+                        onOpenVirtualApk = { apkPath -> viewModel.tkTools.openVirtualApk(apkPath) },
+                        onPromptDexOpenWith = { dexPath -> viewModel.tkTools.promptDexOpenWith(null, null, dexPath) },
+                        onPromptArscOpenWith = { arscPath -> viewModel.tkTools.promptArscOpenWith(null, arscPath) },
+                        onPromptHtmlFunctions = { htmlPath -> viewModel.tkTools.promptHtmlFunctions(htmlPath) },
+                        onOpenBufferEditor = { path, kind -> viewModel.tkTools.openFileInBufferEditor(path, kind) }
+                    )
+
+                    1 -> ApkSplitScreen(
+                        uiState = uiState,
+                        suiteState = suiteState,
+                        suiteController = viewModel.apkSplitSuite,
+                        strings = strings,
+                        onSelectSegment = viewModel::selectApkSplitSegment,
+                        onImportViaSaf = { safDocumentLauncher.launch(arrayOf("*/*")) },
+                        onJumpToWorkspacePicker = { viewModel.selectBottomTab(0) },
+                        onToggleSplitId = viewModel::toggleSplitItem,
+                        onUpdateOutputName = viewModel::updateMergeOutputName,
+                        onToggleAutoSign = viewModel::toggleAutoSignMerged,
+                        onRunSplitMerge = viewModel::runSplitMerge,
+                        onInstallApk = viewModel::requestInstallPackages,
+                        onInspectApk = viewModel::inspectApk,
+                        onSignApk = viewModel::signApkFile,
+                        onOpenApkEntry = viewModel::openApkEntryInEditor,
+                        onLoadInstalledAppSplits = { appItem ->
+                            val paths = listOfNotNull(appItem.appInfo.sourceDir) + appItem.appInfo.splitSourceDirs.orEmpty()
+                            viewModel.loadSplitsFromPaths(paths, switchToTab = true)
+                        },
+                        onUpdateAppSearch = viewModel::updateAppSearchQuery,
+                        onToggleSystemApps = viewModel::toggleIncludeSystemApps,
+                        onRefreshApps = viewModel::loadInstalledApps,
+                        onExportApp = viewModel::exportInstalledApp
+                    )
+
+                    else -> ProfileScreen(
+                        prefs = prefs,
+                        history = history,
+                        logoPreviewState = uiState.logoSlotPreviewState,
+                        strings = strings,
+                        onOpenPreferences = { viewModel.setPreferencesOpen(true) },
+                        onCycleLogoState = viewModel::cycleLogoPreviewState,
+                        onSelectTheme = viewModel::setThemeMode,
+                        onSelectLanguage = viewModel::setLanguage,
+                        onUpdatePrefs = viewModel::updatePreferences,
+                        onDeleteHistoryItem = viewModel::deleteHistoryItem,
+                        onClearHistory = viewModel::clearAllHistory
+                    )
+                }
+            }
+        }
+        } // end ModalNavigationDrawer
+
+        // Tab 1 Sidebar Tools & Extract APK Modal
+        TkSidebarToolModal(
+            toolsState = tkToolsState,
+            installedApps = uiState.installedApps,
+            onClose = { viewModel.tkTools.closeSidebarTool() },
+            onCreatePlugin = { name -> viewModel.tkTools.createSamplePluginScheme(name) },
+            onTogglePlugin = { item -> viewModel.tkTools.togglePluginScheme(item) },
+            onToggleRemoteServer = { port -> viewModel.tkTools.toggleRemoteServer(port) },
+            onInspectAppDetail = { appItem -> viewModel.tkTools.inspectAppDetail(appItem) },
+            onDismissAppDetail = { viewModel.tkTools.dismissAppDetail() },
+            onExtractApp = { appItem -> viewModel.tkTools.extractAppToExtractedFolder(appItem) },
+            onRequestOverlayPerm = {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+                runCatching { context.startActivity(intent) }
+            }
+        )
+
+        // Virtual APK Folder Browser
+        tkToolsState.virtualApk?.let { vApk ->
+            VirtualApkBrowserModal(
+                state = vApk,
+                onNavigateFolder = { prefix -> viewModel.tkTools.navigateVirtualApk(prefix) },
+                onClose = { viewModel.tkTools.closeVirtualApk() },
+                onFunctionSign = { path -> viewModel.signApkFile(path) },
+                onViewInspect = { path ->
+                    viewModel.tkTools.closeVirtualApk()
+                    viewModel.inspectApk(path)
+                },
+                onInstall = { path -> viewModel.requestInstallPackages(listOf(path), java.io.File(path).name) },
+                onOpenManifest = { apkPath -> viewModel.tkTools.openApkEntryInBufferEditor(apkPath, "AndroidManifest.xml") },
+                onOpenDexPrompt = { apkPath, dexEntry -> viewModel.tkTools.promptDexOpenWith(apkPath, dexEntry, null) },
+                onOpenArscPrompt = { apkPath -> viewModel.tkTools.promptArscOpenWith(apkPath, null) },
+                onOpenEntryBuffer = { apkPath, entry -> viewModel.tkTools.openApkEntryInBufferEditor(apkPath, entry) }
+            )
+        }
+
+        if (tkToolsState.pendingDexOpenTarget != null) {
+            DexOpenWithDialog(
+                onSelectMode = { mode -> viewModel.tkTools.executeDexOpenWith(mode) },
+                onDismiss = { viewModel.tkTools.dismissDexOpenPrompt() }
+            )
+        }
+
+        tkToolsState.dexEditor?.let { dEditor ->
+            DexEditorPlusModal(
+                state = dEditor,
+                onSwitchDex = { entry -> viewModel.tkTools.switchDexEditorEntry(entry) },
+                onToggleMultiDex = { entry -> viewModel.tkTools.toggleMultiDexSelection(entry) },
+                onSelectTab = { tab -> viewModel.tkTools.setDexEditorTab(tab) },
+                onOpenClass = { desc -> viewModel.tkTools.openSmaliClassInDexEditor(desc) },
+                onSwitchSmaliTab = { idx -> viewModel.tkTools.switchSmaliTab(idx) },
+                onCloseSmaliTab = { idx -> viewModel.tkTools.closeSmaliTab(idx) },
+                onUpdateSmali = { txt -> viewModel.tkTools.updateActiveSmaliContent(txt) },
+                onCompileSmali = { viewModel.tkTools.compileActiveSmaliToDex() },
+                onUpdateCompileOpts = { v, s, l, p, pr, loc -> viewModel.tkTools.updateDexCompileOpts(v, s, l, p, pr, loc) },
+                onSearchDex = { q, sc, mc, rx, ex -> viewModel.tkTools.runDexSearch(q, sc, mc, rx, ex) },
+                onOpenBulkReplaceStrings = { viewModel.tkTools.openBulkReplace(BulkReplaceTarget.DEX_STRINGS) },
+                onUpdateStringTranslation = { orig, trans -> viewModel.tkTools.updateDexStringTranslation(orig, trans) },
+                onApplyTranslations = { viewModel.tkTools.applyDexStringTranslations() },
+                onClose = { viewModel.tkTools.closeDexEditor() }
+            )
+        }
+
+        if (tkToolsState.pendingArscOpenTarget != null) {
+            ArscOpenWithDialog(
+                onOpenArsc = { trans -> viewModel.tkTools.openArscEditor(trans) },
+                onDismiss = { viewModel.tkTools.dismissArscPrompt() }
+            )
+        }
+
+        tkToolsState.arscEditor?.let { aEditor ->
+            ArscEditorModal(
+                state = aEditor,
+                onUpdateFilters = { t, v, id -> viewModel.tkTools.updateArscFilters(t, v, id) },
+                onToggleTranslationMode = { viewModel.tkTools.toggleArscTranslationMode() },
+                onEditStringValue = { idx, valStr -> viewModel.tkTools.editArscStringValue(idx, valStr) },
+                onAddPoolString = { newStr -> viewModel.tkTools.addArscPoolString(newStr) },
+                onSaveEdits = { viewModel.tkTools.saveArscEdits() },
+                onOpenBulkReplace = { viewModel.tkTools.openBulkReplace(BulkReplaceTarget.ARSC_STRINGS) },
+                onClose = { viewModel.tkTools.closeArscEditor() }
+            )
+        }
+
+        tkToolsState.pendingHtmlFile?.let { htmlPath ->
+            WebFunctionsDialog(
+                filePath = htmlPath,
+                onEdit = { p ->
+                    viewModel.tkTools.dismissHtmlPrompt()
+                    viewModel.tkTools.openFileInBufferEditor(p, null)
+                },
+                onPreview = { p -> viewModel.tkTools.openHtmlOfflinePreview(p) },
+                onDismiss = { viewModel.tkTools.dismissHtmlPrompt() }
+            )
+        }
+
+        tkToolsState.htmlPreview?.let { hPreview ->
+            HtmlPreviewModal(
+                state = hPreview,
+                onEditHtml = { p ->
+                    viewModel.tkTools.closeHtmlPreview()
+                    viewModel.tkTools.openFileInBufferEditor(p, null)
+                },
+                onClose = { viewModel.tkTools.closeHtmlPreview() }
+            )
+        }
+
+        if (tkToolsState.isEditorVisible && tkToolsState.openBuffers.isNotEmpty()) {
+            MultiBufferTextEditorOverlay(
+                buffers = tkToolsState.openBuffers,
+                activeIndex = tkToolsState.activeBufferIndex,
+                onSelectBuffer = { idx -> viewModel.tkTools.selectEditorBuffer(idx) },
+                onCloseBuffer = { idx -> viewModel.tkTools.closeBufferAt(idx) },
+                onMinimize = { viewModel.tkTools.minimizeEditor() },
+                onUpdateContent = { txt, cursor -> viewModel.tkTools.updateActiveBufferContent(txt, cursor) },
+                onUpdateOptions = { wrap, ro, sm -> viewModel.tkTools.updateActiveBufferOptions(wrap, ro, sm) },
+                onSave = { viewModel.tkTools.saveActiveBuffer() },
+                onOpenBulkReplace = { viewModel.tkTools.openBulkReplace(BulkReplaceTarget.TEXT_BUFFER) },
+                onOpenPreferences = { viewModel.setPreferencesOpen(true) }
+            )
+        }
+
+        tkToolsState.bulkReplace?.let { bReplace ->
+            BulkReplaceModal(
+                state = bReplace,
+                onComputeMatches = { f, r, mc, rx -> viewModel.tkTools.computeBulkMatches(f, r, mc, rx) },
+                onToggleItem = { id -> viewModel.tkTools.toggleBulkMatchItem(id) },
+                onSelectAll = { sel -> viewModel.tkTools.setAllBulkMatchesSelected(sel) },
+                onApply = { viewModel.tkTools.applyBulkReplaceAll() },
+                onClose = { viewModel.tkTools.closeBulkReplace() }
+            )
+        }
+
+        // Overlays & Modals
+        uiState.editorSession?.let { session ->
+            CodeEditorOverlay(
+                session = session,
+                strings = strings,
+                onSave = viewModel::saveEditorContent,
+                onClose = viewModel::closeEditor
+            )
+        }
+
+        if (uiState.showPreferencesSheet) {
+            PreferencesModal(
+                prefs = prefs,
+                bookmarks = bookmarks,
+                strings = strings,
+                hasOverlayPermission = Settings.canDrawOverlays(context),
+                hasAccessibilityEnabled = ApkSplitAccessibilityService.isEnabled(context),
+                onUpdatePrefs = viewModel::updatePreferences,
+                onCleanTemp = viewModel::cleanTempDirectory,
+                onRemoveBookmark = viewModel::removeBookmark,
+                onRequestOverlayPermission = {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                    runCatching { context.startActivity(intent) }
+                },
+                onOpenAccessibilitySettings = {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                },
+                onDismiss = { viewModel.setPreferencesOpen(false) }
+            )
+        }
+
+        uiState.pendingInstall?.let { pending ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissInstallConfirmation,
+                containerColor = extras.surface,
+                title = { Text(strings.confirmInstallTitle, color = extras.textPrimary) },
+                text = {
+                    Text(
+                        text = "${pending.displayTitle}\n\n${strings.confirmInstallMessage}",
+                        color = extras.textMuted
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = viewModel::confirmInstallAndExecute,
+                        colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow)
+                    ) {
+                        Text(strings.confirmProceed, color = extras.background, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::dismissInstallConfirmation) {
+                        Text(strings.cancel)
+                    }
+                }
+            )
+        }
+
+        val activeFunctionApk = suiteState.functionTargetApkPath.ifEmpty {
+            uiState.inspectedApkReport?.apkPath.orEmpty()
+        }
+
+        if (suiteState.showKeystoreManager) {
+            KeystoreManagerModal(
+                profiles = suiteState.keyProfiles,
+                selectedProfileId = suiteState.selectedKeyProfileId,
+                onSelectProfile = { id -> viewModel.apkSplitSuite.selectKeyProfile(id) },
+                onCreateCustomKey = { n, cn, o, c, y -> viewModel.apkSplitSuite.createCustomKey(n, cn, o, c, y) },
+                onImportKeystore = { n, p, sp, a, kp -> viewModel.apkSplitSuite.importKeystore(n, p, sp, a, kp) },
+                onDeleteProfile = { id -> viewModel.apkSplitSuite.deleteCustomKey(id) },
+                onClose = { viewModel.apkSplitSuite.setKeystoreManagerVisible(false) }
+            )
+        }
+
+        if (suiteState.showCloneDialog && activeFunctionApk.isNotEmpty()) {
+            CloneApkDialog(
+                onConfirm = { newPkg, newLbl -> viewModel.apkSplitSuite.runCloneApk(activeFunctionApk, newPkg, newLbl) },
+                onDismiss = { viewModel.apkSplitSuite.openCloneDialog(false) }
+            )
+        }
+
+        if (suiteState.showDexRedivDialog && activeFunctionApk.isNotEmpty()) {
+            DexRedivisionDialog(
+                onConfirm = { maxMethods -> viewModel.apkSplitSuite.runDexRedivision(activeFunctionApk, maxMethods) },
+                onDismiss = { viewModel.apkSplitSuite.openDexRedivDialog(false) }
+            )
+        }
+
+        if (suiteState.showXmlBatchDialog && activeFunctionApk.isNotEmpty()) {
+            XmlBatchReplaceDialog(
+                onConfirm = { find, rep -> viewModel.apkSplitSuite.runXmlBatchReplace(activeFunctionApk, find, rep) },
+                onDismiss = { viewModel.apkSplitSuite.openXmlBatchDialog(false) }
+            )
+        }
+
+        suiteState.injectDialogKind?.let { kind ->
+            if (activeFunctionApk.isNotEmpty()) {
+                InjectComponentDialog(
+                    kind = kind,
+                    onConfirm = { v ->
+                        if (kind == "DOC_PROVIDER") {
+                            viewModel.apkSplitSuite.runInjectDocumentsProvider(activeFunctionApk, v)
+                        } else {
+                            viewModel.apkSplitSuite.runInjectLogging(activeFunctionApk, v)
+                        }
+                    },
+                    onDismiss = { viewModel.apkSplitSuite.openInjectDialog(null) }
+                )
+            }
+        }
+
+        if (suiteState.showKillSigDialog && activeFunctionApk.isNotEmpty()) {
+            KillSignatureVerificationDialog(
+                onConfirm = { acc, cls, lib, asset, autoSign ->
+                    viewModel.apkSplitSuite.runKillSigTest(activeFunctionApk, acc, cls, lib, asset, autoSign)
+                },
+                onDismiss = { viewModel.apkSplitSuite.openKillSigDialog(false) }
+            )
+        }
+
+        suiteState.diagnosticReport?.let { diagReport ->
+            ScanReportGlassPopup(
+                report = diagReport,
+                onOpenInspect = { path -> viewModel.inspectApk(path) },
+                onInstall = { path -> viewModel.requestInstallPackages(listOf(path), java.io.File(path).name) },
+                onShare = { path ->
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", java.io.File(path))
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/vnd.android.package-archive"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "Share APK"))
+                    }
+                },
+                onCopyReport = { txt -> clipboard.setText(AnnotatedString(txt)) },
+                onDismiss = { viewModel.apkSplitSuite.dismissDiagnosticReport() }
+            )
+        }
+
+        uiState.glassPopup?.let { popup ->
+            Neon3DGlassPopup(
+                popup = popup,
+                dismissLabel = strings.ok,
+                onDismiss = viewModel::dismissGlassPopup
+            )
+        }
+    }
+}
