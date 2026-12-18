@@ -417,6 +417,7 @@ private fun RemoteManagementBody(
     onToggleServer: (Int) -> Unit
 ) {
     val extras = LocalNeonExtras.current
+    val context = LocalContext.current
     val rs = toolsState.remoteServer
     var portStr by remember { mutableStateOf("8080") }
 
@@ -433,11 +434,24 @@ private fun RemoteManagementBody(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("LAN HTTP File Server", style = MaterialTheme.typography.titleMedium, color = extras.textPrimary)
                 Text(
-                    text = if (rs.isRunning) "Open in browser on same Wi-Fi:\n${rs.url}" else "Serve /storage/emulated/0/TK Managerv0/ over local Wi-Fi.",
+                    text = if (rs.isRunning) "Open in browser on same Wi-Fi (token protected):\n${rs.url}" else "Serve /storage/emulated/0/TK Managerv0/ over local Wi-Fi with a per-session access token (keystores & recycle bin blocked).",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 12.sp,
                     color = if (rs.isRunning) extras.successGlow else extras.textMuted
                 )
+                if (rs.isRunning && rs.url.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Remote URL", rs.url))
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Tokenized LAN URL", tint = extras.primaryGlow)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Copy Tokenized URL", color = extras.primaryGlow, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 OutlinedTextField(
                     value = portStr,
                     onValueChange = { portStr = it.filter { c -> c.isDigit() } },

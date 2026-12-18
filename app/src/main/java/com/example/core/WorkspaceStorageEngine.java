@@ -344,11 +344,38 @@ public final class WorkspaceStorageEngine {
         }
     }
 
-    public static OperationResult createDirectory(String parentPath, String folderName) {
-        if (folderName == null || folderName.trim().isEmpty()) {
-            return new OperationResult(false, "", "Folder name cannot be empty", 0, 0L);
+    private static String validateSafeChildName(String rawName) {
+        if (rawName == null) return null;
+        String trimmed = rawName.trim();
+        if (trimmed.isEmpty() || ".".equals(trimmed) || "..".equals(trimmed)
+                || trimmed.indexOf('/') >= 0 || trimmed.indexOf('\\') >= 0
+                || trimmed.indexOf('\0') >= 0) {
+            return null;
         }
-        File target = new File(parentPath, folderName.trim());
+        return trimmed;
+    }
+
+    private static boolean isStrictlyInsideParent(File parent, File child) {
+        try {
+            String pCanon = parent.getCanonicalPath();
+            String cCanon = child.getCanonicalPath();
+            String prefix = pCanon.endsWith(File.separator) ? pCanon : (pCanon + File.separator);
+            return cCanon.startsWith(prefix);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public static OperationResult createDirectory(String parentPath, String folderName) {
+        String safeName = validateSafeChildName(folderName);
+        if (safeName == null) {
+            return new OperationResult(false, "", "Invalid folder name (path separators or '..' not allowed)", 0, 0L);
+        }
+        File parent = new File(parentPath);
+        File target = new File(parent, safeName);
+        if (!isStrictlyInsideParent(parent, target)) {
+            return new OperationResult(false, "", "Blocked unsafe folder path", 0, 0L);
+        }
         if (target.exists()) {
             return new OperationResult(false, target.getAbsolutePath(), "Already exists: " + target.getName(), 0, 0L);
         }
@@ -359,10 +386,15 @@ public final class WorkspaceStorageEngine {
     }
 
     public static OperationResult createEmptyFile(String parentPath, String fileName) {
-        if (fileName == null || fileName.trim().isEmpty()) {
-            return new OperationResult(false, "", "File name cannot be empty", 0, 0L);
+        String safeName = validateSafeChildName(fileName);
+        if (safeName == null) {
+            return new OperationResult(false, "", "Invalid file name (path separators or '..' not allowed)", 0, 0L);
         }
-        File target = new File(parentPath, fileName.trim());
+        File parent = new File(parentPath);
+        File target = new File(parent, safeName);
+        if (!isStrictlyInsideParent(parent, target)) {
+            return new OperationResult(false, "", "Blocked unsafe file path", 0, 0L);
+        }
         try {
             if (target.exists()) {
                 return new OperationResult(false, target.getAbsolutePath(), "File already exists", 0, 0L);
@@ -381,10 +413,15 @@ public final class WorkspaceStorageEngine {
         if (!src.exists()) {
             return new OperationResult(false, "", "Source does not exist", 0, 0L);
         }
-        if (newName == null || newName.trim().isEmpty()) {
+        String safeName = validateSafeChildName(newName);
+        File parent = src.getParentFile();
+        if (safeName == null || parent == null) {
             return new OperationResult(false, "", "Invalid new name", 0, 0L);
         }
-        File dest = new File(src.getParentFile(), newName.trim());
+        File dest = new File(parent, safeName);
+        if (!isStrictlyInsideParent(parent, dest)) {
+            return new OperationResult(false, "", "Blocked unsafe rename target", 0, 0L);
+        }
         if (dest.exists()) {
             return new OperationResult(false, dest.getAbsolutePath(), "Target name already exists", 0, 0L);
         }
@@ -460,15 +497,31 @@ public final class WorkspaceStorageEngine {
         if (preventDeletion) {
             return new OperationResult(false, "", "Deletion blocked by 'Prevent accidental deletion' preference", 0, 0L);
         }
-        File recycleDir = getSubfolder(customBaseDir, ".recycle");
-        if (moveToRecycle && !target.getAbsolutePath().startsWith(recycleDir.getAbsolutePath())) {
-            if (!recycleDir.exists()) {
-                recycleDir.mkdirs();
+        try {
+            File wsRoot = resolveWorkspaceRoot(customBaseDir);
+            String targetCanon = target.getCanonicalPath();
+            String wsCanon = wsRoot.getCanonicalPath();
+            if ("/".equals(targetCanon)
+                    || "/storage/emulated/0".equals(targetCanon)
+                    || targetCanon.equals(wsCanon)
+                    || wsCanon.startsWith(targetCanon + File.separator)) {
+                return new OperationResult(false, "", "Blocked deletion of protected root directory", 0, 0L);
             }
-            OperationResult moved = moveFileOrDirectory(path, recycleDir.getAbsolutePath(), true, false);
-            if (moved.success) {
-                return new OperationResult(true, moved.outputPath, "Moved to .recycle/", moved.itemsAffected, moved.bytesAffected);
+            File recycleDir = getSubfolder(customBaseDir, ".recycle");
+            String recycleCanon = recycleDir.getCanonicalPath();
+            boolean alreadyInRecycle = targetCanon.equals(recycleCanon)
+                    || targetCanon.startsWith(recycleCanon + File.separator);
+            if (moveToRecycle && !alreadyInRecycle) {
+                if (!recycleDir.exists()) {
+                    recycleDir.mkdirs();
+                }
+                OperationResult moved = moveFileOrDirectory(path, recycleDir.getAbsolutePath(), true, false);
+                if (moved.success) {
+                    return new OperationResult(true, moved.outputPath, "Moved to .recycle/", moved.itemsAffected, moved.bytesAffected);
+                }
             }
+        } catch (IOException e) {
+            return new OperationResult(false, "", "Path validation failed: " + e.getMessage(), 0, 0L);
         }
         long bytes = target.isFile() ? target.length() : computeDirectorySize(target);
         int count = deleteRecursively(target);

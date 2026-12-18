@@ -43,7 +43,6 @@ import java.util.zip.ZipOutputStream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.Transformer;
-import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
@@ -185,8 +184,7 @@ public final class ApkFunctionSuiteEngine {
                     if (!pm.valid) throw new IOException("Invalid AndroidManifest.xml: " + pm.errorMessage);
                     String oldPkg = pm.packageName;
 
-                    DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-                    dbf.setNamespaceAware(true);
+                    DocumentBuilderFactory dbf = XmlSecurityUtils.newSecureDocumentBuilderFactory();
                     Document doc = dbf.newDocumentBuilder().parse(new InputSource(new StringReader(pm.xmlText)));
                     Element root = doc.getDocumentElement();
                     root.setAttribute("package", safePkg);
@@ -626,8 +624,7 @@ public final class ApkFunctionSuiteEngine {
                     String suffix = (authoritySuffix == null || authoritySuffix.trim().isEmpty()) ? "documents" : authoritySuffix.trim();
                     String authority = pkg + "." + suffix;
 
-                    DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-                    dbf.setNamespaceAware(true);
+                    DocumentBuilderFactory dbf = XmlSecurityUtils.newSecureDocumentBuilderFactory();
                     Document doc = dbf.newDocumentBuilder().parse(new InputSource(new StringReader(pm.xmlText)));
                     NodeList apps = doc.getElementsByTagName("application");
                     if (apps.getLength() == 0) throw new IOException("Missing <application> element");
@@ -689,8 +686,7 @@ public final class ApkFunctionSuiteEngine {
                     AxmlParser.ParsedManifest pm = AxmlParser.parse(rawManifest);
                     if (!pm.valid) throw new IOException(pm.errorMessage);
 
-                    DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-                    dbf.setNamespaceAware(true);
+                    DocumentBuilderFactory dbf = XmlSecurityUtils.newSecureDocumentBuilderFactory();
                     Document doc = dbf.newDocumentBuilder().parse(new InputSource(new StringReader(pm.xmlText)));
                     NodeList apps = doc.getElementsByTagName("application");
                     if (apps.getLength() > 0) {
@@ -704,7 +700,7 @@ public final class ApkFunctionSuiteEngine {
                     File unsignedTmp = new File(work, "logging_unsigned.apk");
                     Map<String, byte[]> additions = new LinkedHashMap<>();
                     additions.put("AndroidManifest.xml", enc.axmlBytes);
-                    additions.put("assets/tk_log_config.json", ("{\"tag\":\"" + tag + "\",\"debuggable\":true}\n").getBytes(StandardCharsets.UTF_8));
+                    additions.put("assets/tk_log_config.json", ("{\"tag\":\"" + escapeJsonString(tag) + "\",\"debuggable\":true}\n").getBytes(StandardCharsets.UTF_8));
                     rewriteZipReplacingEntries(inFile, unsignedTmp, additions, true, 6);
                     logs.add("Enabled android:debuggable=true and wrote assets/tk_log_config.json (tag=" + tag + ")");
 
@@ -756,10 +752,10 @@ public final class ApkFunctionSuiteEngine {
                     String clsClean = (injectedClassName == null || injectedClassName.trim().isEmpty())
                             ? "com.tkofficialdev.hook.SigCheckHook" : injectedClassName.trim();
                     String libClean = (injectedLibraryName == null || injectedLibraryName.trim().isEmpty())
-                            ? "libsigtest_stub.so" : injectedLibraryName.trim();
+                            ? "libsigtest_stub.so" : new File(injectedLibraryName.trim()).getName().replaceAll("[^a-zA-Z0-9._-]", "_");
                     String assetClean = (injectedAssetName == null || injectedAssetName.trim().isEmpty())
-                            ? "assets/tk_sig_origin.json" : injectedAssetName.trim();
-                    if (!assetClean.startsWith("assets/")) assetClean = "assets/" + assetClean;
+                            ? "assets/tk_sig_origin.json" : injectedAssetName.trim().replace("\\", "/").replaceAll("\\.\\./", "");
+                    if (!assetClean.startsWith("assets/")) assetClean = "assets/" + assetClean.replaceAll("^/+", "");
 
                     File work = stagedApk.getParentFile();
                     // Assemble real helper DEX stub via Smali
@@ -793,8 +789,8 @@ public final class ApkFunctionSuiteEngine {
                     String targetDexSlot = nextDex == 1 ? "classes.dex" : ("classes" + nextDex + ".dex");
                     byte[] hookDexBytes = WorkspaceStorageEngine.readFileBytes(hookDexFile.getAbsolutePath(), (int) hookDexFile.length());
 
-                    String originPayload = "{\"mode\":\"AUTHORIZED_SECURITY_TEST\",\"class\":\"" + clsClean
-                            + "\",\"lib\":\"" + libClean
+                    String originPayload = "{\"mode\":\"AUTHORIZED_SECURITY_TEST\",\"class\":\"" + escapeJsonString(clsClean)
+                            + "\",\"lib\":\"" + escapeJsonString(libClean)
                             + "\",\"note\":\"Does not bypass Play Integrity, server checks, or Android 11-16 V2-V4 kernel/native pinning.\"}\n";
 
                     Map<String, byte[]> injectEntries = new LinkedHashMap<>();
@@ -945,8 +941,17 @@ public final class ApkFunctionSuiteEngine {
         zos.closeEntry();
     }
 
+    private static String escapeJsonString(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
+
     private static String domToString(Document doc) throws Exception {
-        Transformer tf = TransformerFactory.newInstance().newTransformer();
+        Transformer tf = XmlSecurityUtils.newSecureTransformerFactory().newTransformer();
         StringWriter sw = new StringWriter();
         tf.transform(new DOMSource(doc), new StreamResult(sw));
         return sw.toString();

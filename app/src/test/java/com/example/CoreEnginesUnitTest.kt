@@ -10,9 +10,12 @@ import com.example.core.AtomicBuildPipeline
 import com.example.core.AxmlEditorEngine
 import com.example.core.AxmlParser
 import com.example.core.DexInspector
+import com.example.core.LanWebServerEngine
 import com.example.core.SmaliDexEngine
 import com.example.core.WorkspaceStorageEngine
 import com.example.core.ZipArchiveEngine
+import java.net.HttpURLConnection
+import java.net.URL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -387,6 +390,99 @@ class CoreEnginesUnitTest {
         )
         assertTrue(allowedKill.rootCause, allowedKill.success)
         assertNotNull(allowedKill.formatCopyableReport())
+    }
+
+    @Test
+    fun `lan web server enforces session token path confinement and keystore blocking`() {
+        val ws = tempFolder.newFolder("tk_ws")
+        val siblingSecret = tempFolder.newFolder("tk_ws_secret")
+        File(siblingSecret, "outside.txt").writeText("OUTSIDE_SECRET")
+        File(ws, "apks").mkdirs()
+        File(ws, "apks/demo.apk").writeText("APK_BYTES")
+        File(ws, "keystore").mkdirs()
+        File(ws, "keystore/default.pk8").writeText("PRIVATE_KEY_MATERIAL")
+        File(ws, ".recycle").mkdirs()
+        File(ws, ".recycle/trashed.txt").writeText("TRASH")
+
+        val server = LanWebServerEngine()
+        assertTrue(server.start(ws, 0, null))
+        try {
+            val port = server.localPort
+            val token = server.sessionToken
+            assertTrue(port > 0)
+            assertTrue(token.length >= 32)
+
+            // 1. Unauthenticated request blocked with 401
+            val unauth = (URL("http://127.0.0.1:$port/").openConnection() as HttpURLConnection)
+            assertEquals(401, unauth.responseCode)
+
+            // 2. Keystore and .recycle blocked even with valid token (403)
+            val ksConn = (URL("http://127.0.0.1:$port/keystore/default.pk8?token=$token").openConnection() as HttpURLConnection)
+            assertEquals(403, ksConn.responseCode)
+            val recycleConn = (URL("http://127.0.0.1:$port/.recycle/trashed.txt?token=$token").openConnection() as HttpURLConnection)
+            assertEquals(403, recycleConn.responseCode)
+
+            // 3. Sibling-prefix path traversal blocked (403)
+            val travConn = (URL("http://127.0.0.1:$port/../tk_ws_secret/outside.txt?token=$token").openConnection() as HttpURLConnection)
+            assertEquals(403, travConn.responseCode)
+
+            // 4. Authenticated root listing returns 200, sets HttpOnly cookie, omits sensitive dirs
+            val okConn = (URL("http://127.0.0.1:$port/?token=$token").openConnection() as HttpURLConnection)
+            assertEquals(200, okConn.responseCode)
+            val setCookie = okConn.getHeaderField("Set-Cookie") ?: ""
+            assertTrue(setCookie.contains("tk_remote_session=$token"))
+            assertTrue(setCookie.contains("HttpOnly"))
+            val html = okConn.inputStream.bufferedReader().readText()
+            assertTrue(html.contains("apks"))
+            assertFalse(html.contains("keystore"))
+            assertFalse(html.contains(".recycle"))
+
+            // 5. Cookie-authenticated file download returns exact payload & nosniff header
+            val dlConn = (URL("http://127.0.0.1:$port/apks/demo.apk").openConnection() as HttpURLConnection).apply {
+                setRequestProperty("Cookie", "tk_remote_session=$token")
+            }
+            assertEquals(200, dlConn.responseCode)
+            assertEquals("nosniff", dlConn.getHeaderField("X-Content-Type-Options"))
+            assertEquals("APK_BYTES", dlConn.inputStream.bufferedReader().readText())
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `xml security utils rejects doctype and xxe payloads`() {
+        val xxeXml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <!DOCTYPE manifest [
+              <!ENTITY xxe SYSTEM "file:///etc/passwd">
+            ]>
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                package="com.example.xxe">
+                <application android:label="&xxe;" />
+            </manifest>
+        """.trimIndent()
+        val res = AxmlEditorEngine.encodeXmlToBinaryAxml(xxeXml)
+        assertFalse("DOCTYPE/XXE payload must be rejected", res.success)
+    }
+
+    @Test
+    fun `workspace path guards reject traversal names and root deletion`() {
+        val dir = tempFolder.newFolder("safe_ws")
+        val targetFile = File(dir, "sample.txt").apply { writeText("hi") }
+
+        assertFalse(WorkspaceStorageEngine.createDirectory(dir.absolutePath, "../escape").success)
+        assertFalse(WorkspaceStorageEngine.createDirectory(dir.absolutePath, "a/b").success)
+        assertFalse(WorkspaceStorageEngine.createEmptyFile(dir.absolutePath, "../evil.txt").success)
+        assertFalse(WorkspaceStorageEngine.renameFile(targetFile.absolutePath, "../renamed.txt", false).success)
+        assertFalse(
+            WorkspaceStorageEngine.deleteFileOrMoveToRecycle(
+                dir.absolutePath,
+                dir.absolutePath,
+                false,
+                false
+            ).success
+        )
+        assertTrue(targetFile.exists())
     }
 
     private fun buildMinimalSyntheticArsc(strings: List<String>): ByteArray {

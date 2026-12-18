@@ -30,7 +30,6 @@ import java.util.zip.ZipOutputStream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.Transformer;
-import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
@@ -326,7 +325,12 @@ public final class ApkSplitMerger {
             for (int i = 0; i < ordered.size(); i++) {
                 SplitItem item = ordered.get(i);
                 if (item.insideArchive) {
-                    File extracted = new File(tempDir, "split_" + i + "_" + item.displayName);
+                    String safeSplitName = new File(item.displayName).getName().replaceAll("[^a-zA-Z0-9._-]", "_");
+                    if (safeSplitName.isEmpty()) safeSplitName = "chunk.apk";
+                    File extracted = new File(tempDir, "split_" + i + "_" + safeSplitName);
+                    if (!extracted.getCanonicalPath().startsWith(tempDir.getCanonicalPath() + File.separator)) {
+                        throw new SecurityException("Blocked unsafe split filename: " + item.displayName);
+                    }
                     try (ZipFile container = new ZipFile(item.archiveContainerPath)) {
                         ZipEntry entry = container.getEntry(item.entryOrFilePath);
                         if (entry == null) {
@@ -511,8 +515,7 @@ public final class ApkSplitMerger {
             if (!parsed.valid || parsed.xmlText == null || parsed.xmlText.isEmpty()) {
                 return new ManifestCleanupResult(originalManifest, 0);
             }
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setNamespaceAware(true);
+            DocumentBuilderFactory factory = XmlSecurityUtils.newSecureDocumentBuilderFactory();
             Document doc = factory.newDocumentBuilder().parse(new InputSource(new StringReader(parsed.xmlText)));
             Element root = doc.getDocumentElement();
             int removed = 0;
@@ -570,7 +573,7 @@ public final class ApkSplitMerger {
             if (removed == 0) {
                 return new ManifestCleanupResult(originalManifest, 0);
             }
-            Transformer tf = TransformerFactory.newInstance().newTransformer();
+            Transformer tf = XmlSecurityUtils.newSecureTransformerFactory().newTransformer();
             StringWriter sw = new StringWriter();
             tf.transform(new DOMSource(doc), new StreamResult(sw));
             AxmlEditorEngine.EncodeResult enc = AxmlEditorEngine.encodeXmlToBinaryAxml(sw.toString());

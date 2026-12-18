@@ -125,8 +125,7 @@ public final class AxmlEditorEngine {
             return new EncodeResult(false, null, "Empty XML content");
         }
         try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setNamespaceAware(true);
+            DocumentBuilderFactory factory = XmlSecurityUtils.newSecureDocumentBuilderFactory();
             Document doc = factory.newDocumentBuilder().parse(new InputSource(new StringReader(xmlText)));
 
             LinkedHashMap<String, Integer> stringIndexMap = new LinkedHashMap<>();

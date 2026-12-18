@@ -95,12 +95,20 @@ public final class RootAndInstallerEngine {
                         tempExtractDir = new File(context.getCacheDir(), "split_install_" + System.currentTimeMillis());
                         tempExtractDir.mkdirs();
                     }
+                    String canonicalExtractRoot = tempExtractDir.getCanonicalPath() + File.separator;
                     try (ZipFile zf = new ZipFile(f)) {
                         var en = zf.entries();
                         while (en.hasMoreElements()) {
                             ZipEntry e = en.nextElement();
                             if (!e.isDirectory() && e.getName().toLowerCase(Locale.US).endsWith(".apk")) {
-                                File outApk = new File(tempExtractDir, new File(e.getName()).getName());
+                                String baseApkName = new File(e.getName()).getName().replaceAll("[^a-zA-Z0-9._-]", "_");
+                                if (baseApkName.isEmpty() || ".".equals(baseApkName) || "..".equals(baseApkName)) {
+                                    baseApkName = "split_" + filesToInstall.size() + ".apk";
+                                }
+                                File outApk = new File(tempExtractDir, baseApkName);
+                                if (!outApk.getCanonicalPath().startsWith(canonicalExtractRoot)) {
+                                    throw new SecurityException("Blocked unsafe zip entry path: " + e.getName());
+                                }
                                 try (InputStream is = new BufferedInputStream(zf.getInputStream(e));
                                      OutputStream os = new BufferedOutputStream(new FileOutputStream(outApk))) {
                                     byte[] buf = new byte[16384];
@@ -154,10 +162,18 @@ public final class RootAndInstallerEngine {
         }
     }
 
+    private static String shellSingleQuote(String value) {
+        return "'" + value.replace("'", "'\"'\"'") + "'";
+    }
+
     private static InstallOutcome installViaRootSu(List<File> apkFiles) {
         try {
             if (apkFiles.size() == 1) {
-                String cmd = "pm install -r -d \"" + apkFiles.get(0).getAbsolutePath().replace("\"", "\\\"") + "\"";
+                File single = apkFiles.get(0).getCanonicalFile();
+                if (!single.isFile()) {
+                    return new InstallOutcome(false, "ROOT_SU", "Invalid APK file target");
+                }
+                String cmd = "pm install -r -d " + shellSingleQuote(single.getAbsolutePath());
                 ProcessResult res = runSuCommand(cmd, 60_000);
                 if (res.exitCode == 0 && res.output.toLowerCase(Locale.US).contains("success")) {
                     return new InstallOutcome(true, "ROOT_SU", "Root install succeeded: " + res.output.trim());
@@ -168,14 +184,14 @@ public final class RootAndInstallerEngine {
                 for (File f : apkFiles) totalBytes += f.length();
                 ProcessResult create = runSuCommand("pm install-create -r -d -S " + totalBytes, 15_000);
                 String sessionId = extractSessionId(create.output);
-                if (create.exitCode != 0 || sessionId.isEmpty()) {
+                if (create.exitCode != 0 || !sessionId.matches("^[0-9]+$")) {
                     return new InstallOutcome(false, "ROOT_SU", "Root install-create failed: " + create.output);
                 }
                 for (int i = 0; i < apkFiles.size(); i++) {
-                    File f = apkFiles.get(i);
+                    File f = apkFiles.get(i).getCanonicalFile();
                     String writeCmd = String.format(Locale.US,
-                            "cat \"%s\" | pm install-write -S %d %s split_%d.apk",
-                            f.getAbsolutePath().replace("\"", "\\\""), f.length(), sessionId, i);
+                            "cat %s | pm install-write -S %d %s split_%d.apk",
+                            shellSingleQuote(f.getAbsolutePath()), f.length(), sessionId, i);
                     ProcessResult wr = runSuCommand(writeCmd, 60_000);
                     if (wr.exitCode != 0) {
                         runSuCommand("pm install-abandon " + sessionId, 5_000);

@@ -22,10 +22,10 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 21 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -33,43 +33,104 @@ jobs:
       - name: Configure Android SDK 37.0 & Accept Licenses
         shell: bash
         run: |
+          set -e
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           if [ -z "$SDK_ROOT" ]; then
             SDK_ROOT="/usr/local/lib/android/sdk"
           fi
+          echo "Using ANDROID_SDK_ROOT=$SDK_ROOT"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
           if [ ! -w "$SDK_ROOT" ]; then
             sudo chown -R "$(id -u):$(id -g)" "$SDK_ROOT" || true
           fi
-          mkdir -p "$SDK_ROOT/licenses" "$SDK_ROOT/platforms"
+          mkdir -p "$SDK_ROOT/licenses" "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
 
-          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          # Pre-seed standard Google Android SDK license hashes in addition to sdkmanager --licenses
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e" > "$SDK_ROOT/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_ROOT/licenses/android-sdk-preview-license"
+
+          find_sdkmanager() {
+            local candidate="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            if [ -x "$candidate" ]; then
+              echo "$candidate"
+              return
+            fi
+            candidate=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+            if [ -z "$candidate" ]; then
+              candidate=$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+            fi
+            echo "$candidate"
+          }
+
+          SDKMANAGER=$(find_sdkmanager)
           if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER=$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+            echo "ERROR: sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+          chmod +x "$SDKMANAGER"
+
+          printf 'y\n%.0s' $(seq 1 100) > /tmp/sdk_yes.txt
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses < /tmp/sdk_yes.txt > /dev/null 2>&1 || true
+
+          # Update cmdline-tools;latest so minor-API-level packages (android-37.0) parse cleanly
+          if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "cmdline-tools;latest" < /tmp/sdk_yes.txt || true
+            SDKMANAGER=$(find_sdkmanager)
+            chmod +x "$SDKMANAGER"
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses < /tmp/sdk_yes.txt > /dev/null 2>&1 || true
           fi
 
-          if [ -n "$SDKMANAGER" ]; then
-            chmod +x "$SDKMANAGER"
-            set +o pipefail
-            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
-            set -o pipefail
-            if [ ! -d "$SDK_ROOT/platforms/android-37.0" ]; then
-              "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+          # Install platform-tools first
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" < /tmp/sdk_yes.txt
+
+          # Resolve and install Android 37 platform & build-tools across release/beta/canary channels
+          PLATFORM_INSTALLED=false
+          for ch in 0 1 2 3; do
+            LIST_OUT=$("$SDKMANAGER" --sdk_root="$SDK_ROOT" --list --channel="$ch" 2>/dev/null || true)
+            PLAT_PKG=$(printf '%s\n' "$LIST_OUT" | grep -oE 'platforms;android-37(\.[0-9]+)?' | head -n 1 || true)
+            BT_PKG=$(printf '%s\n' "$LIST_OUT" | grep -oE 'build-tools;37\.[0-9]+\.[0-9]+' | head -n 1 || true)
+            if [ -n "$PLAT_PKG" ]; then
+              echo "Installing $PLAT_PKG ${BT_PKG:-build-tools;37.0.0} from channel $ch..."
+              if [ -n "$BT_PKG" ]; then
+                "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel="$ch" --install "$PLAT_PKG" "$BT_PKG" < /tmp/sdk_yes.txt && PLATFORM_INSTALLED=true && break || true
+              else
+                "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel="$ch" --install "$PLAT_PKG" < /tmp/sdk_yes.txt && PLATFORM_INSTALLED=true && break || true
+              fi
             fi
+          done
+
+          if [ "$PLATFORM_INSTALLED" != "true" ] && [ ! -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+            echo "Direct package lookup fallback..."
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37.0" "build-tools;37.0.0" < /tmp/sdk_yes.txt || \
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37" "build-tools;37.0.0" < /tmp/sdk_yes.txt || true
           fi
 
           if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
             ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
-            echo "Created compatibility symlink: android-37 -> android-37.0"
+            echo "Created symlink: android-37 -> android-37.0"
+          elif [ -d "$SDK_ROOT/platforms/android-37" ] && [ ! -e "$SDK_ROOT/platforms/android-37.0" ]; then
+            ln -s "$SDK_ROOT/platforms/android-37" "$SDK_ROOT/platforms/android-37.0"
+            echo "Created symlink: android-37.0 -> android-37"
           fi
 
-          ls -la "$SDK_ROOT/platforms"
+          rm -f /tmp/sdk_yes.txt
+          ls -la "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
+
+      - name: Setup Gradle & Cache
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.3.1"
 
       - name: Prepare Debug Keystore & Gradle Wrapper
         shell: bash
         run: |
+          set -e
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "gradle-wrapper.jar not found; regenerating Gradle 9.3.1 wrapper..."
+            gradle wrapper --gradle-version 9.3.1 --distribution-type bin --no-daemon
+          fi
           chmod +x ./gradlew
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -80,9 +141,7 @@ jobs:
                 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
-
-      - name: Setup Gradle & Cache
-        uses: gradle/actions/setup-gradle@v4
+          ./gradlew --version --no-daemon
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
@@ -94,6 +153,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -e
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="$PWD/my-upload-key.jks"
@@ -105,6 +165,7 @@ jobs:
       - name: Collect Built APKs
         shell: bash
         run: |
+          set -e
           mkdir -p release_artifacts
           if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
             cp app/build/outputs/apk/debug/app-debug.apk release_artifacts/ApkSplit-dev-v1.1.0-debug.apk
@@ -112,10 +173,14 @@ jobs:
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
             cp app/build/outputs/apk/release/app-release.apk release_artifacts/ApkSplit-dev-v1.1.0-release.apk
           fi
+          if [ ! -f release_artifacts/ApkSplit-dev-v1.1.0-debug.apk ] && [ ! -f release_artifacts/ApkSplit-dev-v1.1.0-release.apk ]; then
+            echo "ERROR: No APK files produced!"
+            exit 1
+          fi
           ls -lh release_artifacts
 
       - name: Upload APK Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ApkSplit-dev-v1.1.0-APKs
           path: release_artifacts/*.apk
@@ -131,7 +196,7 @@ jobs:
       - name: Publish GitHub Release on Push (Optional)
         if: github.event_name == 'push'
         continue-on-error: true
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('ci-build-{0}-{1}', github.run_number, github.run_attempt) }}"
           name: "${{ startsWith(github.ref, 'refs/tags/') && format('ApkSplit dev {0}', github.ref_name) || format('ApkSplit dev Build {0}', github.run_number) }}"

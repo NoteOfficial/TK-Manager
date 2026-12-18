@@ -117,11 +117,21 @@ class TkEngineController(
             val res = withContext(Dispatchers.IO) {
                 val dir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "injectionSchemes")
                 if (!dir.exists()) dir.mkdirs()
-                val safe = name.trim().ifEmpty { "scheme_${System.currentTimeMillis() / 1000}" }
-                val file = File(dir, if (safe.endsWith(".json")) safe else "$safe.json")
+                val rawName = name.trim().ifEmpty { "scheme_${System.currentTimeMillis() / 1000}" }
+                val safeFileName = rawName
+                    .replace(Regex("[\\\\/:*?\"<>|\\x00]"), "_")
+                    .replace("..", "_")
+                    .trim('.')
+                    .ifEmpty { "scheme_${System.currentTimeMillis() / 1000}" }
+                val jsonSafeName = rawName
+                    .replace("\\", "\\\\")
+                    .replace("\"", "\\\"")
+                    .replace("\n", "\\n")
+                    .replace("\r", "\\r")
+                val file = File(dir, if (safeFileName.endsWith(".json")) safeFileName else "$safeFileName.json")
                 val payload = """
                     {
-                      "name": "$safe",
+                      "name": "$jsonSafeName",
                       "version": "1.1.0",
                       "target": "dex_string_pool",
                       "enabled": true

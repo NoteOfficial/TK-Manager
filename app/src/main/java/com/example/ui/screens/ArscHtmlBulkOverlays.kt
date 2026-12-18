@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
+import java.net.URLConnection
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -478,13 +482,54 @@ fun HtmlPreviewModal(
                     AndroidView(
                         modifier = Modifier.fillMaxSize().background(Color.White),
                         factory = { ctx ->
+                            val canonicalRoot = runCatching { File(state.rootDir).canonicalPath }.getOrDefault(state.rootDir)
+                            val rootPrefix = if (canonicalRoot.endsWith(File.separator)) canonicalRoot else (canonicalRoot + File.separator)
                             WebView(ctx).apply {
                                 settings.javaScriptEnabled = true
                                 settings.allowFileAccess = true
-                                settings.allowContentAccess = true
-                                settings.domStorageEnabled = true
-                                settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                                settings.allowContentAccess = false
+                                @Suppress("DEPRECATION")
+                                settings.allowFileAccessFromFileURLs = false
+                                @Suppress("DEPRECATION")
+                                settings.allowUniversalAccessFromFileURLs = false
+                                settings.blockNetworkLoads = true
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                settings.cacheMode = WebSettings.LOAD_NO_CACHE
                                 webViewClient = object : WebViewClient() {
+                                    private fun isAllowedLocalUri(uri: Uri?): Boolean {
+                                        if (uri == null) return false
+                                        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+                                        if (scheme == "about" || scheme == "data") return true
+                                        if (scheme != "file") return false
+                                        val path = uri.path ?: return false
+                                        val targetCanon = runCatching { File(path).canonicalPath }.getOrNull() ?: return false
+                                        return targetCanon == canonicalRoot || targetCanon.startsWith(rootPrefix)
+                                    }
+
+                                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                        return !isAllowedLocalUri(request?.url)
+                                    }
+
+                                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                        val uri = request?.url
+                                        if (isAllowedLocalUri(uri)) {
+                                            val scheme = uri?.scheme?.lowercase(Locale.US).orEmpty()
+                                            if (scheme == "file") {
+                                                val path = uri?.path ?: return null
+                                                val f = File(path)
+                                                if (f.exists() && f.isFile) {
+                                                    val mime = URLConnection.guessContentTypeFromName(f.name) ?: "application/octet-stream"
+                                                    return runCatching {
+                                                        WebResourceResponse(mime, "UTF-8", f.inputStream())
+                                                    }.getOrNull()
+                                                }
+                                            }
+                                            return null
+                                        }
+                                        failedExternalCount++
+                                        return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                                    }
+
                                     override fun onReceivedError(
                                         view: WebView?,
                                         request: WebResourceRequest?,
