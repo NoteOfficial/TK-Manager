@@ -726,6 +726,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     } else null
                 )
             }
+            if (paths.size == 1 && paths.first().endsWith(".apk", ignoreCase = true)) {
+                apkSplitSuite.setFunctionTargetApk(paths.first())
+            }
         }
     }
 

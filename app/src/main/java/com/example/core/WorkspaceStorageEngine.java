@@ -143,7 +143,9 @@ public final class WorkspaceStorageEngine {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             return Environment.isExternalStorageManager();
         }
-        return true;
+        return androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
     public static File resolveWorkspaceRoot(String customBaseDir) {

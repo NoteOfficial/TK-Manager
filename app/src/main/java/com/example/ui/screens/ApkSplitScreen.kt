@@ -153,6 +153,7 @@ fun ApkSplitScreen(
                 suiteState = suiteState,
                 suiteController = suiteController,
                 strings = strings,
+                onImportViaSaf = onImportViaSaf,
                 onJumpToWorkspacePicker = onJumpToWorkspacePicker,
                 onSignApk = onSignApk
             )
@@ -460,6 +461,7 @@ private fun ApkFunctionSuitePane(
     suiteState: ApkSplitSuiteState,
     suiteController: ApkSplitSuiteController,
     strings: AppStrings,
+    onImportViaSaf: () -> Unit,
     onJumpToWorkspacePicker: () -> Unit,
     onSignApk: (String) -> Unit
 ) {
@@ -481,12 +483,15 @@ private fun ApkFunctionSuitePane(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Target APK", style = MaterialTheme.typography.titleSmall, color = extras.primaryGlow, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onImportViaSaf) {
+                            Text("SAF")
+                        }
                         TextButton(onClick = onJumpToWorkspacePicker) {
-                            Text("Pick from TK Manager")
+                            Text("TK Manager")
                         }
                     }
                     Text(
-                        text = if (hasTarget) targetApk else "No APK selected. Pick or Inspect an APK in TK Manager or Merger.",
+                        text = if (hasTarget) targetApk else "No APK selected. Pick via SAF or TK Manager.",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.5.sp,
                         color = if (hasTarget) extras.textPrimary else extras.textMuted
