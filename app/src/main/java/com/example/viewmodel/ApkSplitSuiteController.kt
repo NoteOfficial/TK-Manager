@@ -152,7 +152,11 @@ class ApkSplitSuiteController(
 
     fun appendConsole(line: String, progress: Float? = null) {
         _state.update { st ->
-            val updated = (st.liveConsoleLogs + line).takeLast(200)
+            val updated = if (line.isNotEmpty()) {
+                (st.liveConsoleLogs + line).takeLast(200)
+            } else {
+                st.liveConsoleLogs
+            }
             st.copy(
                 liveConsoleLogs = updated,
                 mergeProgress = progress ?: st.mergeProgress
@@ -170,8 +174,8 @@ class ApkSplitSuiteController(
 
     fun showDiagnosticReport(report: AtomicBuildPipeline.PipelineDiagnosticReport) {
         _state.update { st ->
-            val mergedLogs = if (report.consoleLogs.isNotEmpty()) {
-                (st.liveConsoleLogs + report.consoleLogs).takeLast(200)
+            val mergedLogs = if (st.liveConsoleLogs.isEmpty() && report.consoleLogs.isNotEmpty()) {
+                report.consoleLogs.takeLast(200)
             } else {
                 st.liveConsoleLogs
             }

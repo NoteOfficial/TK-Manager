@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.example.core.ApkSignerEngine
 import com.example.core.ArscEditorEngine
+import com.example.core.AtomicBuildPipeline
 import com.example.core.AxmlEditorEngine
 import com.example.core.AxmlParser
 import com.example.core.LanWebServerEngine
@@ -34,6 +35,8 @@ data class TkToolsState(
     val pluginSchemes: List<PluginSchemeItem> = emptyList(),
     val remoteServer: RemoteServerState = RemoteServerState(),
     val appDetailModal: ExtendedAppDetail? = null,
+    val extractProgress: ExtractProgressState? = null,
+    val extractFinished: ExtractFinishedState? = null,
     // Multi-file Text / AXML / Smali buffer switcher
     val openBuffers: List<TextBufferTab> = emptyList(),
     val activeBufferIndex: Int = -1,
@@ -43,6 +46,7 @@ data class TkToolsState(
     // DEX / Smali Editor Plus
     val dexEditor: DexEditorState? = null,
     val pendingDexOpenTarget: Triple<String?, String?, String?>? = null, // (apkPath, dexEntry, standalonePath)
+    val pendingDexApkUpdate: PendingDexApkUpdate? = null,
     // ARSC Editor
     val arscEditor: ArscEditorState? = null,
     val pendingArscOpenTarget: Pair<String?, String?>? = null, // (apkPath, standalonePath)
@@ -60,7 +64,8 @@ class TkEngineController(
     private val getPrefs: () -> AppPreferences,
     private val onPopup: (GlassPopupState) -> Unit,
     private val onTaskState: (TaskVisualState) -> Unit,
-    private val onRefreshPanes: () -> Unit
+    private val onRefreshPanes: () -> Unit,
+    private val onShowScanReport: (AtomicBuildPipeline.PipelineDiagnosticReport) -> Unit
 ) {
     private val _state = MutableStateFlow(TkToolsState())
     val state: StateFlow<TkToolsState> = _state.asStateFlow()
@@ -236,19 +241,28 @@ class TkEngineController(
         val extractedDir = WorkspaceStorageEngine.getSubfolder(getPrefs().customWorkspaceDir, "Extracted").absolutePath
         scope.launch {
             onTaskState(TaskVisualState.RUNNING)
+            _state.update {
+                it.copy(
+                    extractProgress = ExtractProgressState(appItem.label, appItem.packageName, "Copying..."),
+                    extractFinished = null
+                )
+            }
             val res = withContext(Dispatchers.IO) {
                 RootAndInstallerEngine.exportInstalledApp(appItem.appInfo, appItem.label, extractedDir)
             }
             val state = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
             onTaskState(state)
-            onPopup(
-                GlassPopupState(
-                    title = "Extract APK: ${appItem.label}",
-                    message = res.message,
-                    taskState = state,
-                    details = if (res.outputPath.isNotEmpty()) listOf("Saved to: ${res.outputPath}") else emptyList()
+            _state.update {
+                it.copy(
+                    extractProgress = null,
+                    extractFinished = ExtractFinishedState(
+                        appLabel = appItem.label,
+                        success = res.success,
+                        outputPath = res.outputPath,
+                        message = res.message
+                    )
                 )
-            )
+            }
             workspaceRepo.logOperation(
                 "EXTRACT_APK",
                 appItem.label,
@@ -258,6 +272,10 @@ class TkEngineController(
             )
             onRefreshPanes()
         }
+    }
+
+    fun dismissExtractFinished() {
+        _state.update { it.copy(extractFinished = null) }
     }
 
     // ---- Multi-File Text / AXML Buffer Editor ----
@@ -598,6 +616,44 @@ class TkEngineController(
                     onPopup(GlassPopupState("Dex2Smali", res.message, st, listOf(res.outputPath)))
                     onRefreshPanes()
                 }
+                DexOpenMode.DECRYPT_DEX_STRINGS -> {
+                    val model = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(rawBytes) }
+                    if (!model.valid) {
+                        onTaskState(TaskVisualState.WARNING_FAIL)
+                        onPopup(GlassPopupState("Decrypt DEX Strings", model.errorMessage, TaskVisualState.WARNING_FAIL))
+                        return@launch
+                    }
+                    val suspectCount = withContext(Dispatchers.IO) {
+                        model.strings.count { s ->
+                            s.length >= 16 && (s.matches(Regex("^[A-Za-z0-9+/=]{16,}$")) || s.contains("\\u"))
+                        }
+                    }
+                    val dexFiles = _state.value.virtualApk?.dexFiles?.ifEmpty { listOf(dexEntry ?: "classes.dex") }
+                        ?: listOf(dexEntry ?: File(standalonePath ?: "classes.dex").name)
+                    onTaskState(TaskVisualState.SUCCESS)
+                    _state.update {
+                        it.copy(
+                            dexEditor = DexEditorState(
+                                sourceApkPath = apkPath,
+                                standaloneDexPath = standalonePath,
+                                availableDexEntries = dexFiles,
+                                selectedDexEntries = setOf(dexEntry ?: dexFiles.first()),
+                                activeDexEntry = dexEntry ?: dexFiles.first(),
+                                dexBytes = rawBytes,
+                                modelInfo = model,
+                                activeTab = DexEditorTab.STRINGS,
+                                translationMode = false
+                            )
+                        )
+                    }
+                    onPopup(
+                        GlassPopupState(
+                            title = "String Encryption Scan",
+                            message = "Scanned ${model.stringCount} strings in ${dexEntry ?: "DEX"}. Found $suspectCount Base64/escaped candidate(s). Custom packer/runtime decryptors require manual smali analysis.",
+                            taskState = TaskVisualState.SUCCESS
+                        )
+                    )
+                }
                 DexOpenMode.DEX_EDITOR_PLUS, DexOpenMode.DEX_EDITOR, DexOpenMode.TRANSLATION_MODE -> {
                     val model = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(rawBytes) }
                     if (!model.valid) {
@@ -833,32 +889,110 @@ class TkEngineController(
         }
     }
 
+    fun toggleDexTranslationMode() {
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            st.copy(dexEditor = de.copy(translationMode = !de.translationMode))
+        }
+    }
+
+    fun toggleDexAutoSign() {
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            st.copy(dexEditor = de.copy(autoSignOnSave = !de.autoSignOnSave))
+        }
+    }
+
+    fun updateDexSignSettings(scheme: ApkSignerEngine.SignScheme, keyProfileId: String) {
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            st.copy(dexEditor = de.copy(signScheme = scheme, selectedKeyProfileId = keyProfileId))
+        }
+    }
+
+    fun getDexKeyProfiles(): List<ApkSignerEngine.KeyProfile> {
+        val ksDir = WorkspaceStorageEngine.getSubfolder(getPrefs().customWorkspaceDir, "keystore").absolutePath
+        return ApkSignerEngine.listKeyProfiles(ksDir)
+    }
+
+    fun reloadDexStrings() {
+        val de = _state.value.dexEditor ?: return
+        scope.launch {
+            val refreshed = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(de.dexBytes) }
+            if (refreshed.valid) {
+                _state.update { st ->
+                    st.copy(dexEditor = st.dexEditor?.copy(modelInfo = refreshed))
+                }
+            }
+        }
+    }
+
+    fun quickReplaceDexString(find: String, replace: String, matchCase: Boolean) {
+        val de = _state.value.dexEditor ?: return
+        if (find.isEmpty()) return
+        val strings = de.modelInfo?.strings.orEmpty()
+        val edits = de.stringEdits.toMutableMap()
+        var matched = 0
+        for (s in strings) {
+            val hit = if (matchCase) s.contains(find) else s.contains(find, ignoreCase = true)
+            if (hit) {
+                val updated = if (matchCase) {
+                    s.replace(find, replace)
+                } else {
+                    s.replace(Regex(Regex.escape(find), RegexOption.IGNORE_CASE), Regex.escapeReplacement(replace))
+                }
+                if (updated != s) {
+                    edits[s] = updated
+                    matched++
+                }
+            }
+        }
+        _state.update { st ->
+            val cur = st.dexEditor ?: return@update st
+            st.copy(dexEditor = cur.copy(stringEdits = edits, translationMode = true))
+        }
+        onPopup(
+            GlassPopupState(
+                title = "DEX String Replace",
+                message = if (matched > 0) "Queued $matched string replacement(s). Tap 'Apply changes' or 'SAVE AND EXIT'." else "No matching strings found for \"$find\".",
+                taskState = if (matched > 0) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            )
+        )
+    }
+
     fun applyDexStringTranslations() {
         val de = _state.value.dexEditor ?: return
         if (de.stringEdits.isEmpty()) return
         val prefs = getPrefs()
         val tempDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Temp")
+        val pendingEdits = de.stringEdits.toMap()
 
         scope.launch {
             onTaskState(TaskVisualState.RUNNING)
             val rewrite = withContext(Dispatchers.IO) {
                 SmaliDexEngine.bulkReplaceDexStrings(
                     de.dexBytes,
-                    de.stringEdits,
+                    pendingEdits,
                     SmaliDexEngine.apiLevelForDexVersion(de.dexVersionTarget),
                     tempDir
                 )
             }
             if (!rewrite.success) {
                 onTaskState(TaskVisualState.WARNING_FAIL)
-                onPopup(GlassPopupState("DEX Translation Failed", rewrite.message, TaskVisualState.WARNING_FAIL))
+                onPopup(GlassPopupState("DEX String Apply Failed", rewrite.message, TaskVisualState.WARNING_FAIL))
                 return@launch
             }
+            var bakPath = de.lastBackupPath
             val saveRes = withContext(Dispatchers.IO) {
                 if (de.sourceApkPath != null) {
+                    if (prefs.createBakBackup) {
+                        WorkspaceStorageEngine.createBackupFile(File(de.sourceApkPath))
+                        bakPath = de.sourceApkPath + ".bak"
+                    }
                     AxmlEditorEngine.patchEntryInApkWithRollback(de.sourceApkPath, de.activeDexEntry, rewrite.dexBytes, prefs.createBakBackup)
                 } else if (de.standaloneDexPath != null) {
                     WorkspaceStorageEngine.createBackupFile(File(de.standaloneDexPath))
+                    bakPath = de.standaloneDexPath + ".bak"
                     File(de.standaloneDexPath).writeBytes(rewrite.dexBytes)
                     WorkspaceStorageEngine.OperationResult(true, de.standaloneDexPath, rewrite.message, 1, rewrite.dexBytes.size.toLong())
                 } else WorkspaceStorageEngine.OperationResult(false, "", "No DEX destination", 0, 0L)
@@ -867,11 +1001,295 @@ class TkEngineController(
             val vState = if (saveRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
             onTaskState(vState)
             if (saveRes.success) {
-                _state.update {
-                    it.copy(dexEditor = de.copy(dexBytes = rewrite.dexBytes, modelInfo = refreshed, stringEdits = emptyMap()))
+                val highlighted = (de.modifiedStrings + pendingEdits.values).toSet()
+                val totalCount = de.totalReplacedCount + pendingEdits.size
+                _state.update { st ->
+                    val cur = st.dexEditor ?: return@update st
+                    st.copy(
+                        dexEditor = cur.copy(
+                            dexBytes = rewrite.dexBytes,
+                            modelInfo = refreshed,
+                            stringEdits = emptyMap(),
+                            modifiedStrings = highlighted,
+                            totalReplacedCount = totalCount,
+                            lastBackupPath = bakPath
+                        )
+                    )
+                }
+                onPopup(
+                    GlassPopupState(
+                        title = "Applied DEX Strings",
+                        message = "Total replaced $totalCount times across class pool • Verified DEX header & checksum ✓",
+                        taskState = TaskVisualState.SUCCESS,
+                        details = listOfNotNull(
+                            if (bakPath.isNotEmpty()) "Backup: $bakPath" else null,
+                            "Methods: ${refreshed.methodCount} / ${SmaliDexEngine.DEX_METHOD_LIMIT}",
+                            "Strings: ${refreshed.stringCount}"
+                        )
+                    )
+                )
+            } else {
+                onPopup(GlassPopupState("DEX Save Failed", saveRes.message, TaskVisualState.WARNING_FAIL))
+            }
+        }
+    }
+
+    fun saveAndExitDexEditor() {
+        val de = _state.value.dexEditor ?: return
+        val prefs = getPrefs()
+        val startMs = System.currentTimeMillis()
+        val tempDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Temp")
+
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val outcome = withContext(Dispatchers.IO) {
+                var currentBytes = de.dexBytes
+                var replacedHere = 0
+                var errorReason = ""
+
+                val activeTab = de.openSmaliTabs.getOrNull(de.activeSmaliIndex)
+                if (activeTab != null && activeTab.syntaxCheck.valid) {
+                    val opts = SmaliDexEngine.CompilationOpts(
+                        SmaliDexEngine.apiLevelForDexVersion(de.dexVersionTarget),
+                        de.stripSource, de.stripLine, de.stripParam, de.stripPrologue, de.stripLocal
+                    )
+                    val smaliRes = SmaliDexEngine.compileSmaliIntoDex(currentBytes, activeTab.classDescriptor, activeTab.smaliContent, opts, tempDir)
+                    if (!smaliRes.success) {
+                        errorReason = "Smali compile error: ${smaliRes.message}"
+                    } else {
+                        currentBytes = smaliRes.dexBytes
+                    }
+                }
+
+                if (errorReason.isEmpty() && de.stringEdits.isNotEmpty()) {
+                    val strRes = SmaliDexEngine.bulkReplaceDexStrings(
+                        currentBytes,
+                        de.stringEdits,
+                        SmaliDexEngine.apiLevelForDexVersion(de.dexVersionTarget),
+                        tempDir
+                    )
+                    if (!strRes.success) {
+                        errorReason = "String rewrite error: ${strRes.message}"
+                    } else {
+                        currentBytes = strRes.dexBytes
+                        replacedHere = de.stringEdits.size
+                    }
+                }
+
+                val checkModel = if (errorReason.isEmpty()) SmaliDexEngine.loadDexModel(currentBytes) else null
+                if (errorReason.isEmpty() && (currentBytes.isEmpty() || checkModel?.valid != true)) {
+                    errorReason = "DEX integrity failed: ${checkModel?.errorMessage ?: "empty DEX"}"
+                }
+
+                Triple(currentBytes, replacedHere, errorReason)
+            }
+
+            val (compiledBytes, replacedHere, errorReason) = outcome
+            if (errorReason.isNotEmpty()) {
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("DEX Compile Failed", errorReason, TaskVisualState.WARNING_FAIL))
+                return@launch
+            }
+
+            val totalReplaced = de.totalReplacedCount + replacedHere
+            val classCount = de.modelInfo?.classCount ?: 0
+
+            // If DEX belongs to an APK -> return to Virtual APK view & prompt "File classesX.dex has been modified. Do you want to update it?"
+            if (de.sourceApkPath != null) {
+                onTaskState(TaskVisualState.IDLE)
+                _state.update { st ->
+                    st.copy(
+                        dexEditor = null,
+                        pendingDexApkUpdate = PendingDexApkUpdate(
+                            apkPath = de.sourceApkPath,
+                            dexEntry = de.activeDexEntry,
+                            dexBytes = compiledBytes,
+                            autoSign = de.autoSignOnSave,
+                            signScheme = de.signScheme,
+                            selectedKeyProfileId = de.selectedKeyProfileId,
+                            totalReplaced = totalReplaced,
+                            affectedClassCount = classCount
+                        )
+                    )
+                }
+                return@launch
+            }
+
+            // Standalone DEX -> write .bak into Projects/Temp and save atomically
+            val targetPath = de.standaloneDexPath.orEmpty()
+            val projTempDir = File(WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Projects"), "Temp")
+            if (!projTempDir.exists()) projTempDir.mkdirs()
+
+            val report = withContext(Dispatchers.IO) {
+                val targetFile = File(targetPath)
+                var bakPath = ""
+                if (targetFile.exists()) {
+                    val bakFile = File(projTempDir, targetFile.name + ".bak")
+                    targetFile.copyTo(bakFile, overwrite = true)
+                    bakPath = bakFile.absolutePath
+                }
+                val part = File(targetFile.parentFile, targetFile.name + ".part")
+                part.writeBytes(compiledBytes)
+                val okWrite = if (part.length() == compiledBytes.size.toLong()) {
+                    if (targetFile.exists()) targetFile.delete()
+                    part.renameTo(targetFile)
+                } else {
+                    part.delete()
+                    false
+                }
+                val elapsed = System.currentTimeMillis() - startMs
+                AtomicBuildPipeline.PipelineDiagnosticReport(
+                    okWrite,
+                    "DEX Save & Exit (${de.activeDexEntry})",
+                    targetPath,
+                    if (okWrite) AtomicBuildPipeline.PipelineStage.COMPLETE else AtomicBuildPipeline.PipelineStage.ROLLED_BACK,
+                    targetFile.exists(),
+                    if (targetFile.exists()) targetFile.length() else 0L,
+                    de.dexBytes.size.toLong(),
+                    okWrite,
+                    1,
+                    okWrite,
+                    "",
+                    0L,
+                    0,
+                    0,
+                    1,
+                    okWrite,
+                    "N/A (Standalone DEX)",
+                    "Standalone DEX",
+                    okWrite,
+                    if (bakPath.isNotEmpty()) "Backup: $bakPath" else "No backup",
+                    if (okWrite) "" else "Atomic rename failed",
+                    emptyList(),
+                    listOf("Total replaced $totalReplaced times in $classCount classes.", if (bakPath.isNotEmpty()) "Backup: $bakPath" else ""),
+                    elapsed
+                )
+            }
+            onTaskState(if (report.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL)
+            if (report.success) _state.update { it.copy(dexEditor = null) }
+            onShowScanReport(report)
+            onRefreshPanes()
+        }
+    }
+
+    fun togglePendingDexAutoSign() {
+        _state.update { st ->
+            st.copy(pendingDexApkUpdate = st.pendingDexApkUpdate?.let { it.copy(autoSign = !it.autoSign) })
+        }
+    }
+
+    fun updatePendingDexSignSettings(scheme: ApkSignerEngine.SignScheme, keyProfileId: String) {
+        _state.update { st ->
+            st.copy(
+                pendingDexApkUpdate = st.pendingDexApkUpdate?.let {
+                    it.copy(signScheme = scheme, selectedKeyProfileId = keyProfileId)
+                }
+            )
+        }
+    }
+
+    fun dismissPendingDexApkUpdate() {
+        _state.update { it.copy(pendingDexApkUpdate = null) }
+    }
+
+    fun confirmPendingDexApkUpdate() {
+        val pending = _state.value.pendingDexApkUpdate ?: return
+        _state.update { it.copy(pendingDexApkUpdate = null) }
+        val prefs = getPrefs()
+        val startMs = System.currentTimeMillis()
+        val projTempDir = File(WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Projects"), "Temp")
+        val tempDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Temp")
+        val ksDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "keystore").absolutePath
+
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val report = withContext(Dispatchers.IO) {
+                if (!projTempDir.exists()) projTempDir.mkdirs()
+                val apkFile = File(pending.apkPath)
+                var bakPath = ""
+                var errorReason = ""
+                if (apkFile.exists()) {
+                    val bakFile = File(projTempDir, apkFile.name + ".bak")
+                    apkFile.copyTo(bakFile, overwrite = true)
+                    bakPath = bakFile.absolutePath
+                }
+
+                val patchRes = AxmlEditorEngine.patchEntryInApkWithRollback(pending.apkPath, pending.dexEntry, pending.dexBytes, true)
+                if (!patchRes.success) errorReason = patchRes.message
+
+                var signedNote = "AUTO SIGN OFF (Unsigned)"
+                if (errorReason.isEmpty() && pending.autoSign) {
+                    val signedTmp = File(tempDir, "dex_upd_${System.currentTimeMillis()}.apk")
+                    if (!tempDir.exists()) tempDir.mkdirs()
+                    val signRes = ApkSignerEngine.signApk(
+                        pending.apkPath,
+                        signedTmp.absolutePath,
+                        ksDir,
+                        pending.signScheme,
+                        pending.selectedKeyProfileId
+                    )
+                    if (!signRes.success || !signedTmp.exists() || signedTmp.length() == 0L) {
+                        errorReason = "AUTO SIGN failed: ${signRes.message}"
+                    } else {
+                        if (apkFile.exists()) apkFile.delete()
+                        if (!signedTmp.renameTo(apkFile)) {
+                            WorkspaceStorageEngine.copyFileOrDirectory(signedTmp.absolutePath, apkFile.parentFile?.absolutePath ?: ksDir, false, false)
+                            signedTmp.delete()
+                        }
+                        signedNote = "Signed (${signRes.schemeLabel} / ${signRes.keyProfileName})"
+                    }
+                }
+
+                val logsList = listOf(
+                    "Updated ${pending.dexEntry} inside ${apkFile.name}",
+                    "Total replaced ${pending.totalReplaced} times in ${pending.affectedClassCount} classes.",
+                    if (bakPath.isNotEmpty()) "Backup in Projects/Temp: $bakPath" else "Backup: none",
+                    signedNote
+                )
+                val scanned = AtomicBuildPipeline.scanApk(
+                    "Update ${pending.dexEntry} in APK",
+                    apkFile,
+                    apkFile.length(),
+                    if (errorReason.isEmpty()) AtomicBuildPipeline.PipelineStage.COMPLETE else AtomicBuildPipeline.PipelineStage.ROLLED_BACK,
+                    if (bakPath.isNotEmpty()) "Backup preserved: $bakPath" else "No rollback needed",
+                    logsList,
+                    System.currentTimeMillis() - startMs
+                )
+                if (errorReason.isNotEmpty() || (pending.autoSign && !scanned.sigVerified)) {
+                    AtomicBuildPipeline.PipelineDiagnosticReport(
+                        false, scanned.operationTitle, scanned.targetPath,
+                        AtomicBuildPipeline.PipelineStage.ROLLED_BACK,
+                        scanned.fileExists, scanned.fileSizeBytes, scanned.originalSizeBytes,
+                        scanned.zipValid, scanned.totalEntries, scanned.axmlValid,
+                        scanned.packageName, scanned.versionCode, scanned.minSdk, scanned.targetSdk,
+                        scanned.dexCount, scanned.dexValid, scanned.arscStatus,
+                        scanned.signatureSummary, scanned.sigVerified, scanned.rollbackStatus,
+                        errorReason.ifEmpty { "Signature verification failed after AUTO SIGN" },
+                        scanned.detectedLimitations, scanned.consoleLogs, scanned.elapsedMs
+                    )
+                } else scanned
+            }
+
+            onTaskState(if (report.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL)
+            if (report.success) {
+                _state.update { st ->
+                    val v = st.virtualApk
+                    st.copy(
+                        virtualApk = if (v != null && v.apkPath == pending.apkPath) {
+                            v.copy(updatedDexEntries = v.updatedDexEntries + pending.dexEntry)
+                        } else v
+                    )
                 }
             }
-            onPopup(GlassPopupState("DEX Translations", saveRes.message, vState))
+            onShowScanReport(report)
+            onRefreshPanes()
+            workspaceRepo.logOperation(
+                "DEX_APK_UPDATE",
+                pending.dexEntry,
+                pending.apkPath,
+                if (report.success) "SUCCESS" else "WARNING_FAIL",
+                if (report.success) "Total replaced ${pending.totalReplaced} times in ${pending.affectedClassCount} classes." else report.rootCause
+            )
         }
     }
 

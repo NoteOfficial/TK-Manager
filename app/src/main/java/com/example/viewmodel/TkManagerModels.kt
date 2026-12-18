@@ -25,12 +25,37 @@ data class VirtualApkState(
     val apkPath: String,
     val currentFolderPrefix: String = "",
     val allEntries: List<ZipArchiveEngine.ArchiveEntryInfo> = emptyList(),
-    val dexFiles: List<String> = emptyList()
+    val dexFiles: List<String> = emptyList(),
+    val updatedDexEntries: Set<String> = emptySet()
 )
 
 enum class DexOpenMode {
-    DEX_EDITOR_PLUS, DEX_EDITOR, REPAIR_DEX, DEX_PROPERTY, DEX2JAR, DEX2SMALI, TRANSLATION_MODE
+    DEX_EDITOR_PLUS, DEX_EDITOR, REPAIR_DEX, DEX_PROPERTY, DEX2JAR, DEX2SMALI, DECRYPT_DEX_STRINGS, TRANSLATION_MODE
 }
+
+data class PendingDexApkUpdate(
+    val apkPath: String,
+    val dexEntry: String,
+    val dexBytes: ByteArray,
+    val autoSign: Boolean,
+    val signScheme: com.example.core.ApkSignerEngine.SignScheme,
+    val selectedKeyProfileId: String,
+    val totalReplaced: Int,
+    val affectedClassCount: Int
+)
+
+data class ExtractProgressState(
+    val appLabel: String,
+    val packageName: String,
+    val statusText: String = "Copying..."
+)
+
+data class ExtractFinishedState(
+    val appLabel: String,
+    val success: Boolean,
+    val outputPath: String,
+    val message: String
+)
 
 enum class DexEditorTab {
     EXPLORER, HISTORY, SEARCH, STRINGS
@@ -68,7 +93,13 @@ data class DexEditorState(
     val stripPrologue: Boolean = false,
     val stripLocal: Boolean = false,
     val translationMode: Boolean = false,
-    val stringEdits: Map<String, String> = emptyMap()
+    val stringEdits: Map<String, String> = emptyMap(),
+    val modifiedStrings: Set<String> = emptySet(),
+    val totalReplacedCount: Int = 0,
+    val autoSignOnSave: Boolean = true,
+    val signScheme: com.example.core.ApkSignerEngine.SignScheme = com.example.core.ApkSignerEngine.SignScheme.V1_V2_V3,
+    val selectedKeyProfileId: String = "default",
+    val lastBackupPath: String = ""
 )
 
 data class ArscEditorState(

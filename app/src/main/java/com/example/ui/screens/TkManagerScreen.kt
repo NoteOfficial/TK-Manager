@@ -44,16 +44,17 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.ViewColumn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +68,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +93,7 @@ import com.example.data.AppPreferences
 import com.example.data.BookmarkRecord
 import com.example.i18n.AppStrings
 import com.example.ui.components.Neon3DCard
+import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.ProceduralBadge
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNeonExtras
@@ -121,6 +124,7 @@ fun TkManagerScreen(
     onNavigateUp: (ActivePane) -> Unit,
     onRefreshPanes: () -> Unit,
     onToggleSelect: (ActivePane, String) -> Unit,
+    onSelectAll: (ActivePane) -> Unit,
     onClearSelection: (ActivePane) -> Unit,
     onToggleDualPane: () -> Unit,
     onCopyOther: (ActivePane) -> Unit,
@@ -209,13 +213,15 @@ fun TkManagerScreen(
             }
         }
 
-        // Quick Workspace & Dual-Pane Toolbar
+        // Compact Workspace & Dual-Pane Toolbar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .height(48.dp)
+                .background(extras.surface)
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             IconButton(
                 onClick = onOpenDrawer,
@@ -309,13 +315,14 @@ fun TkManagerScreen(
             }
         }
 
-        // Quick Bookmarks & Workspace Shortcuts Strip
+        // Slim Quick Bookmarks & Workspace Shortcuts Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(extras.surfaceElevated.copy(alpha = 0.55f))
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val rootDir = uiState.workspaceInitResult?.rootPath
                 ?: WorkspaceStorageEngine.resolveWorkspaceRoot(prefs.customWorkspaceDir).absolutePath
@@ -346,14 +353,13 @@ fun TkManagerScreen(
             }
         }
 
-        // Dual-Pane / Single-Pane Area
+        // Dual-Pane / Single-Pane Area — ALWAYS side-by-side 50/50 split on phones (MT Manager style)
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .padding(horizontal = 4.dp, vertical = 3.dp)
         ) {
-            val isWide = maxWidth >= 640.dp
             if (!prefs.dualPaneEnabled) {
                 val isLeft = activePane == ActivePane.LEFT
                 FilePaneBox(
@@ -362,8 +368,10 @@ fun TkManagerScreen(
                     path = if (isLeft) uiState.leftPath else uiState.rightPath,
                     entries = if (isLeft) uiState.leftEntries else uiState.rightEntries,
                     selectedPaths = activeSelected,
+                    highlightedPath = uiState.highlightedFilePath,
                     isActive = true,
                     emptyText = strings.emptyFolder,
+                    compactMode = false,
                     modifier = Modifier.fillMaxSize(),
                     onActivate = {},
                     onNavigateUp = { onNavigateUp(activePane) },
@@ -376,58 +384,14 @@ fun TkManagerScreen(
                     },
                     onEntryLongClick = { entry -> onToggleSelect(activePane, entry.path) }
                 )
-            } else if (isWide) {
-                val ratio = prefs.dualPaneSplitRatio.coerceIn(0.35f, 0.65f)
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilePaneBox(
-                        pane = ActivePane.LEFT,
-                        title = strings.paneLeft,
-                        path = uiState.leftPath,
-                        entries = uiState.leftEntries,
-                        selectedPaths = uiState.leftSelectedPaths,
-                        isActive = activePane == ActivePane.LEFT,
-                        emptyText = strings.emptyFolder,
-                        modifier = Modifier
-                            .weight(ratio)
-                            .fillMaxHeight(),
-                        onActivate = { onSetActivePane(ActivePane.LEFT) },
-                        onNavigateUp = { onNavigateUp(ActivePane.LEFT) },
-                        onEntryClick = { entry ->
-                            onSetActivePane(ActivePane.LEFT)
-                            if (entry.isDirectory) onNavigatePane(ActivePane.LEFT, entry.path)
-                            else activeActionEntry = ActivePane.LEFT to entry
-                        },
-                        onEntryLongClick = { entry -> onToggleSelect(ActivePane.LEFT, entry.path) }
-                    )
-                    FilePaneBox(
-                        pane = ActivePane.RIGHT,
-                        title = strings.paneRight,
-                        path = uiState.rightPath,
-                        entries = uiState.rightEntries,
-                        selectedPaths = uiState.rightSelectedPaths,
-                        isActive = activePane == ActivePane.RIGHT,
-                        emptyText = strings.emptyFolder,
-                        modifier = Modifier
-                            .weight(1f - ratio)
-                            .fillMaxHeight(),
-                        onActivate = { onSetActivePane(ActivePane.RIGHT) },
-                        onNavigateUp = { onNavigateUp(ActivePane.RIGHT) },
-                        onEntryClick = { entry ->
-                            onSetActivePane(ActivePane.RIGHT)
-                            if (entry.isDirectory) onNavigatePane(ActivePane.RIGHT, entry.path)
-                            else activeActionEntry = ActivePane.RIGHT to entry
-                        },
-                        onEntryLongClick = { entry -> onToggleSelect(ActivePane.RIGHT, entry.path) }
-                    )
-                }
             } else {
-                val ratio = prefs.dualPaneSplitRatio.coerceIn(0.35f, 0.65f)
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                val ratio = prefs.dualPaneSplitRatio.coerceIn(0.38f, 0.62f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, extras.border, RoundedCornerShape(10.dp)),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilePaneBox(
                         pane = ActivePane.LEFT,
@@ -435,11 +399,13 @@ fun TkManagerScreen(
                         path = uiState.leftPath,
                         entries = uiState.leftEntries,
                         selectedPaths = uiState.leftSelectedPaths,
+                        highlightedPath = uiState.highlightedFilePath,
                         isActive = activePane == ActivePane.LEFT,
                         emptyText = strings.emptyFolder,
+                        compactMode = true,
                         modifier = Modifier
                             .weight(ratio)
-                            .fillMaxWidth(),
+                            .fillMaxHeight(),
                         onActivate = { onSetActivePane(ActivePane.LEFT) },
                         onNavigateUp = { onNavigateUp(ActivePane.LEFT) },
                         onEntryClick = { entry ->
@@ -449,17 +415,26 @@ fun TkManagerScreen(
                         },
                         onEntryLongClick = { entry -> onToggleSelect(ActivePane.LEFT, entry.path) }
                     )
+                    // Sharp MT-style dual-pane neon divider
+                    Box(
+                        modifier = Modifier
+                            .width(2.dp)
+                            .fillMaxHeight()
+                            .background(extras.primaryGlow.copy(alpha = 0.55f))
+                    )
                     FilePaneBox(
                         pane = ActivePane.RIGHT,
                         title = strings.paneRight,
                         path = uiState.rightPath,
                         entries = uiState.rightEntries,
                         selectedPaths = uiState.rightSelectedPaths,
+                        highlightedPath = uiState.highlightedFilePath,
                         isActive = activePane == ActivePane.RIGHT,
                         emptyText = strings.emptyFolder,
+                        compactMode = true,
                         modifier = Modifier
                             .weight(1f - ratio)
-                            .fillMaxWidth(),
+                            .fillMaxHeight(),
                         onActivate = { onSetActivePane(ActivePane.RIGHT) },
                         onNavigateUp = { onNavigateUp(ActivePane.RIGHT) },
                         onEntryClick = { entry ->
@@ -473,34 +448,35 @@ fun TkManagerScreen(
             }
         }
 
-        // Bottom Quick-Action Bar (configurable in Preferences)
+        // Clean Single-Row Bottom Quick-Action Bar (no duplicate Create/Folder/File clutter)
         if (prefs.showBottomQuickBar) {
             Surface(
                 color = extras.surface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, extras.border, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                    .border(1.dp, extras.border, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (activeSelected.isNotEmpty()) {
                         Surface(
                             color = extras.primaryGlow.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.border(1.dp, extras.primaryGlow.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(start = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "${activeSelected.size} ${strings.selectedCount}",
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = extras.primaryGlow
                                 )
@@ -527,17 +503,15 @@ fun TkManagerScreen(
                         QuickActionButton(Icons.Filled.Add, "+ Create") {
                             dialogMode = "CREATE_CHOICE"
                         }
-                        QuickActionButton(Icons.Filled.CreateNewFolder, strings.newFolder) {
-                            dialogInput = ""
-                            dialogMode = "NEW_FOLDER"
-                        }
-                        QuickActionButton(Icons.Filled.NoteAdd, strings.newFile) {
-                            dialogInput = ""
-                            dialogMode = "NEW_FILE"
+                        QuickActionButton(Icons.Filled.SelectAll, "Select All") {
+                            onSelectAll(activePane)
                         }
                         QuickActionButton(Icons.Filled.Bookmark, strings.bookmarkPath) {
                             val current = if (activePane == ActivePane.LEFT) uiState.leftPath else uiState.rightPath
                             onBookmarkPath(current)
+                        }
+                        QuickActionButton(Icons.Filled.Refresh, "Refresh") {
+                            onRefreshPanes()
                         }
                     }
                 }
@@ -545,8 +519,8 @@ fun TkManagerScreen(
         }
     }
 
-    // File Action Bottom Sheet
-    activeActionEntry?.let { (pane, entry) ->
+    // Grouped File Action Bottom Sheet (Binary & APK Tools vs File Operations)
+    activeActionEntry?.let { (_, entry) ->
         ModalBottomSheet(
             onDismissRequest = { activeActionEntry = null },
             containerColor = extras.surface
@@ -562,23 +536,27 @@ fun TkManagerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = entry.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = extras.textPrimary
+                    color = extras.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${Formatter.formatFileSize(context, entry.sizeBytes)} • ${entry.path}",
-                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.5.sp,
                     color = extras.textMuted,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                HorizontalDivider(color = extras.border, modifier = Modifier.padding(vertical = 6.dp))
+                HorizontalDivider(color = extras.border, modifier = Modifier.padding(vertical = 4.dp))
 
+                SheetSectionHeader("BINARY & APK TOOLS")
                 if (isApk) {
                     SheetActionRow(Icons.Filled.FolderZip, "Open Virtual APK (FUNCTION / VIEW / INSTALL)") {
                         activeActionEntry = null
@@ -594,7 +572,7 @@ fun TkManagerScreen(
                     }
                 }
                 if (isDex) {
-                    SheetActionRow(Icons.Filled.Code, "Open DEX with... (Smali / Repair / Dex2Jar)") {
+                    SheetActionRow(Icons.Filled.Code, "Open DEX with... (Editor / Repair / Decrypt Strings / Dex2Jar)") {
                         activeActionEntry = null
                         onPromptDexOpenWith(entry.path)
                     }
@@ -639,6 +617,9 @@ fun TkManagerScreen(
                     activeActionEntry = null
                     onOpenBufferEditor(entry.path, EditorKind.HEX)
                 }
+
+                HorizontalDivider(color = extras.border.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 4.dp))
+                SheetSectionHeader("FILE OPERATIONS")
                 SheetActionRow(Icons.Filled.Info, strings.hashesAndInfo) {
                     activeActionEntry = null
                     onShowHashes(entry.path)
@@ -653,54 +634,56 @@ fun TkManagerScreen(
                     activeActionEntry = null
                     onBookmarkPath(entry.path)
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
             }
         }
     }
 
-    // "+" Create Choice Popup (FILE / FOLDER / CANCEL) or Input Dialog
+    // Theme-Synced 3D/Neon Glass "+" Create Choice & Input Popups
     if (dialogMode == "CREATE_CHOICE") {
-        AlertDialog(
-            onDismissRequest = { dialogMode = null },
-            containerColor = extras.surface,
-            title = { Text("Create New Item", color = extras.primaryGlow) },
-            text = {
-                Text(
-                    "Target directory:\n${if (activePane == ActivePane.LEFT) uiState.leftPath else uiState.rightPath}",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.5.sp,
-                    color = extras.textMuted
-                )
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            dialogInput = ""
-                            dialogMode = "NEW_FILE"
-                        },
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text("FILE", fontWeight = FontWeight.Bold)
-                    }
-                    Button(
-                        onClick = {
-                            dialogInput = ""
-                            dialogMode = "NEW_FOLDER"
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text("FOLDER", color = extras.background, fontWeight = FontWeight.Bold)
-                    }
+        Neon3DGlassDialog(
+            title = "Create New Item",
+            subtitle = "Target: ${if (activePane == ActivePane.LEFT) "Pane A" else "Pane B"}",
+            onDismiss = { dialogMode = null }
+        ) {
+            Text(
+                text = if (activePane == ActivePane.LEFT) uiState.leftPath else uiState.rightPath,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.sp,
+                color = extras.textMuted
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { dialogMode = null },
+                    modifier = Modifier.weight(0.9f).height(48.dp)
+                ) {
+                    Text("CANCEL", fontSize = 11.5.sp)
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { dialogMode = null }) {
-                    Text("CANCEL")
+                OutlinedButton(
+                    onClick = {
+                        dialogInput = ""
+                        dialogMode = "NEW_FILE"
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("FILE", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                }
+                Button(
+                    onClick = {
+                        dialogInput = ""
+                        dialogMode = "NEW_FOLDER"
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                    modifier = Modifier.weight(1.1f).height(48.dp)
+                ) {
+                    Icon(Icons.Filled.CreateNewFolder, contentDescription = null, tint = extras.background, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("FOLDER", color = extras.background, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                 }
             }
-        )
+        }
     } else dialogMode?.let { mode ->
         val title = when (mode) {
             "NEW_FOLDER" -> strings.newFolder
@@ -708,38 +691,43 @@ fun TkManagerScreen(
             "RENAME" -> strings.rename
             else -> strings.compressZip
         }
-        AlertDialog(
-            onDismissRequest = { dialogMode = null },
-            containerColor = extras.surface,
-            title = { Text(title, color = extras.textPrimary) },
-            text = {
-                OutlinedTextField(
-                    value = dialogInput,
-                    onValueChange = { dialogInput = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val value = dialogInput.trim()
-                    when (mode) {
-                        "NEW_FOLDER" -> onCreateFolder(activePane, value)
-                        "NEW_FILE" -> onCreateFile(activePane, value)
-                        "RENAME" -> onRenameFile(activePane, renameTargetPath, value)
-                        "COMPRESS" -> onCompressSelected(activePane, value)
-                    }
-                    dialogMode = null
-                }) {
-                    Text(strings.ok)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { dialogMode = null }) {
+        val targetDir = if (activePane == ActivePane.LEFT) uiState.leftPath else uiState.rightPath
+        Neon3DGlassDialog(
+            title = title,
+            subtitle = if (mode == "RENAME") File(renameTargetPath).name else targetDir,
+            onDismiss = { dialogMode = null }
+        ) {
+            OutlinedTextField(
+                value = dialogInput,
+                onValueChange = { dialogInput = it },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { dialogMode = null },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
                     Text(strings.cancel)
                 }
+                Button(
+                    onClick = {
+                        val value = dialogInput.trim()
+                        when (mode) {
+                            "NEW_FOLDER" -> onCreateFolder(activePane, value)
+                            "NEW_FILE" -> onCreateFile(activePane, value)
+                            "RENAME" -> onRenameFile(activePane, renameTargetPath, value)
+                            "COMPRESS" -> onCompressSelected(activePane, value)
+                        }
+                        dialogMode = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text(strings.ok, color = extras.background, fontWeight = FontWeight.Bold)
+                }
             }
-        )
+        }
     }
 }
 
@@ -750,8 +738,10 @@ private fun FilePaneBox(
     path: String,
     entries: List<WorkspaceStorageEngine.FileEntry>,
     selectedPaths: Set<String>,
+    highlightedPath: String?,
     isActive: Boolean,
     emptyText: String,
+    compactMode: Boolean,
     modifier: Modifier = Modifier,
     onActivate: () -> Unit,
     onNavigateUp: () -> Unit,
@@ -761,63 +751,91 @@ private fun FilePaneBox(
     val extras = LocalNeonExtras.current
     val context = LocalContext.current
     val dateFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.US) }
-    val borderColor = if (isActive) extras.primaryGlow else extras.border
+    val headerAccent = if (isActive) extras.primaryGlow else extras.textMuted
+    val shortFolder = remember(path) { File(path).name.ifEmpty { "/" } }
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
             .background(extras.surface)
-            .border(if (isActive) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
             .clickable(onClick = onActivate)
     ) {
-        // Pane Header
+        // Active Pane Neon Top Bar Indicator
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(if (isActive) extras.primaryGlow else extras.border.copy(alpha = 0.4f))
+        )
+        // Compact MT-Style Pane Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(extras.surfaceElevated)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .height(if (compactMode) 40.dp else 44.dp)
+                .background(if (isActive) extras.primaryGlow.copy(alpha = 0.08f) else extras.surfaceElevated)
+                .padding(end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onNavigateUp,
-                modifier = Modifier.testTag("pane_up_${pane.name.lowercase()}")
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(if (compactMode) 34.dp else 40.dp)
+                    .clickable(onClick = onNavigateUp)
+                    .testTag("pane_up_${pane.name.lowercase()}"),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Up", tint = extras.primaryGlow, modifier = Modifier.size(18.dp))
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Up",
+                    tint = headerAccent,
+                    modifier = Modifier.size(16.dp)
+                )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = title,
-                    fontSize = 11.sp,
+                    text = if (compactMode) shortFolder else "$title • $shortFolder",
+                    fontSize = if (compactMode) 11.sp else 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isActive) extras.primaryGlow else extras.textMuted
+                    color = headerAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = path,
                     fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    color = extras.textPrimary,
+                    fontSize = if (compactMode) 9.sp else 10.5.sp,
+                    color = extras.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
+        HorizontalDivider(color = extras.border.copy(alpha = 0.6f), thickness = 0.8.dp)
 
         if (entries.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(emptyText, style = MaterialTheme.typography.bodySmall, color = extras.textMuted)
+                Text(emptyText, fontSize = 11.sp, color = extras.textMuted)
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(entries, key = { it.path }) { entry ->
                     val isSelected = entry.path in selectedPaths
-                    val rowBg = if (isSelected) extras.primaryGlow.copy(alpha = 0.14f) else extras.surface
+                    val isHighlighted = highlightedPath != null && entry.path == highlightedPath
+                    val rowBg = when {
+                        isSelected -> extras.primaryGlow.copy(alpha = 0.16f)
+                        isHighlighted -> extras.successGlow.copy(alpha = 0.18f)
+                        else -> extras.surface
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .height(if (compactMode) 44.dp else 50.dp)
                             .background(rowBg)
+                            .then(
+                                if (isHighlighted) Modifier.border(1.dp, extras.successGlow.copy(alpha = 0.7f))
+                                else Modifier
+                            )
                             .clickable { onEntryClick(entry) }
-                            .padding(horizontal = 16.dp),
+                            .padding(start = if (compactMode) 6.dp else 12.dp, end = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (entry.isDirectory) {
@@ -825,46 +843,54 @@ private fun FilePaneBox(
                                 imageVector = Icons.Filled.Folder,
                                 contentDescription = null,
                                 tint = extras.secondaryGlow,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(if (compactMode) 19.dp else 22.dp)
                             )
                         } else {
-                            FileTypeIconOrThumbnail(entry = entry)
+                            FileTypeIconOrThumbnail(entry = entry, compact = compactMode)
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(if (compactMode) 6.dp else 10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = entry.name,
-                                fontSize = (13.5f * extras.uiScale).sp,
+                                fontSize = if (compactMode) (11.5f * extras.uiScale).sp else (13f * extras.uiScale).sp,
                                 fontWeight = FontWeight.Medium,
                                 color = extras.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val meta = if (entry.isDirectory) {
-                                "${entry.childCount} items • ${dateFmt.format(Date(entry.lastModified))}"
+                                if (compactMode) "${entry.childCount} items"
+                                else "${entry.childCount} items • ${dateFmt.format(Date(entry.lastModified))}"
                             } else {
-                                "${Formatter.formatFileSize(context, entry.sizeBytes)} • ${dateFmt.format(Date(entry.lastModified))}"
+                                if (compactMode) Formatter.formatShortFileSize(context, entry.sizeBytes)
+                                else "${Formatter.formatFileSize(context, entry.sizeBytes)} • ${dateFmt.format(Date(entry.lastModified))}"
                             }
                             Text(
                                 text = meta,
-                                fontSize = 11.sp,
+                                fontSize = if (compactMode) 9.5.sp else 10.5.sp,
                                 color = extras.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        // Selection toggle button (48dp touch target)
-                        IconButton(onClick = { onEntryLongClick(entry) }) {
+                        // Selection checkbox (reserves 48dp touch area via minimumInteractiveComponentSize)
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(if (compactMode) 28.dp else 36.dp)
+                                .clickable { onEntryLongClick(entry) },
+                            contentAlignment = Alignment.Center
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(RoundedCornerShape(5.dp))
+                                    .size(if (compactMode) 14.dp else 17.dp)
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(if (isSelected) extras.primaryGlow else extras.surfaceElevated)
-                                    .border(1.2.dp, if (isSelected) extras.primaryGlow else extras.border, RoundedCornerShape(5.dp))
+                                    .border(1.1.dp, if (isSelected) extras.primaryGlow else extras.border, RoundedCornerShape(4.dp))
                             )
                         }
                     }
-                    HorizontalDivider(color = extras.border.copy(alpha = 0.35f), thickness = 0.5.dp)
+                    HorizontalDivider(color = extras.border.copy(alpha = 0.28f), thickness = 0.5.dp)
                 }
             }
         }
@@ -872,9 +898,14 @@ private fun FilePaneBox(
 }
 
 @Composable
-private fun FileTypeIconOrThumbnail(entry: WorkspaceStorageEngine.FileEntry) {
+private fun FileTypeIconOrThumbnail(
+    entry: WorkspaceStorageEngine.FileEntry,
+    compact: Boolean = false
+) {
     val extras = LocalNeonExtras.current
     val ext = entry.extension.lowercase(Locale.US)
+    val iconSize = if (compact) 19.dp else 24.dp
+    val badgeSize = if (compact) 21.dp else 26.dp
     when {
         ext in setOf("png", "jpg", "jpeg", "webp") -> {
             val thumb by produceState<ImageBitmap?>(initialValue = null, key1 = entry.path) {
@@ -891,31 +922,52 @@ private fun FileTypeIconOrThumbnail(entry: WorkspaceStorageEngine.FileEntry) {
                     contentDescription = entry.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .border(1.dp, extras.primaryGlow.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                        .size(badgeSize)
+                        .clip(RoundedCornerShape(5.dp))
+                        .border(1.dp, extras.primaryGlow.copy(alpha = 0.4f), RoundedCornerShape(5.dp))
                 )
             } else {
-                Icon(Icons.Filled.Image, contentDescription = entry.name, tint = extras.secondaryGlow, modifier = Modifier.size(24.dp))
+                Icon(Icons.Filled.Image, contentDescription = entry.name, tint = extras.secondaryGlow, modifier = Modifier.size(iconSize))
             }
         }
         ext == "html" || ext == "htm" -> {
-            Icon(Icons.Filled.Language, contentDescription = "HTML", tint = extras.primaryGlow, modifier = Modifier.size(24.dp))
+            Icon(Icons.Filled.Language, contentDescription = "HTML", tint = extras.primaryGlow, modifier = Modifier.size(iconSize))
         }
         ext == "py" -> {
-            ProceduralBadge(letter = "PY", sizeDp = 28.dp)
+            ProceduralBadge(letter = "PY", sizeDp = badgeSize)
         }
         ext == "php" -> {
-            ProceduralBadge(letter = "PHP", sizeDp = 28.dp)
+            ProceduralBadge(letter = "PHP", sizeDp = badgeSize)
         }
         ext in setOf("json", "txt", "md", "log", "properties", "cfg") -> {
-            Icon(Icons.Filled.Description, contentDescription = ext.uppercase(), tint = extras.secondaryGlow, modifier = Modifier.size(24.dp))
+            Icon(Icons.Filled.Description, contentDescription = ext.uppercase(), tint = extras.secondaryGlow, modifier = Modifier.size(iconSize))
+        }
+        ext == "dex" -> {
+            Box(
+                modifier = Modifier
+                    .size(badgeSize)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(extras.primaryGlow.copy(alpha = 0.16f))
+                    .border(1.dp, extras.primaryGlow, RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "01",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = if (compact) 8.5.sp else 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = extras.primaryGlow
+                )
+            }
+        }
+        ext == "arsc" -> {
+            Icon(Icons.Filled.Layers, contentDescription = "ARSC", tint = extras.secondaryGlow, modifier = Modifier.size(iconSize))
         }
         ext in setOf("zip", "aab", "jar", "apks", "xapk", "apkm") -> {
-            Icon(Icons.Filled.FolderZip, contentDescription = "Archive", tint = extras.warningGlow, modifier = Modifier.size(24.dp))
+            Icon(Icons.Filled.FolderZip, contentDescription = "Archive", tint = extras.warningGlow, modifier = Modifier.size(iconSize))
         }
         else -> {
-            ProceduralBadge(letter = badgeForExtension(ext), sizeDp = 28.dp)
+            ProceduralBadge(letter = badgeForExtension(ext), sizeDp = badgeSize)
         }
     }
 }
@@ -936,28 +988,35 @@ private fun QuickPathChip(
 ) {
     val extras = LocalNeonExtras.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         color = if (isActive) extras.primaryGlow.copy(alpha = 0.22f) else extras.surfaceElevated,
         modifier = Modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, if (isActive) extras.primaryGlow else extras.border, RoundedCornerShape(10.dp))
+            .minimumInteractiveComponentSize()
+            .height(34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, if (isActive) extras.primaryGlow else extras.border, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = label,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (isActive) extras.primaryGlow else extras.textPrimary
             )
             if (onRemove != null) {
-                IconButton(onClick = onRemove) {
-                    Icon(Icons.Filled.Close, contentDescription = "Remove bookmark", modifier = Modifier.size(14.dp), tint = extras.textMuted)
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(20.dp)
+                        .clickable(onClick = onRemove),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Remove bookmark", modifier = Modifier.size(13.dp), tint = extras.textMuted)
                 }
             }
         }
@@ -972,22 +1031,37 @@ private fun QuickActionButton(
 ) {
     val extras = LocalNeonExtras.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         color = extras.surfaceElevated,
         modifier = Modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .minimumInteractiveComponentSize()
+            .height(40.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .border(0.8.dp, extras.border, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Icon(icon, contentDescription = label, tint = extras.primaryGlow, modifier = Modifier.size(18.dp))
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
+            Icon(icon, contentDescription = label, tint = extras.primaryGlow, modifier = Modifier.size(16.dp))
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary, maxLines = 1)
         }
     }
+}
+
+@Composable
+private fun SheetSectionHeader(title: String) {
+    val extras = LocalNeonExtras.current
+    Text(
+        text = title,
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
+        color = extras.primaryGlow,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+    )
 }
 
 @Composable
@@ -1000,14 +1074,15 @@ private fun SheetActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .minimumInteractiveComponentSize()
+            .height(44.dp)
+            .clip(RoundedCornerShape(9.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = label, tint = extras.primaryGlow, modifier = Modifier.size(20.dp))
-        Spacer(modifier = Modifier.width(14.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = extras.textPrimary)
+        Icon(icon, contentDescription = label, tint = extras.primaryGlow, modifier = Modifier.size(19.dp))
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

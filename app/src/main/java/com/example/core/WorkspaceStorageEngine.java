@@ -451,10 +451,17 @@ public final class WorkspaceStorageEngine {
         }
         try {
             long[] stats = new long[2]; // [count, bytes]
-            copyRecursive(src, dest, preserveTime, stats);
-            return new OperationResult(true, dest.getAbsolutePath(), "Copied " + stats[0] + " item(s)", (int) stats[0], stats[1]);
+            String[] digestHolder = new String[]{""};
+            copyRecursive(src, dest, preserveTime, stats, digestHolder);
+            String msg = "Copied " + stats[0] + " item(s) • " + stats[1] + " B";
+            if (!digestHolder[0].isEmpty()) {
+                msg += " • SHA256:" + digestHolder[0].substring(0, Math.min(10, digestHolder[0].length())) + " ✓";
+            } else {
+                msg += " • Size verified ✓";
+            }
+            return new OperationResult(true, dest.getAbsolutePath(), msg, (int) stats[0], stats[1]);
         } catch (IOException e) {
-            return new OperationResult(false, "", "Copy failed: " + e.getMessage(), 0, 0L);
+            return new OperationResult(false, "", "Copy failed (rolled back .part): " + e.getMessage(), 0, 0L);
         }
     }
 
@@ -672,7 +679,7 @@ public final class WorkspaceStorageEngine {
         return new File(parent, base + "_" + System.currentTimeMillis() + ext);
     }
 
-    private static void copyRecursive(File src, File dest, boolean preserveTime, long[] stats) throws IOException {
+    private static void copyRecursive(File src, File dest, boolean preserveTime, long[] stats, String[] singleDigestOut) throws IOException {
         if (src.isDirectory()) {
             if (!dest.exists() && !dest.mkdirs()) {
                 throw new IOException("Cannot create directory " + dest.getAbsolutePath());
@@ -681,26 +688,73 @@ public final class WorkspaceStorageEngine {
             File[] children = src.listFiles();
             if (children != null) {
                 for (File child : children) {
-                    copyRecursive(child, new File(dest, child.getName()), preserveTime, stats);
+                    copyRecursive(child, new File(dest, child.getName()), preserveTime, stats, null);
                 }
             }
             if (preserveTime) {
                 dest.setLastModified(src.lastModified());
             }
         } else {
-            try (InputStream in = new BufferedInputStream(new FileInputStream(src));
-                 OutputStream out = new BufferedOutputStream(new FileOutputStream(dest))) {
-                byte[] buf = new byte[16384];
-                int r;
-                while ((r = in.read(buf)) != -1) {
-                    out.write(buf, 0, r);
-                    stats[1] += r;
-                }
-                out.flush();
+            long expectedSize = src.length();
+            File partFile = new File(dest.getParentFile(), dest.getName() + ".part");
+            if (partFile.exists()) {
+                partFile.delete();
             }
-            stats[0]++;
-            if (preserveTime) {
-                dest.setLastModified(src.lastModified());
+            MessageDigest srcSha;
+            MessageDigest dstSha;
+            try {
+                srcSha = MessageDigest.getInstance("SHA-256");
+                dstSha = MessageDigest.getInstance("SHA-256");
+            } catch (Exception e) {
+                throw new IOException("SHA-256 unavailable", e);
+            }
+            long copied = 0L;
+            try {
+                try (InputStream in = new BufferedInputStream(new FileInputStream(src));
+                     OutputStream out = new BufferedOutputStream(new FileOutputStream(partFile))) {
+                    byte[] buf = new byte[16384];
+                    int r;
+                    while ((r = in.read(buf)) != -1) {
+                        srcSha.update(buf, 0, r);
+                        out.write(buf, 0, r);
+                        copied += r;
+                    }
+                    out.flush();
+                }
+                if (copied != expectedSize || partFile.length() != expectedSize) {
+                    throw new IOException("Size mismatch: expected " + expectedSize + " B, got " + partFile.length() + " B");
+                }
+                try (InputStream verifyIn = new BufferedInputStream(new FileInputStream(partFile))) {
+                    byte[] buf = new byte[16384];
+                    int r;
+                    while ((r = verifyIn.read(buf)) != -1) {
+                        dstSha.update(buf, 0, r);
+                    }
+                }
+                String srcHex = toHex(srcSha.digest());
+                String dstHex = toHex(dstSha.digest());
+                if (!srcHex.equals(dstHex)) {
+                    throw new IOException("Checksum mismatch after write");
+                }
+                if (dest.exists() && !dest.delete()) {
+                    throw new IOException("Unable to replace existing target: " + dest.getName());
+                }
+                if (!partFile.renameTo(dest)) {
+                    throw new IOException("Atomic rename from .part failed for " + dest.getName());
+                }
+                if (singleDigestOut != null) {
+                    singleDigestOut[0] = dstHex;
+                }
+                stats[0]++;
+                stats[1] += copied;
+                if (preserveTime) {
+                    dest.setLastModified(src.lastModified());
+                }
+            } catch (IOException ex) {
+                if (partFile.exists()) {
+                    partFile.delete();
+                }
+                throw ex;
             }
         }
     }

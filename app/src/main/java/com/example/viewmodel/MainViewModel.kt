@@ -74,6 +74,13 @@ data class PendingInstallConfirmation(
     val displayTitle: String
 )
 
+data class PendingTransferConfirmation(
+    val isMove: Boolean,
+    val fromPane: ActivePane,
+    val sourcePaths: List<String>,
+    val lockedDestDir: String
+)
+
 data class MainUiState(
     val selectedBottomTab: Int = 0, // 0=TK Manager, 1=ApkSplit, 2=Profile
     val apkSplitSegment: Int = 0,   // 0=Merger, 1=Functions, 2=Inspector, 3=Apps
@@ -90,6 +97,7 @@ data class MainUiState(
     val rightEntries: List<WorkspaceStorageEngine.FileEntry> = emptyList(),
     val leftSelectedPaths: Set<String> = emptySet(),
     val rightSelectedPaths: Set<String> = emptySet(),
+    val highlightedFilePath: String? = null,
     val showHiddenFiles: Boolean = true,
     // ApkSplit Merger
     val splitInputPaths: List<String> = emptyList(),
@@ -110,6 +118,7 @@ data class MainUiState(
     val editorSession: EditorSession? = null,
     val glassPopup: GlassPopupState? = null,
     val pendingInstall: PendingInstallConfirmation? = null,
+    val pendingTransfer: PendingTransferConfirmation? = null,
     val showPreferencesSheet: Boolean = false,
     val logoSlotPreviewState: TaskVisualState = TaskVisualState.IDLE
 )
@@ -131,7 +140,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
-    val tkTools = TkEngineController(
+    val apkSplitSuite = ApkSplitSuiteController(
         app = application,
         scope = viewModelScope,
         workspaceRepo = workspaceRepo,
@@ -141,14 +150,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onRefreshPanes = { refreshBothPanes() }
     )
 
-    val apkSplitSuite = ApkSplitSuiteController(
+    val tkTools = TkEngineController(
         app = application,
         scope = viewModelScope,
         workspaceRepo = workspaceRepo,
         getPrefs = { preferences.value },
         onPopup = { popup -> _uiState.update { it.copy(glassPopup = popup) } },
         onTaskState = { st -> _uiState.update { it.copy(taskState = st) } },
-        onRefreshPanes = { refreshBothPanes() }
+        onRefreshPanes = { refreshBothPanes() },
+        onShowScanReport = { report -> apkSplitSuite.showDiagnosticReport(report) }
     )
 
     init {
@@ -264,16 +274,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(activePane = pane) }
     }
 
-    fun navigatePane(pane: ActivePane, path: String) {
+    fun navigatePane(pane: ActivePane, path: String, highlightPath: String? = null) {
         viewModelScope.launch {
             val entries = withContext(Dispatchers.IO) {
                 WorkspaceStorageEngine.listDirectory(path, _uiState.value.showHiddenFiles)
             }
             _uiState.update {
                 if (pane == ActivePane.LEFT) {
-                    it.copy(leftPath = path, leftEntries = entries, leftSelectedPaths = emptySet(), activePane = ActivePane.LEFT)
+                    it.copy(
+                        leftPath = path,
+                        leftEntries = entries,
+                        leftSelectedPaths = emptySet(),
+                        highlightedFilePath = highlightPath,
+                        activePane = ActivePane.LEFT
+                    )
                 } else {
-                    it.copy(rightPath = path, rightEntries = entries, rightSelectedPaths = emptySet(), activePane = ActivePane.RIGHT)
+                    it.copy(
+                        rightPath = path,
+                        rightEntries = entries,
+                        rightSelectedPaths = emptySet(),
+                        highlightedFilePath = highlightPath,
+                        activePane = ActivePane.RIGHT
+                    )
                 }
             }
             if (preferences.value.rememberLastPaths) {
@@ -342,42 +364,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun copySelectedToOtherPane(fromPane: ActivePane) {
+    fun selectAllInPane(pane: ActivePane) {
+        _uiState.update { st ->
+            if (pane == ActivePane.LEFT) {
+                val all = st.leftEntries.map { it.path }.toSet()
+                val next = if (st.leftSelectedPaths.size == all.size && all.isNotEmpty()) emptySet() else all
+                st.copy(leftSelectedPaths = next, activePane = ActivePane.LEFT)
+            } else {
+                val all = st.rightEntries.map { it.path }.toSet()
+                val next = if (st.rightSelectedPaths.size == all.size && all.isNotEmpty()) emptySet() else all
+                st.copy(rightSelectedPaths = next, activePane = ActivePane.RIGHT)
+            }
+        }
+    }
+
+    fun locatePathInTkManager(targetPath: String) {
+        if (targetPath.isBlank()) return
+        val file = File(targetPath)
+        val dir = if (file.isDirectory) file.absolutePath else (file.parentFile?.absolutePath ?: targetPath)
+        val highlight = if (file.isDirectory) null else file.absolutePath
+        val pane = _uiState.value.activePane
+        _uiState.update { it.copy(selectedBottomTab = 0) }
+        navigatePane(pane, dir, highlightPath = highlight)
+    }
+
+    fun requestTransferToOtherPane(fromPane: ActivePane, isMove: Boolean) {
         val st = _uiState.value
         val selected = if (fromPane == ActivePane.LEFT) st.leftSelectedPaths else st.rightSelectedPaths
         val destDir = if (fromPane == ActivePane.LEFT) st.rightPath else st.leftPath
-        if (selected.isEmpty()) return
+        if (selected.isEmpty() || destDir.isBlank()) return
+        _uiState.update {
+            it.copy(
+                pendingTransfer = PendingTransferConfirmation(
+                    isMove = isMove,
+                    fromPane = fromPane,
+                    sourcePaths = selected.toList(),
+                    lockedDestDir = destDir
+                )
+            )
+        }
+    }
+
+    fun dismissTransferConfirmation() {
+        _uiState.update { it.copy(pendingTransfer = null) }
+    }
+
+    fun confirmTransferAndExecute() {
+        val req = _uiState.value.pendingTransfer ?: return
+        _uiState.update { it.copy(pendingTransfer = null) }
         val prefs = preferences.value
         viewModelScope.launch {
             _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
             val results = withContext(Dispatchers.IO) {
-                selected.map { WorkspaceStorageEngine.copyFileOrDirectory(it, destDir, prefs.preserveFileTimestamp, prefs.createBakBackup) }
+                req.sourcePaths.map { src ->
+                    if (req.isMove) {
+                        WorkspaceStorageEngine.moveFileOrDirectory(src, req.lockedDestDir, prefs.preserveFileTimestamp, prefs.createBakBackup)
+                    } else {
+                        WorkspaceStorageEngine.copyFileOrDirectory(src, req.lockedDestDir, prefs.preserveFileTimestamp, prefs.createBakBackup)
+                    }
+                }
             }
             val ok = results.all { it.success }
-            val msg = if (ok) "Copied ${results.size} item(s) to $destDir" else results.first { !it.success }.message
-            finishTask("COPY", "Copy Items", destDir, ok, msg, results.map { it.message })
+            val verb = if (req.isMove) "Moved" else "Copied"
+            val msg = if (ok) {
+                "$verb ${results.size} item(s) to locked target:\n${req.lockedDestDir}"
+            } else {
+                results.first { !it.success }.message
+            }
+            finishTask(
+                if (req.isMove) "MOVE" else "COPY",
+                if (req.isMove) "Move Items (Verified)" else "Copy Items (Verified)",
+                req.lockedDestDir,
+                ok,
+                msg,
+                results.map { it.message }
+            )
+            if (req.isMove && ok) {
+                clearSelection(req.fromPane)
+            }
             refreshBothPanes()
         }
     }
 
-    fun moveSelectedToOtherPane(fromPane: ActivePane) {
-        val st = _uiState.value
-        val selected = if (fromPane == ActivePane.LEFT) st.leftSelectedPaths else st.rightSelectedPaths
-        val destDir = if (fromPane == ActivePane.LEFT) st.rightPath else st.leftPath
-        if (selected.isEmpty()) return
-        val prefs = preferences.value
-        viewModelScope.launch {
-            _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
-            val results = withContext(Dispatchers.IO) {
-                selected.map { WorkspaceStorageEngine.moveFileOrDirectory(it, destDir, prefs.preserveFileTimestamp, prefs.createBakBackup) }
-            }
-            val ok = results.all { it.success }
-            val msg = if (ok) "Moved ${results.size} item(s) to $destDir" else results.first { !it.success }.message
-            finishTask("MOVE", "Move Items", destDir, ok, msg, results.map { it.message })
-            clearSelection(fromPane)
-            refreshBothPanes()
-        }
-    }
+    fun copySelectedToOtherPane(fromPane: ActivePane) = requestTransferToOtherPane(fromPane, isMove = false)
+
+    fun moveSelectedToOtherPane(fromPane: ActivePane) = requestTransferToOtherPane(fromPane, isMove = true)
 
     fun deleteSelected(pane: ActivePane) {
         val st = _uiState.value
@@ -841,6 +912,107 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun runDirectAntiSplit(paths: List<String>, outputBaseName: String? = null, switchToTab: Boolean = true) {
+        if (paths.isEmpty()) return
+        val prefs = preferences.value
+        val suiteSt = apkSplitSuite.state.value
+        val st = _uiState.value
+        val mergedDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Merged").absolutePath
+        val tempDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Temp").absolutePath
+        val keystoreDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "keystore").absolutePath
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    taskState = TaskVisualState.RUNNING,
+                    splitInputPaths = paths,
+                    selectedBottomTab = if (switchToTab) 1 else it.selectedBottomTab,
+                    apkSplitSegment = if (switchToTab) 0 else it.apkSplitSegment,
+                    lastMergeResult = null
+                )
+            }
+            apkSplitSuite.clearConsole()
+            apkSplitSuite.setMergeRunning(true, 0.04f)
+
+            val analysis = withContext(Dispatchers.IO) {
+                ApkSplitMerger.analyzeInputs(paths, tempDir)
+            }
+            if (!analysis.valid || analysis.splits.isEmpty()) {
+                apkSplitSuite.appendConsole("ERROR: ${analysis.errorMessage.ifEmpty { "No valid APK splits found" }}", 1f)
+                apkSplitSuite.setMergeRunning(false, 0f)
+                _uiState.update {
+                    it.copy(
+                        taskState = TaskVisualState.WARNING_FAIL,
+                        bundleAnalysis = analysis
+                    )
+                }
+                return@launch
+            }
+
+            val baseName = when {
+                !outputBaseName.isNullOrBlank() -> outputBaseName
+                paths.size == 1 -> File(paths.first()).nameWithoutExtension
+                analysis.detectedPackage.isNotEmpty() && analysis.detectedVersion.isNotEmpty() ->
+                    "${analysis.detectedPackage}_${analysis.detectedVersion}"
+                analysis.detectedPackage.isNotEmpty() -> analysis.detectedPackage
+                else -> "antisplit_output"
+            }.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifEmpty { "antisplit_output" }
+            val finalName = if (baseName.endsWith(".apk", true)) baseName else "$baseName.apk"
+            val outFile = WorkspaceStorageEngine.uniqueTargetFile(File(mergedDir, finalName))
+
+            _uiState.update {
+                it.copy(
+                    bundleAnalysis = analysis,
+                    selectedSplitIds = analysis.splits.map { s -> s.id }.toSet(),
+                    mergeOutputName = finalName
+                )
+            }
+
+            val result = withContext(Dispatchers.IO) {
+                ApkSplitMerger.mergeSplitsToApk(
+                    analysis.splits,
+                    outFile.absolutePath,
+                    tempDir,
+                    keystoreDir,
+                    st.autoSignMerged,
+                    suiteSt.selectedScheme,
+                    suiteSt.selectedKeyProfileId,
+                    6, // Balanced default compression without bloating APKs
+                    true,
+                    ApkSplitMerger.ConsoleListener { line, progress ->
+                        apkSplitSuite.appendConsole(line, progress)
+                    }
+                )
+            }
+
+            if (result.success) {
+                val inputBytes = if (paths.size == 1) File(paths.first()).length()
+                else analysis.splits.sumOf { it.compressedSizeBytes.coerceAtLeast(0L) }
+                if (inputBytes > 0L) {
+                    val inMb = String.format(java.util.Locale.US, "%.2f MB", inputBytes / (1024.0 * 1024.0))
+                    val outMb = String.format(java.util.Locale.US, "%.2f MB", result.outputSizeBytes / (1024.0 * 1024.0))
+                    apkSplitSuite.appendConsole("Output: ${File(result.outputApkPath).name} ($inMb -> $outMb)", 1f)
+                }
+                apkSplitSuite.setFunctionTargetApk(result.outputApkPath)
+            }
+            apkSplitSuite.setMergeRunning(false, if (result.success) 1f else 0f)
+            _uiState.update {
+                it.copy(
+                    taskState = if (result.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
+                    lastMergeResult = result
+                )
+            }
+            workspaceRepo.logOperation(
+                "ANTISPLIT",
+                finalName,
+                result.outputApkPath,
+                if (result.success) "SUCCESS" else "WARNING_FAIL",
+                result.message
+            )
+            refreshBothPanes()
+        }
+    }
+
     // ---- SAF Import ----
 
     fun importDocumentsViaSaf(uris: List<Uri>, openInSplitAfter: Boolean) {
@@ -863,8 +1035,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             if (importedPaths.isNotEmpty()) {
-                if (openInSplitAfter && prefs.autoOpenSplitOnSelect) {
-                    loadSplitsFromPaths(importedPaths, switchToTab = true)
+                if (openInSplitAfter) {
+                    runDirectAntiSplit(importedPaths, switchToTab = true)
                 } else {
                     finishTask(
                         "SAF_IMPORT",

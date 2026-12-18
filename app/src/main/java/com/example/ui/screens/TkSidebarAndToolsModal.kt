@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -88,7 +89,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.WorkspaceStorageEngine
 import com.example.service.ActivityRecordTracker
 import com.example.service.ApkSplitAccessibilityService
+import com.example.ui.components.AppPreviewIcon
 import com.example.ui.components.Neon3DCard
+import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.NeonSegmentBar
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNeonExtras
@@ -281,6 +284,8 @@ fun TkSidebarToolModal(
     onInspectAppDetail: (InstalledAppItem) -> Unit,
     onDismissAppDetail: () -> Unit,
     onExtractApp: (InstalledAppItem) -> Unit,
+    onDismissExtractFinished: () -> Unit,
+    onLocatePath: (String) -> Unit,
     onRequestOverlayPerm: () -> Unit
 ) {
     val tool = toolsState.activeSidebarTool
@@ -344,11 +349,79 @@ fun TkSidebarToolModal(
         ExtendedAppDetailDialog(
             detail = detail,
             onDismiss = onDismissAppDetail,
+            onLocate = { path ->
+                onDismissAppDetail()
+                onLocatePath(path)
+            },
             onExtract = {
                 installedApps.find { it.packageName == detail.packageName }?.let(onExtractApp)
                 onDismissAppDetail()
             }
         )
+    }
+
+    // Real Extraction Progress Dialog ("Copying...")
+    toolsState.extractProgress?.let { prog ->
+        Neon3DGlassDialog(
+            title = prog.statusText,
+            subtitle = prog.packageName,
+            taskState = TaskVisualState.RUNNING,
+            onDismiss = {}
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(vertical = 6.dp)
+            ) {
+                CircularProgressIndicator(color = extras.primaryGlow, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(prog.appLabel, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
+                    Text("Writing to TK Managerv0/Extracted/...", fontSize = 11.5.sp, color = extras.textMuted)
+                }
+            }
+        }
+    }
+
+    // Extraction Finish Popup with LOCATE & CLOSE
+    toolsState.extractFinished?.let { fin ->
+        Neon3DGlassDialog(
+            title = if (fin.success) "Extracted: ${fin.appLabel}" else "Extract Failed",
+            subtitle = fin.appLabel,
+            taskState = if (fin.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
+            onDismiss = onDismissExtractFinished
+        ) {
+            Text(fin.message, fontSize = 12.sp, color = extras.textPrimary)
+            if (fin.outputPath.isNotEmpty()) {
+                Text(
+                    text = fin.outputPath,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.5.sp,
+                    color = extras.primaryGlow
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onDismissExtractFinished,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text("CLOSE")
+                }
+                if (fin.success && fin.outputPath.isNotEmpty()) {
+                    Button(
+                        onClick = {
+                            onDismissExtractFinished()
+                            onLocatePath(fin.outputPath)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = extras.successGlow),
+                        modifier = Modifier.weight(1.1f).height(48.dp).testTag("extract_finish_locate_btn")
+                    ) {
+                        Icon(Icons.Filled.Folder, contentDescription = null, tint = extras.background, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("LOCATE", color = extras.background, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -587,12 +660,54 @@ private fun ExtractApkToolBody(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        AppPreviewIcon(
+                            packageName = app.packageName,
+                            drawable = app.icon,
+                            contentDescription = app.label,
+                            sizeDp = 42.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(app.label, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
-                            Text(app.packageName, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = extras.textMuted)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    app.label,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = extras.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (app.splitCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(5.dp),
+                                        color = extras.secondaryGlow.copy(alpha = 0.2f),
+                                        modifier = Modifier.border(0.8.dp, extras.secondaryGlow.copy(alpha = 0.6f), RoundedCornerShape(5.dp))
+                                    ) {
+                                        Text(
+                                            text = "SPLIT+${String.format(Locale.US, "%.1fMB", app.totalSizeBytes / (1024f * 1024f))}",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = extras.secondaryGlow,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                app.packageName,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.5.sp,
+                                color = extras.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Text(
                                 "v${app.versionName} (${app.versionCode}) • ${Formatter.formatFileSize(context, app.totalSizeBytes)}",
                                 fontSize = 11.sp,
@@ -613,20 +728,33 @@ private fun ExtractApkToolBody(
 private fun ExtendedAppDetailDialog(
     detail: ExtendedAppDetail,
     onDismiss: () -> Unit,
+    onLocate: (String) -> Unit,
     onExtract: () -> Unit
 ) {
     val extras = LocalNeonExtras.current
     val context = LocalContext.current
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US) }
     var moreExpanded by remember { mutableStateOf(false) }
+    val dataDir2 = remember(detail.packageName) {
+        val extRoot = Environment.getExternalStorageDirectory()?.absolutePath ?: "/storage/emulated/0"
+        val extPkg = "$extRoot/Android/data/${detail.packageName}"
+        if (java.io.File(extPkg).exists()) extPkg else "N/A (Android scoped / not created)"
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Neon3DCard(taskState = TaskVisualState.IDLE, cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth(0.92f)) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppPreviewIcon(
+                        packageName = detail.packageName,
+                        drawable = detail.icon,
+                        contentDescription = detail.label,
+                        sizeDp = 44.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(detail.label, style = MaterialTheme.typography.titleMedium, color = extras.textPrimary)
-                        Text(detail.packageName, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.5.sp, color = extras.primaryGlow)
+                        Text(detail.label, style = MaterialTheme.typography.titleMedium, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(detail.packageName, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = extras.primaryGlow, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box {
                         IconButton(onClick = { moreExpanded = true }) {
@@ -676,26 +804,74 @@ private fun ExtendedAppDetailDialog(
                 DetailKv("Protection", detail.protectionSummary)
                 DetailKv("Target SDK / Min SDK", "${detail.targetSdk} / ${detail.minSdk}")
                 DetailKv("Installed", if (detail.isInstalled) "Yes (UID ${detail.uid})" else "No")
-                DetailKv("Data Directory", detail.dataDir)
-                DetailKv("APK Path", detail.apkPath)
+                DetailKv("Data Directory 1", detail.dataDir)
+                DetailKv("Data Directory 2", dataDir2)
+                DetailKvWithAction("APK Path", detail.apkPath, "LOCATE") {
+                    onLocate(detail.apkPath)
+                }
                 DetailKv("First Install", fmt.format(Date(detail.firstInstallTimeMs)))
                 DetailKv("Last Update", fmt.format(Date(detail.lastUpdateTimeMs)))
 
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(48.dp)) {
-                        Text("Close")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(0.85f).height(48.dp)) {
+                        Text("Close", fontSize = 11.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { onLocate(detail.apkPath) },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("app_detail_locate_btn")
+                    ) {
+                        Icon(Icons.Filled.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("LOCATE", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     }
                     Button(
                         onClick = onExtract,
                         colors = ButtonDefaults.buttonColors(containerColor = extras.successGlow),
-                        modifier = Modifier.weight(1f).height(48.dp)
+                        modifier = Modifier.weight(1.1f).height(48.dp)
                     ) {
-                        Text("EXTRACT APK", color = extras.background, fontWeight = FontWeight.Bold)
+                        Text("EXTRACT", color = extras.background, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DetailKvWithAction(
+    label: String,
+    value: String,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    val extras = LocalNeonExtras.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(label, fontSize = 11.5.sp, color = extras.textMuted, modifier = Modifier.width(104.dp))
+        Text(
+            value,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 10.5.sp,
+            color = extras.textPrimary,
+            modifier = Modifier.weight(1f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = actionLabel,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = extras.primaryGlow,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(extras.primaryGlow.copy(alpha = 0.16f))
+                .clickable(onClick = onAction)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        )
     }
 }
 

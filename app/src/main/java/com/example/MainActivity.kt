@@ -13,11 +13,20 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.FolderCopy
@@ -25,7 +34,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
@@ -34,13 +42,14 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -48,10 +57,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.i18n.stringsFor
 import com.example.service.ApkSplitAccessibilityService
+import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.Neon3DGlassPopup
 import com.example.ui.components.NeonTopAppBar
 import com.example.ui.components.ScanReportGlassPopup
@@ -69,6 +81,7 @@ import com.example.ui.screens.InjectComponentDialog
 import com.example.ui.screens.KeystoreManagerModal
 import com.example.ui.screens.KillSignatureVerificationDialog
 import com.example.ui.screens.MultiBufferTextEditorOverlay
+import com.example.ui.screens.PendingDexApkUpdateDialog
 import com.example.ui.screens.PreferencesModal
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.TkDrawerSheetContent
@@ -78,7 +91,10 @@ import com.example.ui.screens.VirtualApkBrowserModal
 import com.example.ui.screens.WebFunctionsDialog
 import com.example.ui.screens.XmlBatchReplaceDialog
 import com.example.ui.theme.ApkSplitTheme
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNeonExtras
+import com.example.ui.theme.TaskVisualState
+import com.example.viewmodel.ActivePane
 import com.example.viewmodel.BulkReplaceTarget
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
@@ -203,7 +219,9 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 NeonTopAppBar(
                     title = strings.appTitle,
                     subtitle = subtitle,
-                    taskState = uiState.taskState
+                    taskState = uiState.taskState,
+                    installerBadge = if (uiState.rootAvailable) "Root" else "System Installer",
+                    isRootActive = uiState.rootAvailable
                 )
             },
             bottomBar = {
@@ -298,6 +316,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         onNavigateUp = viewModel::navigateUp,
                         onRefreshPanes = viewModel::refreshBothPanes,
                         onToggleSelect = viewModel::toggleSelectEntry,
+                        onSelectAll = viewModel::selectAllInPane,
                         onClearSelection = viewModel::clearSelection,
                         onToggleDualPane = {
                             viewModel.updatePreferences { it.copy(dualPaneEnabled = !it.dualPaneEnabled) }
@@ -313,7 +332,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         onBrowseArchive = viewModel::browseArchive,
                         onInspectApk = viewModel::inspectApk,
                         onSignApk = viewModel::signApkFile,
-                        onMergeSplit = { p -> viewModel.loadSplitsFromPaths(listOf(p), switchToTab = true) },
+                        onMergeSplit = { p -> viewModel.runDirectAntiSplit(listOf(p), switchToTab = true) },
                         onInstallApk = { p -> viewModel.requestInstallPackages(listOf(p), java.io.File(p).name) },
                         onOpenEditor = viewModel::openTextOrHexInEditor,
                         onShowHashes = viewModel::showFileHashes,
@@ -347,7 +366,11 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         onOpenApkEntry = viewModel::openApkEntryInEditor,
                         onLoadInstalledAppSplits = { appItem ->
                             val paths = listOfNotNull(appItem.appInfo.sourceDir) + appItem.appInfo.splitSourceDirs.orEmpty()
-                            viewModel.loadSplitsFromPaths(paths, switchToTab = true)
+                            viewModel.runDirectAntiSplit(
+                                paths,
+                                outputBaseName = "${appItem.label}_${appItem.versionName}",
+                                switchToTab = true
+                            )
                         },
                         onUpdateAppSearch = viewModel::updateAppSearchQuery,
                         onToggleSystemApps = viewModel::toggleIncludeSystemApps,
@@ -384,6 +407,11 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
             onInspectAppDetail = { appItem -> viewModel.tkTools.inspectAppDetail(appItem) },
             onDismissAppDetail = { viewModel.tkTools.dismissAppDetail() },
             onExtractApp = { appItem -> viewModel.tkTools.extractAppToExtractedFolder(appItem) },
+            onDismissExtractFinished = { viewModel.tkTools.dismissExtractFinished() },
+            onLocatePath = { path ->
+                viewModel.tkTools.closeSidebarTool()
+                viewModel.locatePathInTkManager(path)
+            },
             onRequestOverlayPerm = {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -420,6 +448,9 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
         }
 
         tkToolsState.dexEditor?.let { dEditor ->
+            val dexKeyProfiles = remember(dEditor.activeDexEntry, suiteState.keyProfiles) {
+                viewModel.tkTools.getDexKeyProfiles()
+            }
             DexEditorPlusModal(
                 state = dEditor,
                 onSwitchDex = { entry -> viewModel.tkTools.switchDexEditorEntry(entry) },
@@ -433,9 +464,30 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 onUpdateCompileOpts = { v, s, l, p, pr, loc -> viewModel.tkTools.updateDexCompileOpts(v, s, l, p, pr, loc) },
                 onSearchDex = { q, sc, mc, rx, ex -> viewModel.tkTools.runDexSearch(q, sc, mc, rx, ex) },
                 onOpenBulkReplaceStrings = { viewModel.tkTools.openBulkReplace(BulkReplaceTarget.DEX_STRINGS) },
+                onReloadStrings = { viewModel.tkTools.reloadDexStrings() },
+                onToggleTranslationMode = { viewModel.tkTools.toggleDexTranslationMode() },
+                onQuickReplaceStrings = { f, r, mc -> viewModel.tkTools.quickReplaceDexString(f, r, mc) },
                 onUpdateStringTranslation = { orig, trans -> viewModel.tkTools.updateDexStringTranslation(orig, trans) },
                 onApplyTranslations = { viewModel.tkTools.applyDexStringTranslations() },
+                onToggleAutoSign = { viewModel.tkTools.toggleDexAutoSign() },
+                onUpdateSignSettings = { scheme, keyId -> viewModel.tkTools.updateDexSignSettings(scheme, keyId) },
+                keyProfiles = dexKeyProfiles,
+                onSaveAndExit = { viewModel.tkTools.saveAndExitDexEditor() },
                 onClose = { viewModel.tkTools.closeDexEditor() }
+            )
+        }
+
+        tkToolsState.pendingDexApkUpdate?.let { pendingUpd ->
+            val updProfiles = remember(pendingUpd.dexEntry, suiteState.keyProfiles) {
+                viewModel.tkTools.getDexKeyProfiles()
+            }
+            PendingDexApkUpdateDialog(
+                pending = pendingUpd,
+                keyProfiles = updProfiles,
+                onToggleAutoSign = { viewModel.tkTools.togglePendingDexAutoSign() },
+                onUpdateSignSettings = { sc, id -> viewModel.tkTools.updatePendingDexSignSettings(sc, id) },
+                onDismiss = { viewModel.tkTools.dismissPendingDexApkUpdate() },
+                onConfirmUpdate = { viewModel.tkTools.confirmPendingDexApkUpdate() }
             )
         }
 
@@ -542,31 +594,108 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
             )
         }
 
-        uiState.pendingInstall?.let { pending ->
-            AlertDialog(
-                onDismissRequest = viewModel::dismissInstallConfirmation,
-                containerColor = extras.surface,
-                title = { Text(strings.confirmInstallTitle, color = extras.textPrimary) },
-                text = {
+        uiState.pendingTransfer?.let { req ->
+            val srcPaneLabel = if (req.fromPane == ActivePane.LEFT) "Pane A" else "Pane B"
+            val dstPaneLabel = if (req.fromPane == ActivePane.LEFT) "Pane B" else "Pane A"
+            val actionVerb = if (req.isMove) "MOVE" else "COPY"
+            val previewNames = req.sourcePaths.take(4).joinToString("\n") { "• " + java.io.File(it).name }
+            val extraCount = (req.sourcePaths.size - 4).coerceAtLeast(0)
+            Neon3DGlassDialog(
+                title = "Confirm $actionVerb (${req.sourcePaths.size} item${if (req.sourcePaths.size == 1) "" else "s"})",
+                subtitle = "$srcPaneLabel → LOCKED $dstPaneLabel",
+                taskState = if (req.isMove) TaskVisualState.WARNING_FAIL else TaskVisualState.IDLE,
+                onDismiss = viewModel::dismissTransferConfirmation
+            ) {
+                Text(
+                    text = previewNames + if (extraCount > 0) "\n… +$extraCount more" else "",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    color = extras.textPrimary
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(extras.primaryGlow.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
+                        .border(1.dp, extras.primaryGlow.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
                     Text(
-                        text = "${pending.displayTitle}\n\n${strings.confirmInstallMessage}",
-                        color = extras.textMuted
+                        text = "LOCKED DESTINATION PATH ($dstPaneLabel):",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = extras.primaryGlow
                     )
-                },
-                confirmButton = {
+                    Text(
+                        text = req.lockedDestDir,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        color = extras.textPrimary
+                    )
+                }
+                Text(
+                    text = "Atomic safety: writes via .part temp file, verifies byte size & SHA-256 checksum, then commits${if (prefs.createBakBackup) " (keeps .bak backup)" else ""}.",
+                    fontSize = 10.5.sp,
+                    color = extras.textMuted
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = viewModel::dismissTransferConfirmation,
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text(strings.cancel)
+                    }
+                    Button(
+                        onClick = viewModel::confirmTransferAndExecute,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (req.isMove) extras.warningGlow else extras.primaryGlow
+                        ),
+                        modifier = Modifier.weight(1.2f).height(48.dp).testTag("confirm_transfer_btn")
+                    ) {
+                        Text(
+                            text = if (req.isMove) "MOVE HERE" else "COPY HERE",
+                            color = extras.background,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        uiState.pendingInstall?.let { pending ->
+            Neon3DGlassDialog(
+                title = strings.confirmInstallTitle,
+                subtitle = pending.displayTitle,
+                onDismiss = viewModel::dismissInstallConfirmation
+            ) {
+                Text(
+                    text = strings.confirmInstallMessage,
+                    fontSize = 12.5.sp,
+                    color = extras.textMuted
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = viewModel::dismissInstallConfirmation,
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text(strings.cancel)
+                    }
                     Button(
                         onClick = viewModel::confirmInstallAndExecute,
-                        colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow)
+                        colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                        modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         Text(strings.confirmProceed, color = extras.background, fontWeight = FontWeight.Bold)
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = viewModel::dismissInstallConfirmation) {
-                        Text(strings.cancel)
-                    }
                 }
-            )
+            }
         }
 
         val activeFunctionApk = suiteState.functionTargetApkPath.ifEmpty {

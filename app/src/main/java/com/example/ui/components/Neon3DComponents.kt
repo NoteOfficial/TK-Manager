@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.graphics.drawable.Drawable
+import android.util.LruCache
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,12 +50,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,6 +102,8 @@ fun NeonTopAppBar(
     subtitle: String,
     modifier: Modifier = Modifier,
     taskState: TaskVisualState = TaskVisualState.IDLE,
+    installerBadge: String? = null,
+    isRootActive: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val extras = LocalNeonExtras.current
@@ -123,7 +135,7 @@ fun NeonTopAppBar(
                         strokeWidth = 2.dp.toPx()
                     )
                 }
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -135,7 +147,7 @@ fun NeonTopAppBar(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = (19 * extras.uiScale).sp
+                            fontSize = (18.5f * extras.uiScale).sp
                         ),
                         color = extras.textPrimary,
                         maxLines = 1,
@@ -149,12 +161,90 @@ fun NeonTopAppBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                if (!installerBadge.isNullOrBlank()) {
+                    val badgeColor = if (isRootActive) extras.successGlow else extras.primaryGlow
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = badgeColor.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .border(1.dp, badgeColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .testTag("top_bar_installer_badge")
+                    ) {
+                        Text(
+                            text = installerBadge,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeColor,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     content = actions
                 )
             }
+        }
+    }
+}
+
+private object AppIconBitmapCache {
+    val cache = LruCache<String, ImageBitmap>(180)
+}
+
+@Composable
+fun AppPreviewIcon(
+    packageName: String,
+    drawable: Drawable?,
+    contentDescription: String,
+    sizeDp: Dp = 40.dp,
+    modifier: Modifier = Modifier
+) {
+    val extras = LocalNeonExtras.current
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = AppIconBitmapCache.cache.get(packageName),
+        key1 = packageName,
+        key2 = drawable
+    ) {
+        if (value != null || drawable == null) return@produceState
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val bmp = drawable.toBitmap(width = 96, height = 96).asImageBitmap()
+                AppIconBitmapCache.cache.put(packageName, bmp)
+                bmp
+            }.getOrNull()
+        }
+        value = loaded
+    }
+
+    Box(
+        modifier = modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(extras.surfaceElevated)
+            .border(0.8.dp, extras.border, RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        val bmp = bitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(10.dp))
+            )
+        } else {
+            Text(
+                text = contentDescription.take(1).uppercase(),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = extras.primaryGlow
+            )
         }
     }
 }
@@ -641,6 +731,93 @@ fun Neon3DGlassPopup(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun Neon3DGlassDialog(
+    title: String,
+    subtitle: String? = null,
+    taskState: TaskVisualState = TaskVisualState.IDLE,
+    onDismiss: () -> Unit,
+    widthFraction: Float = 0.92f,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    val extras = LocalNeonExtras.current
+    val glow = extras.glowForState(taskState)
+    val pulse = rememberPulseAlpha(taskState)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(widthFraction)
+                .shadow(
+                    elevation = if (extras.isDark) 16.dp else 10.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    ambientColor = glow.copy(alpha = 0.35f),
+                    spotColor = glow.copy(alpha = 0.45f)
+                )
+                .clip(RoundedCornerShape(18.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            extras.surfaceElevated.copy(alpha = 0.97f),
+                            extras.surface.copy(alpha = 0.99f)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.5.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            glow.copy(alpha = (0.9f * pulse).coerceIn(0.35f, 0.98f)),
+                            extras.border,
+                            extras.secondaryGlow.copy(alpha = 0.6f)
+                        )
+                    ),
+                    shape = RoundedCornerShape(18.dp)
+                )
+                .padding(16.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(glow.copy(alpha = 0.16f))
+                            .border(1.1.dp, glow, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ProceduralMiniLogo(state = taskState, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
+                            color = extras.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.5.sp,
+                                color = glow,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                content()
             }
         }
     }

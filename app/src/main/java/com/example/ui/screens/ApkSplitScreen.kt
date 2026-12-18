@@ -24,28 +24,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.automirrored.filled.MergeType
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -60,6 +58,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,7 +78,9 @@ import androidx.compose.ui.unit.sp
 import com.example.core.ApkFunctionSuiteEngine
 import com.example.core.ApkSignerEngine
 import com.example.i18n.AppStrings
+import com.example.ui.components.AppPreviewIcon
 import com.example.ui.components.Neon3DCard
+import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.NeonSegmentBar
 import com.example.ui.components.ProceduralBadge
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -140,13 +141,10 @@ fun ApkSplitScreen(
                 suiteController = suiteController,
                 strings = strings,
                 onImportViaSaf = onImportViaSaf,
-                onJumpToWorkspacePicker = onJumpToWorkspacePicker,
-                onToggleSplitId = onToggleSplitId,
-                onUpdateOutputName = onUpdateOutputName,
                 onToggleAutoSign = onToggleAutoSign,
-                onRunSplitMerge = onRunSplitMerge,
                 onInstallApk = onInstallApk,
-                onInspectApk = onInspectApk
+                onLoadInstalledAppSplits = onLoadInstalledAppSplits,
+                onRefreshApps = onRefreshApps
             )
             1 -> ApkFunctionSuitePane(
                 uiState = uiState,
@@ -187,267 +185,472 @@ private fun SplitMergerPane(
     suiteController: ApkSplitSuiteController,
     strings: AppStrings,
     onImportViaSaf: () -> Unit,
-    onJumpToWorkspacePicker: () -> Unit,
-    onToggleSplitId: (String) -> Unit,
-    onUpdateOutputName: (String) -> Unit,
     onToggleAutoSign: (Boolean) -> Unit,
-    onRunSplitMerge: () -> Unit,
     onInstallApk: (List<String>, String) -> Unit,
-    onInspectApk: (String) -> Unit
+    onLoadInstalledAppSplits: (InstalledAppItem) -> Unit,
+    onRefreshApps: () -> Unit
 ) {
     val extras = LocalNeonExtras.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val analysis = uiState.bundleAnalysis
+    val logListState = rememberLazyListState()
 
-    LazyColumn(
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var showCreditDialog by remember { mutableStateOf(false) }
+    var showInstalledPicker by remember { mutableStateOf(false) }
+    var appFilter by remember { mutableStateOf("") }
+
+    val logs = suiteState.liveConsoleLogs
+    val mergedResult = uiState.lastMergeResult?.takeIf { it.success }
+
+    LaunchedEffect(logs.size) {
+        if (logs.isNotEmpty()) {
+            logListState.animateScrollToItem(logs.lastIndex)
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(extras.background)
     ) {
-        item {
-            Neon3DCard(taskState = uiState.taskState, cornerRadius = 16.dp) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(strings.segmentSplitMerger, style = MaterialTheme.typography.titleMedium, color = extras.textPrimary)
-                    Text(strings.installPriorityHint, style = MaterialTheme.typography.bodySmall, color = extras.primaryGlow)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = onImportViaSaf,
-                            colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("split_import_saf_btn")
-                        ) {
-                            Icon(Icons.Filled.FileOpen, contentDescription = null, tint = extras.background, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.importViaSaf, color = extras.background, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = onJumpToWorkspacePicker,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("split_pick_workspace_btn")
-                        ) {
-                            Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.pickBundleOrApks, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Minimal AntiSplit Header
+            Text(
+                text = "AntiSplit",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = extras.textPrimary
+            )
+
+            Surface(
+                onClick = { showCreditDialog = true },
+                shape = RoundedCornerShape(20.dp),
+                color = extras.primaryGlow.copy(alpha = 0.14f),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("antisplit_credit_btn")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 22.dp)
+                ) {
+                    Text(
+                        text = "CREDIT",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = extras.primaryGlow,
+                        letterSpacing = 1.sp
+                    )
+                }
+            }
+
+            // Clean 2-Button Action Card (matches reference AntiSplit-Y layout)
+            Neon3DCard(
+                taskState = if (suiteState.isRunning) TaskVisualState.RUNNING else uiState.taskState,
+                cornerRadius = 22.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = onImportViaSaf,
+                        enabled = !suiteState.isRunning,
+                        shape = RoundedCornerShape(28.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("split_import_saf_btn")
+                    ) {
+                        Text(
+                            text = "Select split APK to Merge/AntiSplit",
+                            color = extras.background,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+
+                    OutlinedButton(
+                        onClick = {
+                            if (uiState.installedApps.isEmpty()) onRefreshApps()
+                            showInstalledPicker = true
+                        },
+                        enabled = !suiteState.isRunning,
+                        shape = RoundedCornerShape(28.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("split_installed_apps_btn")
+                    ) {
+                        Text(
+                            text = "Select from Installed Apps",
+                            color = extras.textPrimary,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (suiteState.isRunning) {
+                LinearProgressIndicator(
+                    progress = { suiteState.mergeProgress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = extras.primaryGlow,
+                    trackColor = extras.border
+                )
+            }
+
+            // Full-Height Live Java Engine Console
+            LazyColumn(
+                state = logListState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .testTag("antisplit_live_console"),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                items(logs.size) { index ->
+                    val line = logs[index]
+                    val lineColor = when {
+                        line.startsWith("ERROR:") || line.contains("FAILED") -> extras.warningGlow
+                        line.startsWith("WARN:") -> extras.secondaryGlow
+                        line == "File saved successfully" || line.startsWith("Output:") -> extras.successGlow
+                        else -> extras.textPrimary
+                    }
+                    Text(
+                        text = line,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = if (line == "File saved successfully" || line.startsWith("Searching") || line.startsWith("Found modules:")) FontWeight.SemiBold else FontWeight.Normal,
+                        color = lineColor
+                    )
                 }
             }
         }
 
-        if (analysis == null || !analysis.valid) {
-            item {
-                Neon3DCard(cornerRadius = 14.dp) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.MergeType, contentDescription = null, tint = extras.primaryGlow, modifier = Modifier.size(36.dp))
+        // Bottom-right floating icon stack (Copy, Save/Install, Settings)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                onClick = {
+                    if (logs.isNotEmpty()) {
+                        clipboard.setText(AnnotatedString(logs.joinToString("\n")))
+                    }
+                },
+                shape = RoundedCornerShape(16.dp),
+                color = extras.surfaceElevated,
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .size(50.dp)
+                    .border(0.8.dp, extras.border, RoundedCornerShape(16.dp))
+                    .testTag("antisplit_copy_log_btn")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Filled.ContentCopy,
+                        contentDescription = strings.copyConsole,
+                        tint = if (logs.isNotEmpty()) extras.textPrimary else extras.textMuted,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+
+            Surface(
+                onClick = {
+                    if (mergedResult != null) {
+                        onInstallApk(
+                            listOf(mergedResult.outputApkPath),
+                            File(mergedResult.outputApkPath).name
+                        )
+                    }
+                },
+                enabled = mergedResult != null,
+                shape = RoundedCornerShape(16.dp),
+                color = if (mergedResult != null) extras.primaryGlow else extras.surfaceElevated,
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .size(50.dp)
+                    .border(0.8.dp, if (mergedResult != null) extras.primaryGlow else extras.border, RoundedCornerShape(16.dp))
+                    .testTag("antisplit_install_output_btn")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Filled.Download,
+                        contentDescription = strings.installApk,
+                        tint = if (mergedResult != null) extras.background else extras.textMuted,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Surface(
+                onClick = { showSettingsDialog = true },
+                shape = RoundedCornerShape(16.dp),
+                color = extras.surfaceElevated,
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .size(50.dp)
+                    .border(0.8.dp, extras.border, RoundedCornerShape(16.dp))
+                    .testTag("antisplit_settings_btn")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = "AntiSplit Settings",
+                        tint = extras.textPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // Compact Settings Dialog (keeps main screen spotless)
+    if (showSettingsDialog) {
+        Neon3DGlassDialog(
+            title = "AntiSplit Settings",
+            onDismiss = { showSettingsDialog = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.autoSignMerged, fontSize = 13.5.sp, color = extras.textPrimary)
                         Text(
-                            text = analysis?.errorMessage?.ifEmpty { strings.noSplitsLoaded } ?: strings.noSplitsLoaded,
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = if (uiState.autoSignMerged) "${suiteState.selectedScheme.label} • ${suiteState.selectedKeyProfileId}" else "Unsigned APK output",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
                             color = extras.textMuted
                         )
                     }
+                    Switch(checked = uiState.autoSignMerged, onCheckedChange = onToggleAutoSign)
                 }
-            }
-        } else {
-            item {
-                Neon3DCard(taskState = TaskVisualState.SUCCESS, cornerRadius = 14.dp) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = analysis.detectedPackage.ifEmpty { analysis.sourceDescription },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = extras.primaryGlow
+
+                Text("Signature Scheme", fontSize = 12.sp, color = extras.textMuted)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ApkSignerEngine.SignScheme.entries.forEach { scheme ->
+                        FilterChip(
+                            selected = suiteState.selectedScheme == scheme,
+                            onClick = { suiteController.selectSignScheme(scheme) },
+                            label = { Text(scheme.label, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp) }
                         )
-                        Text(
-                            text = "${analysis.splits.size} split APKs detected • Version ${analysis.detectedVersion.ifEmpty { "-" }}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = extras.textMuted
-                        )
-                        OutlinedTextField(
-                            value = uiState.mergeOutputName,
-                            onValueChange = onUpdateOutputName,
-                            label = { Text("Output APK Name (/Merged/)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Column {
-                            Text("ZIP Compression Level: ${suiteState.zipCompressionLevel}", fontSize = 12.sp, color = extras.textPrimary)
-                            Slider(
-                                value = suiteState.zipCompressionLevel.toFloat(),
-                                onValueChange = { suiteController.setCompressionLevel(it.roundToInt()) },
-                                valueRange = 0f..9f,
-                                steps = 8
+                    }
+                }
+
+                if (suiteState.keyProfiles.isNotEmpty()) {
+                    Text("Key Profile", fontSize = 12.sp, color = extras.textMuted)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        suiteState.keyProfiles.forEach { kp ->
+                            FilterChip(
+                                selected = suiteState.selectedKeyProfileId == kp.id,
+                                onClick = { suiteController.selectKeyProfile(kp.id) },
+                                label = { Text(kp.displayName, fontSize = 11.5.sp) }
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Clean split & tracking meta-data", style = MaterialTheme.typography.bodyMedium, color = extras.textPrimary)
-                            Switch(checked = suiteState.cleanSplitAttributes, onCheckedChange = suiteController::setCleanSplitAttributes)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = {
+                            suiteController.clearConsole()
+                            showSettingsDialog = false
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(strings.autoSignMerged, style = MaterialTheme.typography.bodyMedium, color = extras.textPrimary)
-                                Text(
-                                    text = if (uiState.autoSignMerged) "${suiteState.selectedScheme.label} • Key: ${suiteState.selectedKeyProfileId}" else "Unsigned output (for patching)",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 11.sp,
-                                    color = extras.secondaryGlow
-                                )
-                            }
-                            Switch(checked = uiState.autoSignMerged, onCheckedChange = onToggleAutoSign)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = onRunSplitMerge,
-                                colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                    ) {
+                        Text(strings.clearConsole, color = extras.warningGlow)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { showSettingsDialog = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow)
+                    ) {
+                        Text("Done", color = extras.background, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    // Engine Info / Credit Dialog
+    if (showCreditDialog) {
+        Neon3DGlassDialog(
+            title = "AntiSplit Core Engine",
+            onDismiss = { showCreditDialog = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("ApkSplit dev • Pure Java Engine", fontWeight = FontWeight.SemiBold, color = extras.primaryGlow, fontSize = 13.5.sp)
+                Text(
+                    "• Binary AXML chunk-level sanitizer (strips requiredSplitTypes, splitTypes, extractNativeLibs, and Play Store split meta-data without losing attribute IDs).\n" +
+                    "• Binary resources.arsc config-chunk merger for same-package split APKs.\n" +
+                    "• Compact DEFLATE packaging with 4-byte aligned STORED resources.arsc.\n" +
+                    "• Real apksig V1/V2/V3 signing & Root (su) > System Installer priority.",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = extras.textPrimary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Button(
+                        onClick = { showCreditDialog = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow)
+                    ) {
+                        Text("Close", color = extras.background, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    // Installed Split Apps Picker Dialog
+    if (showInstalledPicker) {
+        val splitApps = remember(uiState.installedApps, appFilter) {
+            uiState.installedApps.filter { app ->
+                val matchesQuery = appFilter.isBlank() ||
+                    app.label.contains(appFilter, ignoreCase = true) ||
+                    app.packageName.contains(appFilter, ignoreCase = true)
+                matchesQuery
+            }.sortedByDescending { it.splitCount }
+        }
+
+        Neon3DGlassDialog(
+            title = "Select Installed App",
+            onDismiss = { showInstalledPicker = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = appFilter,
+                    onValueChange = { appFilter = it },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    placeholder = { Text(strings.searchAppsHint, fontSize = 12.5.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (uiState.isLoadingApps) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = extras.primaryGlow)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(splitApps, key = { it.packageName }) { app ->
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("run_split_merge_btn")
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(extras.surface)
+                                    .border(0.8.dp, extras.border, RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        showInstalledPicker = false
+                                        onLoadInstalledAppSplits(app)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Filled.Build, contentDescription = null, tint = extras.background, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(strings.mergeToUniversalApk, color = extras.background, fontWeight = FontWeight.Bold)
-                            }
-                            if (uiState.splitInputPaths.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = { onInstallApk(uiState.splitInputPaths, analysis.sourceDescription) },
-                                    modifier = Modifier.height(48.dp)
-                                ) {
-                                    Icon(Icons.Filled.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(strings.installApk)
+                                AppPreviewIcon(
+                                    packageName = app.packageName,
+                                    drawable = app.icon,
+                                    contentDescription = app.label,
+                                    sizeDp = 36.dp
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = app.label,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = extras.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "v${app.versionName} • ${Formatter.formatFileSize(context, app.totalSizeBytes)}",
+                                        fontSize = 11.sp,
+                                        color = extras.textMuted
+                                    )
+                                }
+                                if (app.splitCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = extras.primaryGlow.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = "${app.splitCount + 1} SPLIT",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = extras.primaryGlow,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-
-            items(analysis.splits, key = { it.id }) { split ->
-                val checked = split.id in uiState.selectedSplitIds
-                Neon3DCard(cornerRadius = 12.dp, onClick = { onToggleSplitId(split.id) }) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ProceduralBadge(
-                            letter = when (split.category) {
-                                "BASE" -> "M"
-                                "ABI" -> "C"
-                                "DENSITY", "LANG" -> "S"
-                                else -> "F"
-                            },
-                            sizeDp = 30.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(split.displayName, fontWeight = FontWeight.SemiBold, color = extras.textPrimary, fontSize = 13.5.sp)
-                            Text(
-                                text = "${split.category} • ${Formatter.formatFileSize(context, split.sizeBytes)}",
-                                fontSize = 11.5.sp,
-                                color = extras.textMuted
-                            )
-                        }
-                        Checkbox(checked = checked, onCheckedChange = { onToggleSplitId(split.id) })
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onRefreshApps) {
+                        Text("Refresh", color = extras.primaryGlow)
                     }
-                }
-            }
-        }
-
-        // Live Execution Console
-        item {
-            Neon3DCard(
-                taskState = if (suiteState.isRunning) TaskVisualState.RUNNING else uiState.taskState,
-                cornerRadius = 14.dp
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(strings.liveConsoleTitle, style = MaterialTheme.typography.titleSmall, color = extras.primaryGlow, modifier = Modifier.weight(1f))
-                        IconButton(onClick = {
-                            clipboard.setText(AnnotatedString(suiteState.liveConsoleLogs.joinToString("\n")))
-                        }) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = strings.copyConsole, tint = extras.textPrimary, modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { suiteController.clearConsole() }) {
-                            Icon(Icons.Filled.DeleteSweep, contentDescription = strings.clearConsole, tint = extras.warningGlow, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    if (suiteState.isRunning || suiteState.mergeProgress > 0f) {
-                        LinearProgressIndicator(
-                            progress = { suiteState.mergeProgress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),
-                            color = extras.primaryGlow,
-                            trackColor = extras.border
-                        )
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 90.dp, max = 210.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(extras.background.copy(alpha = 0.85f))
-                            .border(1.dp, extras.border, RoundedCornerShape(10.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        if (suiteState.liveConsoleLogs.isEmpty()) {
-                            Text("Awaiting ApkSplit execution...", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.5.sp, color = extras.textMuted)
-                        } else {
-                            suiteState.liveConsoleLogs.takeLast(14).forEach { line ->
-                                Text(
-                                    text = line,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 11.sp,
-                                    color = if (line.contains("ERROR") || line.contains("FAILED")) extras.warningGlow else extras.successGlow
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        uiState.lastMergeResult?.takeIf { it.success }?.let { res ->
-            item {
-                Neon3DCard(taskState = TaskVisualState.SUCCESS, cornerRadius = 14.dp) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Merged Output Ready (${res.schemeUsed})", style = MaterialTheme.typography.titleSmall, color = extras.successGlow)
-                        Text(res.outputApkPath, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = extras.textMuted)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { onInstallApk(listOf(res.outputApkPath), File(res.outputApkPath).name) },
-                                colors = ButtonDefaults.buttonColors(containerColor = extras.successGlow),
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Text(strings.installApk, color = extras.background, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = { onInspectApk(res.outputApkPath) },
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Text(strings.inspectApk)
-                            }
-                        }
+                    TextButton(onClick = { showInstalledPicker = false }) {
+                        Text("Cancel", color = extras.textMuted)
                     }
                 }
             }

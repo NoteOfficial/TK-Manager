@@ -343,9 +343,76 @@ class CoreEnginesUnitTest {
         assertTrue(res.message, res.success)
         assertTrue(res.cleanedManifestTags > 0)
         assertTrue(liveLogs.any { it.contains("com.android.vending.splits.required") })
+        assertTrue(liveLogs.any { it.contains("File saved successfully") })
         val mergedManifestBytes = ZipArchiveEngine.readArchiveEntryBytes(mergedOut.absolutePath, "AndroidManifest.xml", 1024 * 1024)
         val parsed = AxmlParser.parse(mergedManifestBytes)
         assertFalse(parsed.xmlText.contains("com.android.vending.splits.required"))
+        assertEquals("com.example.splitapp", parsed.packageName)
+
+        // Verify zero-bloat compression: STORED compressible entries (.so / .ttf / .json) get DEFLATED
+        val bigStoredBase = createSyntheticApkWithManifest(File(tempFolder.root, "bloated_base.apk"), baseManifest)
+        val bigStoredZip = File(tempFolder.root, "bloated_bundle.apks")
+        val bigPayload = ByteArray(256 * 1024) { 'A'.code.toByte() }
+        val bigBaseApk = File(tempFolder.root, "big_base.apk")
+        ZipOutputStream(FileOutputStream(bigBaseApk)).use { zos ->
+            zos.putNextEntry(ZipEntry("AndroidManifest.xml"))
+            zos.write(baseManifest)
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("resources.arsc"))
+            zos.write(buildMinimalSyntheticArsc(listOf("app_name", "ok")))
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("res/xml/splits0.xml"))
+            zos.write("<splits/>".toByteArray(StandardCharsets.UTF_8))
+            zos.closeEntry()
+            val storedFont = ZipEntry("assets/big_font.ttf").apply {
+                method = ZipEntry.STORED
+                size = bigPayload.size.toLong()
+                compressedSize = bigPayload.size.toLong()
+                crc = java.util.zip.CRC32().apply { update(bigPayload) }.value
+            }
+            zos.putNextEntry(storedFont)
+            zos.write(bigPayload)
+            zos.closeEntry()
+            val storedSo = ZipEntry("lib/arm64-v8a/libbig.so").apply {
+                method = ZipEntry.STORED
+                size = bigPayload.size.toLong()
+                compressedSize = bigPayload.size.toLong()
+                crc = java.util.zip.CRC32().apply { update(bigPayload) }.value
+            }
+            zos.putNextEntry(storedSo)
+            zos.write(bigPayload)
+            zos.closeEntry()
+        }
+        ZipOutputStream(FileOutputStream(bigStoredZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("base.apk"))
+            zos.write(bigBaseApk.readBytes())
+            zos.closeEntry()
+        }
+        val bloatAnalysis = ApkSplitMerger.analyzeInputs(listOf(bigStoredZip.absolutePath), workTemp.absolutePath)
+        assertTrue(bloatAnalysis.valid)
+        val compactOut = File(tempFolder.root, "compact_merged.apk")
+        val compactRes = ApkSplitMerger.mergeSplitsToApk(
+            bloatAnalysis.splits,
+            compactOut.absolutePath,
+            workTemp.absolutePath,
+            ksDir.absolutePath,
+            true,
+            ApkSignerEngine.SignScheme.V1_V2_V3,
+            "default",
+            6,
+            true
+        ) { _, _ -> }
+        assertTrue(compactRes.message, compactRes.success)
+        assertTrue(
+            "Merged APK (${compactOut.length()}) should be far smaller than uncompressed base (${bigBaseApk.length()})",
+            compactOut.length() < bigBaseApk.length() / 4
+        )
+        java.util.zip.ZipFile(compactOut).use { zf ->
+            assertEquals(ZipEntry.STORED, zf.getEntry("resources.arsc").method)
+            assertEquals(ZipEntry.DEFLATED, zf.getEntry("assets/big_font.ttf").method)
+            assertEquals(ZipEntry.DEFLATED, zf.getEntry("lib/arm64-v8a/libbig.so").method)
+        }
+        assertTrue(bigStoredBase.exists())
     }
 
     @Test
