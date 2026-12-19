@@ -84,14 +84,25 @@ object AppNotificationHelper {
         } else {
             builder.setProgress(0, 0, true)
         }
-        runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_PROGRESS, builder.build())
+        } catch (_: SecurityException) {
+            // Permission revoked while task was running
         }
     }
 
     fun dismissProgress(context: Context) {
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).cancel(NOTIF_ID_PROGRESS)
+        } catch (_: SecurityException) {
         }
     }
 
@@ -113,8 +124,18 @@ object AppNotificationHelper {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(contentPendingIntent(context))
-        runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_RESULT, builder.build())
+        } catch (_: SecurityException) {
+            // Permission revoked before completion notification
         }
     }
 }

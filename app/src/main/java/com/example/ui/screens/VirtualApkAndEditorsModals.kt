@@ -541,14 +541,48 @@ fun DexEditorPlusModal(
                             .weight(1f)
                             .clickable(enabled = state.availableDexEntries.size > 1) { onOpenMultiDexPicker() }
                     ) {
-                        Text("Dex Editor plus", style = MaterialTheme.typography.titleMedium, color = extras.textPrimary, maxLines = 1)
                         Text(
-                            "${state.activeDexEntry} • DEX ${model?.dexVersion ?: "?"} • $methodCount / ${SmaliDexEngine.DEX_METHOD_LIMIT}",
+                            "Dex Editor plus",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = extras.textPrimary,
+                            maxLines = 1
+                        )
+                        val subtitleLabel = if (state.isMultiDexActive) {
+                            "${state.selectedDexEntries.size} DEX merged • ${state.effectiveClasses.size} cls • ${state.effectiveMethodCount} m"
+                        } else {
+                            "${state.activeDexEntry} • DEX ${model?.dexVersion ?: "?"} • $methodCount / ${SmaliDexEngine.DEX_METHOD_LIMIT}"
+                        }
+                        Text(
+                            subtitleLabel,
                             fontSize = 10.5.sp,
-                            color = if (methodCount > 62000) extras.warningGlow else extras.textMuted,
+                            color = if (!state.isMultiDexActive && methodCount > 62000) extras.warningGlow else extras.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    if (state.availableDexEntries.size > 1) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (state.isMultiDexActive) extras.primaryGlow.copy(alpha = 0.2f) else extras.surfaceElevated,
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(
+                                    0.8.dp,
+                                    if (state.isMultiDexActive) extras.primaryGlow else extras.border,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable { onOpenMultiDexPicker() }
+                                .testTag("dex_multidex_chip")
+                        ) {
+                            Text(
+                                text = if (state.isMultiDexActive) "${state.selectedDexEntries.size}/${state.availableDexEntries.size} DEX" else "MultiDex",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (state.isMultiDexActive) extras.primaryGlow else extras.textPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                     IconButton(onClick = { showCompileOpts = !showCompileOpts }) {
                         Icon(Icons.Filled.Build, contentDescription = "Compilation Options", tint = extras.textPrimary)
@@ -894,19 +928,27 @@ fun DexEditorPlusModal(
                     when (state.activeTab) {
                         DexEditorTab.EXPLORER -> {
                             var clsFilter by remember { mutableStateOf("") }
+                            val explorerClasses = state.effectiveClasses
                             Column(modifier = Modifier.fillMaxSize()) {
                                 OutlinedTextField(
                                     value = clsFilter,
                                     onValueChange = { clsFilter = it },
                                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                    placeholder = { Text("Filter ${model?.classCount ?: 0} classes...") },
+                                    placeholder = {
+                                        Text(
+                                            if (state.isMultiDexActive) "Filter ${explorerClasses.size} classes (${state.selectedDexEntries.size} DEX)..."
+                                            else "Filter ${explorerClasses.size} classes..."
+                                        )
+                                    },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                                 DexExplorerPackageTree(
-                                    classes = model?.classes.orEmpty(),
+                                    classes = explorerClasses,
                                     filterQuery = clsFilter,
-                                    onOpenClass = onOpenClass
+                                    onOpenClass = onOpenClass,
+                                    classOriginMap = state.classOriginMap,
+                                    showOriginBadge = state.isMultiDexActive
                                 )
                             }
                         }
@@ -982,6 +1024,11 @@ fun DexEditorPlusModal(
                                 }
                                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                                     items(state.searchHits) { hit ->
+                                        val hitOrigin = state.searchHitOriginMap[hit.classDescriptor]
+                                        val hitTag = hitOrigin?.let {
+                                            val n = it.removePrefix("classes").removeSuffix(".dex")
+                                            if (n.isEmpty()) "d1" else "d$n"
+                                        }
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -992,7 +1039,32 @@ fun DexEditorPlusModal(
                                             DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 22.dp)
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(hit.classDescriptor.ifBlank { hit.location }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = extras.primaryGlow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(
+                                                        hit.classDescriptor.ifBlank { hit.location },
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = extras.primaryGlow,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (state.isMultiDexActive && hitTag != null) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(4.dp),
+                                                            color = extras.primaryGlow.copy(alpha = 0.14f)
+                                                        ) {
+                                                            Text(
+                                                                hitTag,
+                                                                fontFamily = JetBrainsMonoFontFamily,
+                                                                fontSize = 9.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = extras.primaryGlow,
+                                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                                 Text(hit.preview, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.5.sp, color = extras.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
@@ -1003,8 +1075,9 @@ fun DexEditorPlusModal(
                         }
 
                         DexEditorTab.STRINGS -> {
-                            val strs = remember(model, strFilterQuery, strFilterMatchCase, strFilterRegex, strFilterExact) {
-                                model?.strings.orEmpty().filter { s ->
+                            val allStrings = state.effectiveStrings
+                            val strs = remember(allStrings, strFilterQuery, strFilterMatchCase, strFilterRegex, strFilterExact) {
+                                allStrings.filter { s ->
                                     if (strFilterQuery.isBlank()) true
                                     else if (strFilterRegex) runCatching {
                                         val opts = if (strFilterMatchCase) emptySet() else setOf(RegexOption.IGNORE_CASE)

@@ -102,8 +102,32 @@ data class DexEditorState(
     val lastBackupPath: String = "",
     val searchHistory: List<String> = emptyList(),
     val showMultiDexPicker: Boolean = false,
-    val compilingStatus: String? = null
-)
+    val compilingStatus: String? = null,
+    // Real MultiDex merged state
+    val dexBytesByEntry: Map<String, ByteArray> = emptyMap(),
+    val dexModelsByEntry: Map<String, SmaliDexEngine.DexModelInfo> = emptyMap(),
+    val classOriginMap: Map<String, String> = emptyMap(),
+    val mergedClasses: List<SmaliDexEngine.DexClassInfo> = emptyList(),
+    val mergedStrings: List<String> = emptyList(),
+    val totalMethodCount: Int = 0,
+    val totalStringCount: Int = 0,
+    val searchHitOriginMap: Map<String, String> = emptyMap()
+) {
+    val isMultiDexActive: Boolean
+        get() = selectedDexEntries.size > 1
+
+    val effectiveClasses: List<SmaliDexEngine.DexClassInfo>
+        get() = if (mergedClasses.isNotEmpty()) mergedClasses else modelInfo?.classes.orEmpty()
+
+    val effectiveStrings: List<String>
+        get() = if (mergedStrings.isNotEmpty()) mergedStrings else modelInfo?.strings.orEmpty()
+
+    val effectiveMethodCount: Int
+        get() = if (totalMethodCount > 0) totalMethodCount else (modelInfo?.methodCount ?: 0)
+
+    val effectiveStringCount: Int
+        get() = if (totalStringCount > 0) totalStringCount else (modelInfo?.stringCount ?: 0)
+}
 
 data class ArscEditorState(
     val sourceApkPath: String?,

@@ -555,24 +555,71 @@ class TkEngineController(
         return if (pane == ActivePane.LEFT) st.leftVirtualApk else st.rightVirtualApk
     }
 
+    private fun dexSortKey(name: String): Int {
+        val raw = name.substringAfterLast('/').removePrefix("classes").removeSuffix(".dex")
+        return if (raw.isEmpty()) 1 else raw.toIntOrNull() ?: Int.MAX_VALUE
+    }
+
     private fun resolveDexEntriesForApk(apkPath: String?, dexEntry: String?, standalonePath: String?): List<String> {
         val st = _state.value
         val match = listOfNotNull(st.leftVirtualApk, st.rightVirtualApk, st.virtualApk)
             .firstOrNull { apkPath != null && it.apkPath == apkPath }
-        if (match != null && match.dexFiles.isNotEmpty()) return match.dexFiles
+        if (match != null && match.dexFiles.isNotEmpty()) return match.dexFiles.sortedBy { dexSortKey(it) }
         if (apkPath != null) {
             val found = runCatching {
                 java.util.zip.ZipFile(apkPath).use { zf ->
                     zf.entries().asSequence()
                         .filter { !it.isDirectory && it.name.matches(Regex("classes[0-9]*\\.dex")) }
                         .map { it.name }
-                        .sorted()
+                        .sortedBy { dexSortKey(it) }
                         .toList()
                 }
             }.getOrDefault(emptyList())
             if (found.isNotEmpty()) return found
         }
         return listOf(dexEntry ?: File(standalonePath ?: "classes.dex").name)
+    }
+
+    private data class MergedMultiDexPayload(
+        val bytesByEntry: Map<String, ByteArray>,
+        val modelsByEntry: Map<String, SmaliDexEngine.DexModelInfo>,
+        val classOriginMap: Map<String, String>,
+        val mergedClasses: List<SmaliDexEngine.DexClassInfo>,
+        val mergedStrings: List<String>,
+        val totalMethods: Int,
+        val totalStrings: Int
+    )
+
+    private fun rebuildMergedFromMaps(
+        orderedEntries: List<String>,
+        bytesByEntry: Map<String, ByteArray>,
+        modelsByEntry: Map<String, SmaliDexEngine.DexModelInfo>
+    ): MergedMultiDexPayload {
+        val classOrigin = linkedMapOf<String, String>()
+        val mergedClasses = mutableListOf<SmaliDexEngine.DexClassInfo>()
+        val strSet = linkedSetOf<String>()
+        var totalMethods = 0
+        var totalStrings = 0
+        for (entry in orderedEntries) {
+            val m = modelsByEntry[entry] ?: continue
+            totalMethods += m.methodCount
+            totalStrings += m.stringCount
+            for (c in m.classes) {
+                if (classOrigin.putIfAbsent(c.descriptor, entry) == null) {
+                    mergedClasses.add(c)
+                }
+            }
+            strSet.addAll(m.strings)
+        }
+        return MergedMultiDexPayload(
+            bytesByEntry = bytesByEntry,
+            modelsByEntry = modelsByEntry,
+            classOriginMap = classOrigin,
+            mergedClasses = mergedClasses,
+            mergedStrings = strSet.toList(),
+            totalMethods = totalMethods,
+            totalStrings = totalStrings
+        )
     }
 
     // ---- DEX / Smali Editor Plus ----
@@ -720,6 +767,11 @@ class TkEngineController(
                         return@launch
                     }
                     val dexFiles = resolveDexEntriesForApk(apkPath, dexEntry, standalonePath)
+                    val activeEntry = dexEntry ?: dexFiles.first()
+                    val singleBytesMap = mapOf(activeEntry to rawBytes)
+                    val singleModelMap = mapOf(activeEntry to model)
+                    val merged = rebuildMergedFromMaps(listOf(activeEntry), singleBytesMap, singleModelMap)
+                    onProgress(null)
                     onTaskState(TaskVisualState.IDLE)
                     _state.update {
                         it.copy(
@@ -727,12 +779,20 @@ class TkEngineController(
                                 sourceApkPath = apkPath,
                                 standaloneDexPath = standalonePath,
                                 availableDexEntries = dexFiles,
-                                selectedDexEntries = setOf(dexEntry ?: dexFiles.first()),
-                                activeDexEntry = dexEntry ?: dexFiles.first(),
+                                selectedDexEntries = setOf(activeEntry),
+                                activeDexEntry = activeEntry,
                                 dexBytes = rawBytes,
                                 modelInfo = model,
                                 activeTab = if (mode == DexOpenMode.TRANSLATION_MODE) DexEditorTab.STRINGS else DexEditorTab.EXPLORER,
-                                translationMode = mode == DexOpenMode.TRANSLATION_MODE
+                                translationMode = mode == DexOpenMode.TRANSLATION_MODE,
+                                showMultiDexPicker = apkPath != null && dexFiles.size > 1,
+                                dexBytesByEntry = merged.bytesByEntry,
+                                dexModelsByEntry = merged.modelsByEntry,
+                                classOriginMap = merged.classOriginMap,
+                                mergedClasses = merged.mergedClasses,
+                                mergedStrings = merged.mergedStrings,
+                                totalMethodCount = merged.totalMethods,
+                                totalStringCount = merged.totalStrings
                             )
                         )
                     }
@@ -811,14 +871,22 @@ class TkEngineController(
         }
         scope.launch {
             val simple = classDescriptor.substringAfterLast('/').removeSuffix(";")
+            val ownerDex = de.classOriginMap[classDescriptor] ?: de.activeDexEntry
             onTaskState(TaskVisualState.RUNNING)
-            onProgress(MtProgressState("Disassembling Smali", "Opening $simple..."))
+            onProgress(MtProgressState("Disassembling Smali", "Opening $simple ($ownerDex)..."))
+            val ownerBytes = withContext(Dispatchers.IO) {
+                de.dexBytesByEntry[ownerDex]
+                    ?: if (ownerDex == de.activeDexEntry && de.dexBytes.isNotEmpty()) de.dexBytes
+                    else if (de.sourceApkPath != null) ZipArchiveEngine.readArchiveEntryBytes(de.sourceApkPath, ownerDex, 48 * 1024 * 1024)
+                    else de.dexBytes
+            }
+            val ownerModel = de.dexModelsByEntry[ownerDex] ?: de.modelInfo
             val opts = SmaliDexEngine.CompilationOpts(
                 SmaliDexEngine.apiLevelForDexVersion(de.dexVersionTarget),
                 de.stripSource, de.stripLine, de.stripParam, de.stripPrologue, de.stripLocal
             )
             val smali = withContext(Dispatchers.IO) {
-                SmaliDexEngine.disassembleClassToSmali(de.dexBytes, classDescriptor, opts)
+                SmaliDexEngine.disassembleClassToSmali(ownerBytes, classDescriptor, opts)
             }
             val check = SmaliDexEngine.checkSmaliSyntax(smali)
             val tab = SmaliOpenTab(classDescriptor, simple, smali, check)
@@ -828,7 +896,16 @@ class TkEngineController(
                 val cur = st.dexEditor ?: return@update st
                 val nextTabs = cur.openSmaliTabs + tab
                 val nextHistory = (listOf(classDescriptor) + cur.classHistory.filterNot { it == classDescriptor }).take(30)
-                st.copy(dexEditor = cur.copy(openSmaliTabs = nextTabs, activeSmaliIndex = nextTabs.lastIndex, classHistory = nextHistory))
+                st.copy(
+                    dexEditor = cur.copy(
+                        activeDexEntry = ownerDex,
+                        dexBytes = ownerBytes,
+                        modelInfo = ownerModel,
+                        openSmaliTabs = nextTabs,
+                        activeSmaliIndex = nextTabs.lastIndex,
+                        classHistory = nextHistory
+                    )
+                )
             }
         }
     }
@@ -880,6 +957,7 @@ class TkEngineController(
                 SmaliDexEngine.compileSmaliIntoDex(de.dexBytes, tab.classDescriptor, tab.smaliContent, opts, tempDir)
             }
             if (!res.success) {
+                onProgress(null)
                 onTaskState(TaskVisualState.WARNING_FAIL)
                 onPopup(GlassPopupState("Smali Compile Failed", res.message, TaskVisualState.WARNING_FAIL))
                 return@launch
@@ -896,11 +974,32 @@ class TkEngineController(
                 }
             }
             val updatedModel = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(res.dexBytes) }
+            onProgress(null)
             val vState = if (saveRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
             onTaskState(vState)
             if (saveRes.success) {
                 _state.update { st ->
-                    st.copy(dexEditor = st.dexEditor?.copy(dexBytes = res.dexBytes, modelInfo = updatedModel))
+                    val cur = st.dexEditor ?: return@update st
+                    val nextBytesMap = cur.dexBytesByEntry.toMutableMap().apply { put(cur.activeDexEntry, res.dexBytes) }
+                    val nextModelsMap = cur.dexModelsByEntry.toMutableMap().apply { put(cur.activeDexEntry, updatedModel) }
+                    val merged = rebuildMergedFromMaps(
+                        cur.selectedDexEntries.toList().sortedBy { dexSortKey(it) },
+                        nextBytesMap,
+                        nextModelsMap
+                    )
+                    st.copy(
+                        dexEditor = cur.copy(
+                            dexBytes = res.dexBytes,
+                            modelInfo = updatedModel,
+                            dexBytesByEntry = merged.bytesByEntry,
+                            dexModelsByEntry = merged.modelsByEntry,
+                            classOriginMap = merged.classOriginMap,
+                            mergedClasses = merged.mergedClasses,
+                            mergedStrings = merged.mergedStrings,
+                            totalMethodCount = merged.totalMethods,
+                            totalStringCount = merged.totalStrings
+                        )
+                    )
                 }
             }
             onPopup(GlassPopupState("Smali Compile", saveRes.message, vState, listOf("Methods: ${res.totalMethodRefs} / ${SmaliDexEngine.DEX_METHOD_LIMIT}")))
@@ -917,11 +1016,33 @@ class TkEngineController(
         exact: Boolean
     ) {
         val de = _state.value.dexEditor ?: return
+        val ordered = de.selectedDexEntries.toList().sortedBy { dexSortKey(it) }.ifEmpty { listOf(de.activeDexEntry) }
         scope.launch {
             onTaskState(TaskVisualState.RUNNING)
-            val hits = withContext(Dispatchers.IO) {
-                SmaliDexEngine.searchDex(de.dexBytes, query, scopeSel, matchCase, regex, exact, 200)
+            onProgress(MtProgressState("Searching DEX", "Scanning ${ordered.size} DEX file(s) for \"$query\"..."))
+            val (hits, originMap) = withContext(Dispatchers.IO) {
+                val allHits = mutableListOf<SmaliDexEngine.SearchHit>()
+                val hitOrigins = linkedMapOf<String, String>()
+                val perDexLimit = (250 / ordered.size.coerceAtLeast(1)).coerceAtLeast(50)
+                for (entry in ordered) {
+                    val bytes = de.dexBytesByEntry[entry]
+                        ?: if (entry == de.activeDexEntry && de.dexBytes.isNotEmpty()) de.dexBytes
+                        else if (de.sourceApkPath != null) ZipArchiveEngine.readArchiveEntryBytes(de.sourceApkPath, entry, 48 * 1024 * 1024)
+                        else ByteArray(0)
+                    if (bytes.isEmpty()) continue
+                    val part = SmaliDexEngine.searchDex(bytes, query, scopeSel, matchCase, regex, exact, perDexLimit)
+                    for (h in part) {
+                        allHits.add(h)
+                        if (h.classDescriptor.isNotEmpty()) {
+                            hitOrigins.putIfAbsent(h.classDescriptor, entry)
+                        }
+                        if (allHits.size >= 300) break
+                    }
+                    if (allHits.size >= 300) break
+                }
+                allHits to hitOrigins
             }
+            onProgress(null)
             onTaskState(TaskVisualState.IDLE)
             _state.update { st ->
                 st.copy(
@@ -931,7 +1052,8 @@ class TkEngineController(
                         searchMatchCase = matchCase,
                         searchRegex = regex,
                         searchExact = exact,
-                        searchHits = hits
+                        searchHits = hits,
+                        searchHitOriginMap = originMap
                     )
                 )
             }
@@ -1031,6 +1153,7 @@ class TkEngineController(
 
         scope.launch {
             onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Applying Strings", "Rewriting ${pendingEdits.size} string(s) in ${de.activeDexEntry}..."))
             val rewrite = withContext(Dispatchers.IO) {
                 SmaliDexEngine.bulkReplaceDexStrings(
                     de.dexBytes,
@@ -1040,6 +1163,7 @@ class TkEngineController(
                 )
             }
             if (!rewrite.success) {
+                onProgress(null)
                 onTaskState(TaskVisualState.WARNING_FAIL)
                 onPopup(GlassPopupState("DEX String Apply Failed", rewrite.message, TaskVisualState.WARNING_FAIL))
                 return@launch
@@ -1060,6 +1184,7 @@ class TkEngineController(
                 } else WorkspaceStorageEngine.OperationResult(false, "", "No DEX destination", 0, 0L)
             }
             val refreshed = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(rewrite.dexBytes) }
+            onProgress(null)
             val vState = if (saveRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
             onTaskState(vState)
             if (saveRes.success) {
@@ -1067,6 +1192,13 @@ class TkEngineController(
                 val totalCount = de.totalReplacedCount + pendingEdits.size
                 _state.update { st ->
                     val cur = st.dexEditor ?: return@update st
+                    val nextBytesMap = cur.dexBytesByEntry.toMutableMap().apply { put(cur.activeDexEntry, rewrite.dexBytes) }
+                    val nextModelsMap = cur.dexModelsByEntry.toMutableMap().apply { put(cur.activeDexEntry, refreshed) }
+                    val merged = rebuildMergedFromMaps(
+                        cur.selectedDexEntries.toList().sortedBy { dexSortKey(it) },
+                        nextBytesMap,
+                        nextModelsMap
+                    )
                     st.copy(
                         dexEditor = cur.copy(
                             dexBytes = rewrite.dexBytes,
@@ -1074,7 +1206,14 @@ class TkEngineController(
                             stringEdits = emptyMap(),
                             modifiedStrings = highlighted,
                             totalReplacedCount = totalCount,
-                            lastBackupPath = bakPath
+                            lastBackupPath = bakPath,
+                            dexBytesByEntry = merged.bytesByEntry,
+                            dexModelsByEntry = merged.modelsByEntry,
+                            classOriginMap = merged.classOriginMap,
+                            mergedClasses = merged.mergedClasses,
+                            mergedStrings = merged.mergedStrings,
+                            totalMethodCount = merged.totalMethods,
+                            totalStringCount = merged.totalStrings
                         )
                     )
                 }
@@ -1149,16 +1288,18 @@ class TkEngineController(
 
             val (compiledBytes, replacedHere, errorReason) = outcome
             if (errorReason.isNotEmpty()) {
+                onProgress(null)
                 onTaskState(TaskVisualState.WARNING_FAIL)
                 onPopup(GlassPopupState("DEX Compile Failed", errorReason, TaskVisualState.WARNING_FAIL))
                 return@launch
             }
 
             val totalReplaced = de.totalReplacedCount + replacedHere
-            val classCount = de.modelInfo?.classCount ?: 0
+            val classCount = de.effectiveClasses.size
 
             // If DEX belongs to an APK -> return to Virtual APK view & prompt "File classesX.dex has been modified. Do you want to update it?"
             if (de.sourceApkPath != null) {
+                onProgress(null)
                 onTaskState(TaskVisualState.IDLE)
                 _state.update { st ->
                     st.copy(
@@ -2080,12 +2221,79 @@ class TkEngineController(
     fun applyMultiDexSelection(selected: Set<String>) {
         val de = _state.value.dexEditor ?: return
         if (selected.isEmpty()) return
-        val active = if (de.activeDexEntry in selected) de.activeDexEntry else selected.first()
+        val ordered = selected.toList().sortedBy { dexSortKey(it) }
+        val active = if (de.activeDexEntry in selected) de.activeDexEntry else ordered.first()
+        val apkPath = de.sourceApkPath
+
         _state.update { st ->
-            st.copy(dexEditor = de.copy(selectedDexEntries = selected, showMultiDexPicker = false))
+            st.copy(dexEditor = st.dexEditor?.copy(showMultiDexPicker = false))
         }
-        if (active != de.activeDexEntry) {
-            switchDexEditorEntry(active)
+
+        if (apkPath == null) {
+            _state.update { st ->
+                st.copy(dexEditor = st.dexEditor?.copy(selectedDexEntries = selected))
+            }
+            return
+        }
+
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val total = ordered.size
+            val nextBytesMap = de.dexBytesByEntry.toMutableMap()
+            val nextModelsMap = de.dexModelsByEntry.toMutableMap()
+            val merged = withContext(Dispatchers.IO) {
+                ordered.forEachIndexed { idx, entry ->
+                    onProgress(
+                        MtProgressState(
+                            title = "Loading MultiDex",
+                            message = "Indexing $entry (${idx + 1}/$total)...",
+                            progress = idx.toFloat() / total.coerceAtLeast(1),
+                            processed = idx,
+                            total = total
+                        )
+                    )
+                    if (!nextBytesMap.containsKey(entry)) {
+                        val b = ZipArchiveEngine.readArchiveEntryBytes(apkPath, entry, 48 * 1024 * 1024)
+                        if (b.isNotEmpty()) {
+                            nextBytesMap[entry] = b
+                        }
+                    }
+                    val bytes = nextBytesMap[entry]
+                    if (bytes != null && !nextModelsMap.containsKey(entry)) {
+                        val m = SmaliDexEngine.loadDexModel(bytes)
+                        if (m.valid) nextModelsMap[entry] = m
+                    }
+                }
+                rebuildMergedFromMaps(ordered, nextBytesMap.filterKeys { it in selected }, nextModelsMap.filterKeys { it in selected })
+            }
+            onProgress(null)
+            onTaskState(TaskVisualState.IDLE)
+            val activeBytes = merged.bytesByEntry[active] ?: de.dexBytes
+            val activeModel = merged.modelsByEntry[active] ?: de.modelInfo
+            _state.update { st ->
+                val cur = st.dexEditor ?: return@update st
+                st.copy(
+                    dexEditor = cur.copy(
+                        selectedDexEntries = ordered.toSet(),
+                        activeDexEntry = active,
+                        dexBytes = activeBytes,
+                        modelInfo = activeModel,
+                        showMultiDexPicker = false,
+                        dexBytesByEntry = merged.bytesByEntry,
+                        dexModelsByEntry = merged.modelsByEntry,
+                        classOriginMap = merged.classOriginMap,
+                        mergedClasses = merged.mergedClasses,
+                        mergedStrings = merged.mergedStrings,
+                        totalMethodCount = merged.totalMethods,
+                        totalStringCount = merged.totalStrings
+                    )
+                )
+            }
+            onNotice(
+                "MultiDex Loaded",
+                "${ordered.size} DEX file(s) • ${merged.mergedClasses.size} classes indexed",
+                InAppNoticeKind.SUCCESS
+            )
         }
     }
 

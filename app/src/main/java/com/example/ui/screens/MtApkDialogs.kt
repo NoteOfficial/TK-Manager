@@ -1023,7 +1023,10 @@ fun MtMultiDexPickerDialog(
     onDismiss: () -> Unit
 ) {
     val extras = LocalNeonExtras.current
-    var draft by remember(dexEntries, selectedDexEntries) { mutableStateOf(selectedDexEntries.ifEmpty { dexEntries.toSet() }) }
+    var draft by remember(dexEntries, selectedDexEntries) {
+        mutableStateOf(selectedDexEntries.ifEmpty { dexEntries.toSet() })
+    }
+    val allSelected = draft.size == dexEntries.size && dexEntries.isNotEmpty()
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
@@ -1032,16 +1035,37 @@ fun MtMultiDexPickerDialog(
             color = extras.surface,
             tonalElevation = 8.dp,
             modifier = Modifier
-                .fillMaxWidth(0.86f)
+                .fillMaxWidth(0.88f)
                 .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+                .testTag("multidex_picker_dialog")
         ) {
-            Column(modifier = Modifier.padding(top = 18.dp, start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-                Text("MultiDex", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary, modifier = Modifier.padding(horizontal = 6.dp))
-                Spacer(modifier = Modifier.height(8.dp))
+            Column(modifier = Modifier.padding(top = 18.dp, start = 14.dp, end = 14.dp, bottom = 8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "MultiDex",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = extras.textPrimary
+                    )
+                    Text(
+                        "${draft.size}/${dexEntries.size} selected",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = extras.primaryGlow
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = extras.border.copy(alpha = 0.35f))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp)
+                        .heightIn(max = 360.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
                     dexEntries.forEach { name ->
@@ -1050,10 +1074,12 @@ fun MtMultiDexPickerDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .background(if (checked) extras.primaryGlow.copy(alpha = 0.08f) else Color.Transparent)
                                 .clickable {
                                     draft = if (checked) draft - name else draft + name
                                 }
-                                .padding(horizontal = 4.dp),
+                                .padding(horizontal = 4.dp)
+                                .testTag("multidex_row_$name"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
@@ -1062,27 +1088,64 @@ fun MtMultiDexPickerDialog(
                                     draft = if (it) draft + name else draft - name
                                 }
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(name, fontSize = 14.sp, color = extras.textPrimary, fontFamily = JetBrainsMonoFontFamily)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = name,
+                                fontSize = 14.sp,
+                                color = if (checked) extras.textPrimary else extras.textMuted,
+                                fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
+                        HorizontalDivider(color = extras.border.copy(alpha = 0.16f), thickness = 0.5.dp)
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        draft = dexEntries.filter { it !in draft }.toSet()
-                    }) {
-                        Text("INVERT SELECTION", color = extras.primaryGlow, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                HorizontalDivider(color = extras.border.copy(alpha = 0.35f))
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = {
+                            draft = dexEntries.filter { it !in draft }.toSet()
+                        },
+                        modifier = Modifier.testTag("multidex_invert_btn")
+                    ) {
+                        Text(
+                            "INVERT SELECTION",
+                            color = extras.primaryGlow,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    if (!allSelected) {
+                        TextButton(
+                            onClick = { draft = dexEntries.toSet() },
+                            modifier = Modifier.testTag("multidex_all_btn")
+                        ) {
+                            Text("ALL", color = extras.secondaryGlow, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        }
                     }
                     Spacer(modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) {
-                        Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("multidex_cancel_btn")
+                    ) {
+                        Text("CANCEL", color = extras.textMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     TextButton(
                         enabled = draft.isNotEmpty(),
-                        onClick = { onConfirmSelection(draft) }
+                        onClick = { onConfirmSelection(draft) },
+                        modifier = Modifier.testTag("multidex_ok_btn")
                     ) {
-                        Text("OK", color = if (draft.isNotEmpty()) extras.primaryGlow else extras.textMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            "OK",
+                            color = if (draft.isNotEmpty()) extras.primaryGlow else extras.textMuted,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }

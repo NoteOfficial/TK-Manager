@@ -77,7 +77,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -594,6 +597,18 @@ fun MultiBufferTextEditorOverlay(
     var showJumpDialog by remember { mutableStateOf(false) }
     var jumpLineInput by remember { mutableStateOf("") }
     var showBufferInfoDialog by remember { mutableStateOf(false) }
+    val editorVerticalScroll = rememberScrollState()
+    val editorScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    fun scrollToBufferLine(lineNumber: Int) {
+        val target = lineNumber.coerceAtLeast(1)
+        val pxPerLine = with(density) { 19.sp.toPx() }
+        val offsetPx = ((target - 3).coerceAtLeast(0) * pxPerLine).toInt()
+        editorScope.launch {
+            editorVerticalScroll.animateScrollTo(offsetPx)
+        }
+    }
 
     val syntaxVisual = remember(active.title, active.kind, extras) {
         SyntaxHighlightTransformation(
@@ -799,6 +814,8 @@ fun MultiBufferTextEditorOverlay(
                                     .takeIf { it >= 0 } ?: fieldValue.text.indexOf(searchQuery, 0, ignoreCase = true)
                                 if (hit >= 0) {
                                     fieldValue = fieldValue.copy(selection = TextRange(hit, hit + searchQuery.length))
+                                    val hitLine = fieldValue.text.substring(0, hit).count { it == '\n' } + 1
+                                    scrollToBufferLine(hitLine)
                                 }
                             }
                         }) { Text("Next") }
@@ -841,7 +858,7 @@ fun MultiBufferTextEditorOverlay(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(editorVerticalScroll)
                 ) {
                     Column(
                         modifier = Modifier
@@ -946,6 +963,9 @@ fun MultiBufferTextEditorOverlay(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(extras.surfaceElevated)
                                     .clickable {
+                                        if (undoStack.size > 40) undoStack.removeAt(0)
+                                        undoStack.add(fieldValue.text)
+                                        redoStack.clear()
                                         val s = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
                                         val e = fieldValue.selection.end.coerceIn(s, fieldValue.text.length)
                                         val updated = fieldValue.text.replaceRange(s, e, snip)
@@ -989,6 +1009,7 @@ fun MultiBufferTextEditorOverlay(
                     }
                     fieldValue = fieldValue.copy(selection = TextRange(offset))
                     showJumpDialog = false
+                    scrollToBufferLine(targetLine)
                 }) { Text("Jump") }
             },
             dismissButton = { TextButton(onClick = { showJumpDialog = false }) { Text("Cancel") } }

@@ -99,7 +99,9 @@ private sealed class DexTreeRow {
 internal fun DexExplorerPackageTree(
     classes: List<SmaliDexEngine.DexClassInfo>,
     filterQuery: String,
-    onOpenClass: (String) -> Unit
+    onOpenClass: (String) -> Unit,
+    classOriginMap: Map<String, String> = emptyMap(),
+    showOriginBadge: Boolean = false
 ) {
     val extras = LocalNeonExtras.current
     val expandedPrefixes = remember { mutableStateMapOf<String, Boolean>() }
@@ -153,7 +155,7 @@ internal fun DexExplorerPackageTree(
             key = {
                 when (it) {
                     is DexTreeRow.Folder -> "fld_${it.fullPrefix}"
-                    is DexTreeRow.ClassItem -> "cls_${it.cls.descriptor}"
+                    is DexTreeRow.ClassItem -> "cls_${it.cls.descriptor}_${classOriginMap[it.cls.descriptor].orEmpty()}"
                 }
             }
         ) { row ->
@@ -163,7 +165,7 @@ internal fun DexExplorerPackageTree(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(44.dp)
                             .clickable {
                                 expandedPrefixes[row.fullPrefix] = !isExp
                                 expandEpoch++
@@ -175,12 +177,12 @@ internal fun DexExplorerPackageTree(
                             imageVector = if (isExp) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = if (isExp) "Collapse" else "Expand",
                             tint = extras.textMuted,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = row.name,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = extras.textPrimary,
                             maxLines = 1,
@@ -189,30 +191,51 @@ internal fun DexExplorerPackageTree(
                         )
                         Text(
                             text = "${row.count}",
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             color = extras.textMuted
                         )
                     }
                 }
                 is DexTreeRow.ClassItem -> {
+                    val originDex = classOriginMap[row.cls.descriptor]
+                    val shortTag = originDex?.let {
+                        val num = it.removePrefix("classes").removeSuffix(".dex")
+                        if (num.isEmpty()) "d1" else "d$num"
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(44.dp)
                             .clickable { onOpenClass(row.cls.descriptor) }
                             .padding(start = (12 + row.depth * 16).dp, end = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 24.dp)
-                        Spacer(modifier = Modifier.width(12.dp))
+                        DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 22.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = row.cls.simpleName,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             color = extras.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        if (showOriginBadge && shortTag != null) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = extras.primaryGlow.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = shortTag,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extras.primaryGlow,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
