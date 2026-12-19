@@ -231,44 +231,19 @@ fun PreferencesModal(
                         }
                     }
 
-                    // 4. Optional System Permissions
+                    // 4. App Security & Permissions Summary
                     item {
                         PrefGroupCard(title = strings.prefOptionalPermissions) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(strings.prefOverlayPerm, style = MaterialTheme.typography.bodyMedium, color = extras.textPrimary)
-                                    Text(
-                                        text = if (hasOverlayPermission) "Granted" else "Not granted",
-                                        fontSize = 11.sp,
-                                        color = if (hasOverlayPermission) extras.successGlow else extras.textMuted
-                                    )
-                                }
-                                OutlinedButton(onClick = onRequestOverlayPermission, modifier = Modifier.height(48.dp)) {
-                                    Text(if (hasOverlayPermission) "Manage" else "Grant")
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(strings.prefAccessibilityPerm, style = MaterialTheme.typography.bodyMedium, color = extras.textPrimary)
-                                    Text(
-                                        text = if (hasAccessibilityEnabled) "Enabled" else "Optional (Disabled)",
-                                        fontSize = 11.sp,
-                                        color = if (hasAccessibilityEnabled) extras.successGlow else extras.textMuted
-                                    )
-                                }
-                                OutlinedButton(onClick = onOpenAccessibilitySettings, modifier = Modifier.height(48.dp)) {
-                                    Text("Settings")
-                                }
-                            }
+                            Text(
+                                text = "Accessibility Service and Overlay permissions are not used in this build for safer device installation.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extras.successGlow
+                            )
+                            Text(
+                                text = "Only local file management and standard package installer intents are used.",
+                                fontSize = 11.5.sp,
+                                color = extras.textMuted
+                            )
                         }
                     }
                 }

@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.graphics.drawable.toBitmap
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.AnimationMode
 import com.example.ui.theme.BadgeClassColor
 import com.example.ui.theme.BadgeFileColor
@@ -430,59 +432,20 @@ fun ProceduralMiniLogo(
     val glow = extras.glowForState(state)
     val pulse = rememberPulseAlpha(state)
 
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val cx = w / 2f
-        val cy = h / 2f
-        val r = minOf(w, h) * 0.42f
-
-        // Neon halo
-        drawCircle(
-            color = glow.copy(alpha = 0.16f * pulse),
-            radius = r * 1.18f,
-            center = Offset(cx, cy)
-        )
-
-        // Left split prism
-        val left = Path().apply {
-            moveTo(cx - 2f, cy - r)
-            lineTo(cx - r * 0.92f, cy - r * 0.42f)
-            lineTo(cx - r * 0.92f, cy + r * 0.48f)
-            lineTo(cx - 2f, cy + r)
-            close()
-        }
-        drawPath(
-            path = left,
-            brush = Brush.verticalGradient(
-                listOf(extras.primaryGlow.copy(alpha = 0.9f), extras.primaryGlow.copy(alpha = 0.35f))
-            ),
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-        )
-
-        // Right split prism
-        val right = Path().apply {
-            moveTo(cx + 2f, cy - r)
-            lineTo(cx + r * 0.92f, cy - r * 0.42f)
-            lineTo(cx + r * 0.92f, cy + r * 0.48f)
-            lineTo(cx + 2f, cy + r)
-            close()
-        }
-        drawPath(
-            path = right,
-            brush = Brush.verticalGradient(
-                listOf(extras.secondaryGlow.copy(alpha = 0.95f), glow.copy(alpha = 0.4f))
-            ),
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-        )
-
-        // Center energy seam
-        drawLine(
-            color = glow.copy(alpha = pulse),
-            start = Offset(cx, cy - r * 0.72f),
-            end = Offset(cx, cy + r * 0.72f),
-            strokeWidth = 2.2.dp.toPx(),
-            cap = StrokeCap.Round
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .border(
+                width = 1.dp,
+                color = glow.copy(alpha = (0.65f * pulse).coerceIn(0.25f, 0.95f)),
+                shape = RoundedCornerShape(8.dp)
+            )
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.apksplit_app_logo),
+            contentDescription = "ApkSplit dev logo",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
         )
     }
 }

@@ -77,8 +77,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,9 +89,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.core.WorkspaceStorageEngine
 import com.example.service.ActivityRecordTracker
-import com.example.service.ApkSplitAccessibilityService
 import com.example.ui.components.AppPreviewIcon
 import com.example.ui.components.Neon3DCard
 import com.example.ui.components.Neon3DGlassDialog
@@ -142,8 +145,23 @@ fun TkDrawerSheetContent(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                Text("TK Manager", style = MaterialTheme.typography.titleLarge, color = extras.primaryGlow)
-                Text("Workspace & Tools", style = MaterialTheme.typography.bodySmall, color = extras.textMuted)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.apksplit_app_logo),
+                        contentDescription = "ApkSplit dev logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                    )
+                    Column {
+                        Text("ApkSplit dev", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = extras.primaryGlow)
+                        Text("TK Manager • Workspace & Tools", style = MaterialTheme.typography.bodySmall, color = extras.textMuted)
+                    }
+                }
                 HorizontalDivider(color = extras.border, modifier = Modifier.padding(vertical = 8.dp))
                 Text("LOCAL", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = extras.secondaryGlow)
             }
@@ -885,12 +903,9 @@ private fun DetailKv(label: String, value: String) {
 }
 
 @Composable
-private fun ActivityRecordBody(onRequestOverlayPerm: () -> Unit) {
+private fun ActivityRecordBody(@Suppress("UNUSED_PARAMETER") onRequestOverlayPerm: () -> Unit) {
     val extras = LocalNeonExtras.current
-    val context = LocalContext.current
     val trackerState by ActivityRecordTracker.state.collectAsStateWithLifecycle()
-    val a11yEnabled = ApkSplitAccessibilityService.isEnabled(context)
-    val overlayGranted = Settings.canDrawOverlays(context)
 
     LazyColumn(
         modifier = Modifier
@@ -901,31 +916,15 @@ private fun ActivityRecordBody(onRequestOverlayPerm: () -> Unit) {
         item {
             Neon3DCard(cornerRadius = 14.dp) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Current Activity Extra Controls", style = MaterialTheme.typography.titleSmall, color = extras.primaryGlow)
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Floating Window", color = extras.textPrimary)
-                            Text(if (overlayGranted) "Overlay permission active" else "Needs SYSTEM_ALERT_WINDOW", fontSize = 11.sp, color = extras.textMuted)
-                        }
-                        Switch(
-                            checked = trackerState.floatingWindowEnabled,
-                            onCheckedChange = { enable ->
-                                if (!ActivityRecordTracker.toggleFloatingOverlay(context, enable)) {
-                                    onRequestOverlayPerm()
-                                }
-                            }
-                        )
-                    }
+                    Text("Activity Tracker", style = MaterialTheme.typography.titleSmall, color = extras.primaryGlow)
+                    Text(
+                        "Tracks active screens inside the app without requiring Accessibility or Overlay permissions.",
+                        fontSize = 11.5.sp,
+                        color = extras.textMuted
+                    )
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Hide Notification", color = extras.textPrimary)
                         Switch(checked = trackerState.hideNotification, onCheckedChange = { ActivityRecordTracker.setHideNotification(it) })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Accessibility Service", color = extras.textPrimary)
-                            Text(if (a11yEnabled) "Connected & listening" else "Tap toggle to enable in Settings", fontSize = 11.sp, color = if (a11yEnabled) extras.successGlow else extras.textMuted)
-                        }
-                        Switch(checked = a11yEnabled, onCheckedChange = { ApkSplitAccessibilityService.openAccessibilitySettings(context) })
                     }
                 }
             }

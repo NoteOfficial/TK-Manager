@@ -48,7 +48,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -126,6 +128,18 @@ fun MtLoadingProgressDialog(
     onCancel: (() -> Unit)? = null
 ) {
     val extras = LocalNeonExtras.current
+    var entered by remember { mutableStateOf(extras.animationMode == AnimationMode.MINIMAL) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.90f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f),
+        label = "mt_loading_scale"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = if (extras.animationMode == AnimationMode.MINIMAL) 0 else 180),
+        label = "mt_loading_alpha"
+    )
     Dialog(
         onDismissRequest = { if (state.cancellable) onCancel?.invoke() },
         properties = DialogProperties(
@@ -141,6 +155,11 @@ fun MtLoadingProgressDialog(
             modifier = Modifier
                 .fillMaxWidth(0.86f)
                 .widthIn(max = 380.dp)
+                .graphicsLayer {
+                    scaleX = enterScale
+                    scaleY = enterScale
+                    alpha = enterAlpha
+                }
                 .shadow(16.dp, RoundedCornerShape(14.dp))
                 .border(1.dp, extras.primaryGlow.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                 .testTag("mt_loading_dialog")

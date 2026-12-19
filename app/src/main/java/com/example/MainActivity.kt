@@ -69,7 +69,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.i18n.stringsFor
-import com.example.service.ApkSplitAccessibilityService
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.example.ui.components.InAppNotificationHost
@@ -482,13 +481,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 viewModel.tkTools.closeSidebarTool()
                 viewModel.locatePathInTkManager(path)
             },
-            onRequestOverlayPerm = {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:${context.packageName}")
-                )
-                runCatching { context.startActivity(intent) }
-            }
+            onRequestOverlayPerm = {}
         )
 
         // Virtual APK browser now lives inline inside the active dual-pane (MT Manager behavior)
@@ -638,21 +631,13 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 prefs = prefs,
                 bookmarks = bookmarks,
                 strings = strings,
-                hasOverlayPermission = Settings.canDrawOverlays(context),
-                hasAccessibilityEnabled = ApkSplitAccessibilityService.isEnabled(context),
+                hasOverlayPermission = false,
+                hasAccessibilityEnabled = false,
                 onUpdatePrefs = viewModel::updatePreferences,
                 onCleanTemp = viewModel::cleanTempDirectory,
                 onRemoveBookmark = viewModel::removeBookmark,
-                onRequestOverlayPermission = {
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:${context.packageName}")
-                    )
-                    runCatching { context.startActivity(intent) }
-                },
-                onOpenAccessibilitySettings = {
-                    runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                },
+                onRequestOverlayPermission = {},
+                onOpenAccessibilitySettings = {},
                 onDismiss = { viewModel.setPreferencesOpen(false) }
             )
         }
