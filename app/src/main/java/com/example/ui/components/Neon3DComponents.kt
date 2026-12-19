@@ -8,12 +8,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -38,8 +40,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +61,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -270,7 +277,9 @@ fun Neon3DCard(
         )
     )
 
+    val cardInteraction = remember { MutableInteractionSource() }
     val cardModifier = modifier
+        .then(if (onClick != null) Modifier.mtPressScale(cardInteraction, pressedScale = 0.97f) else Modifier)
         .shadow(
             elevation = if (extras.isDark) 10.dp else 6.dp,
             shape = shape,
@@ -287,7 +296,15 @@ fun Neon3DCard(
             )
         )
         .border(width = 1.2.dp, brush = borderBrush, shape = shape)
-        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .then(
+            if (onClick != null) {
+                Modifier.clickable(
+                    interactionSource = cardInteraction,
+                    indication = null,
+                    onClick = onClick
+                )
+            } else Modifier
+        )
 
     Box(modifier = cardModifier, content = content)
 }
@@ -318,12 +335,17 @@ fun NeonSegmentBar(
             Row(modifier = Modifier.fillMaxSize()) {
                 items.forEachIndexed { index, label ->
                     val active = index == selectedIndex
+                    val segInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .mtPressScale(segInteraction, pressedScale = 0.94f)
                             .testTag("segment_tab_$index")
-                            .clickable { onSelect(index) },
+                            .clickable(
+                                interactionSource = segInteraction,
+                                indication = null
+                            ) { onSelect(index) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -601,6 +623,18 @@ fun Neon3DGlassPopup(
 ) {
     val extras = LocalNeonExtras.current
     val glow = extras.glowForState(popup.taskState)
+    var entered by remember { mutableStateOf(extras.animationMode == AnimationMode.MINIMAL) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.90f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f),
+        label = "popup_enter_scale"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = if (extras.animationMode == AnimationMode.MINIMAL) 0 else 190),
+        label = "popup_enter_alpha"
+    )
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -609,6 +643,11 @@ fun Neon3DGlassPopup(
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.9f)
+                .graphicsLayer {
+                    scaleX = enterScale
+                    scaleY = enterScale
+                    alpha = enterAlpha
+                }
                 .clip(RoundedCornerShape(20.dp))
                 .background(
                     Brush.verticalGradient(
@@ -748,6 +787,18 @@ fun Neon3DGlassDialog(
     val extras = LocalNeonExtras.current
     val glow = extras.glowForState(taskState)
     val pulse = rememberPulseAlpha(taskState)
+    var entered by remember { mutableStateOf(extras.animationMode == AnimationMode.MINIMAL) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.91f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 370f),
+        label = "dialog_enter_scale"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = if (extras.animationMode == AnimationMode.MINIMAL) 0 else 180),
+        label = "dialog_enter_alpha"
+    )
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -756,6 +807,11 @@ fun Neon3DGlassDialog(
         Box(
             modifier = Modifier
                 .fillMaxWidth(widthFraction)
+                .graphicsLayer {
+                    scaleX = enterScale
+                    scaleY = enterScale
+                    alpha = enterAlpha
+                }
                 .shadow(
                     elevation = if (extras.isDark) 16.dp else 10.dp,
                     shape = RoundedCornerShape(18.dp),

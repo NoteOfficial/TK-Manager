@@ -13,6 +13,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +108,7 @@ import com.example.ui.screens.TkSidebarToolModal
 import com.example.ui.screens.VirtualApkBrowserModal
 import com.example.ui.screens.WebFunctionsDialog
 import com.example.ui.screens.XmlBatchReplaceDialog
+import com.example.data.AnimationMode
 import com.example.ui.theme.ApkSplitTheme
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNeonExtras
@@ -307,7 +315,20 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                when (uiState.selectedBottomTab) {
+                AnimatedContent(
+                    targetState = uiState.selectedBottomTab,
+                    transitionSpec = {
+                        if (extras.animationMode == AnimationMode.MINIMAL) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else {
+                            val dir = if (targetState > initialState) 1 else -1
+                            (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 14 * dir }) togetherWith
+                                (fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { -it / 14 * dir })
+                        }
+                    },
+                    label = "bottom_tab_transition"
+                ) { activeTab ->
+                    when (activeTab) {
                     0 -> TkManagerScreen(
                         uiState = uiState,
                         prefs = prefs,
@@ -439,6 +460,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         onDeleteHistoryItem = viewModel::deleteHistoryItem,
                         onClearHistory = viewModel::clearAllHistory
                     )
+                    }
                 }
             }
         }

@@ -2,11 +2,24 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,20 +28,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DesignServices
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.School
@@ -39,6 +59,7 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,16 +78,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,10 +103,11 @@ import com.example.data.AppPreferences
 import com.example.data.HistoryRecord
 import com.example.data.ThemeMode
 import com.example.i18n.AppStrings
-import com.example.ui.components.DexLogoRendererSlot
+import com.example.security.ProfileIdentityGuard
 import com.example.ui.components.Neon3DCard
 import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.NeonSegmentBar
+import com.example.ui.components.mtPressScale
 import com.example.ui.theme.BlueBg
 import com.example.ui.theme.BluePrimary
 import com.example.ui.theme.DarkBg
@@ -97,10 +122,6 @@ import com.example.ui.theme.TaskVisualState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-// Immutable developer support coordinates (cannot be modified from UI or Preferences)
-private const val IMMUTABLE_DEV_EMAIL = "tkofficial68@gmail.com"
-private const val IMMUTABLE_DEV_TELEGRAM = "https://t.me/tkParsonalChatBot"
 
 @Composable
 fun ProfileScreen(
@@ -120,6 +141,27 @@ fun ProfileScreen(
     val context = LocalContext.current
     var selectedSection by remember { mutableIntStateOf(0) } // 0=History, 1=Theme, 2=Tutorial, 3=Customize
     var activeInfoDialog by remember { mutableStateOf<String?>(null) } // "ABOUT" | "DEV" | "SECURITY"
+    val logoVerified = remember(context) { ProfileIdentityGuard.verifyLogoIntegrity(context) }
+
+    val pulseTransition = rememberInfiniteTransition(label = "profile_neon_pulse")
+    val neonGlowPulse by pulseTransition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = if (extras.animationMode == AnimationMode.MINIMAL) 1800 else 1500,
+                easing = FastOutSlowInEasing
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "profile_glow_alpha"
+    )
+
+    val emailInteraction = remember { MutableInteractionSource() }
+    val tgInteraction = remember { MutableInteractionSource() }
+    val aboutInteraction = remember { MutableInteractionSource() }
+    val devInteraction = remember { MutableInteractionSource() }
+    val secInteraction = remember { MutableInteractionSource() }
 
     LazyColumn(
         modifier = Modifier
@@ -130,10 +172,10 @@ fun ProfileScreen(
     ) {
         item {
             Spacer(modifier = Modifier.height(6.dp))
-            // Immutable Developer Block with top-corner Settings button
+            // Immutable Locked Developer Block with Square B&W Logo + 3D Neon Name
             Neon3DCard(
                 taskState = TaskVisualState.IDLE,
-                cornerRadius = 20.dp,
+                cornerRadius = 22.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
@@ -141,6 +183,39 @@ fun ProfileScreen(
                         .fillMaxWidth()
                         .padding(16.dp)
                 ) {
+                    // Top-left Lock Integrity Badge
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = (if (logoVerified) extras.successGlow else extras.warningGlow).copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .border(
+                                0.8.dp,
+                                (if (logoVerified) extras.successGlow else extras.warningGlow).copy(alpha = 0.55f),
+                                RoundedCornerShape(8.dp)
+                            )
+                            .testTag("profile_logo_lock_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = "Locked Official Brand",
+                                tint = if (logoVerified) extras.successGlow else extras.warningGlow,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (logoVerified) "VERIFIED" else "CHECK",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (logoVerified) extras.successGlow else extras.warningGlow
+                            )
+                        }
+                    }
+
                     // Top-corner Settings Button (48.dp touch target)
                     IconButton(
                         onClick = onOpenPreferences,
@@ -157,49 +232,102 @@ fun ProfileScreen(
                     }
 
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Centered Photo inside 3D Neon Ring
+                        // Locked Square Black & White TK OFFICIAL Logo with 3D Neon Bevel Frame
                         Box(
                             modifier = Modifier
-                                .size(92.dp)
-                                .clip(CircleShape)
+                                .size(106.dp)
+                                .shadow(
+                                    elevation = 16.dp,
+                                    shape = RoundedCornerShape(20.dp),
+                                    ambientColor = extras.primaryGlow.copy(alpha = 0.45f * neonGlowPulse),
+                                    spotColor = extras.secondaryGlow.copy(alpha = 0.55f * neonGlowPulse)
+                                )
+                                .clip(RoundedCornerShape(20.dp))
                                 .background(
                                     Brush.sweepGradient(
-                                        listOf(extras.primaryGlow, extras.secondaryGlow, extras.primaryGlow)
+                                        listOf(
+                                            extras.primaryGlow.copy(alpha = neonGlowPulse),
+                                            extras.secondaryGlow.copy(alpha = 0.9f),
+                                            extras.primaryGlow.copy(alpha = neonGlowPulse)
+                                        )
                                     )
                                 )
                                 .padding(3.dp)
+                                .testTag("profile_official_logo")
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.img_dev_profile_1797571067938),
-                                contentDescription = strings.devName,
+                                painter = painterResource(id = R.drawable.tk_official_logo),
+                                contentDescription = ProfileIdentityGuard.LOCKED_DEV_NAME,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .background(Color.Black)
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // 3D Highlight + Layered Neon Glow Stylized Name
+                        Box(contentAlignment = Alignment.Center) {
+                            // Deep 3D offset back layer
+                            Text(
+                                text = ProfileIdentityGuard.LOCKED_PROFILE_DISPLAY_NAME,
+                                fontSize = 18.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = extras.secondaryGlow.copy(alpha = 0.42f * neonGlowPulse),
+                                textAlign = TextAlign.Center,
+                                style = TextStyle(
+                                    shadow = Shadow(
+                                        color = extras.primaryGlow.copy(alpha = 0.85f * neonGlowPulse),
+                                        offset = Offset(0f, 3f),
+                                        blurRadius = 18f
+                                    )
+                                ),
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                            // Front crisp glowing 3D text
+                            Text(
+                                text = ProfileIdentityGuard.LOCKED_PROFILE_DISPLAY_NAME,
+                                fontSize = 18.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center,
+                                style = TextStyle(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(
+                                            extras.primaryGlow,
+                                            extras.textPrimary,
+                                            extras.secondaryGlow,
+                                            extras.primaryGlow
+                                        )
+                                    ),
+                                    shadow = Shadow(
+                                        color = extras.primaryGlow.copy(alpha = 0.7f * neonGlowPulse),
+                                        offset = Offset(0f, 0f),
+                                        blurRadius = 14f
+                                    )
+                                ),
+                                modifier = Modifier.testTag("profile_display_name")
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = strings.devName,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = extras.textPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = strings.devRole,
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "${ProfileIdentityGuard.LOCKED_DEV_NAME} • ${ProfileIdentityGuard.LOCKED_DEV_ORIGIN} 🇧🇩",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                             color = extras.primaryGlow,
                             textAlign = TextAlign.Center
                         )
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Two support buttons: Left = Email, Right = Telegram
+                        // Two locked support buttons: Left = Email, Right = Telegram
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -207,14 +335,16 @@ fun ProfileScreen(
                             OutlinedButton(
                                 onClick = {
                                     val intent = Intent(Intent.ACTION_SENDTO).apply {
-                                        data = Uri.parse("mailto:$IMMUTABLE_DEV_EMAIL")
+                                        data = Uri.parse("mailto:${ProfileIdentityGuard.LOCKED_DEV_EMAIL}")
                                         putExtra(Intent.EXTRA_SUBJECT, "ApkSplit dev v1.1.0 Support")
                                     }
                                     runCatching { context.startActivity(intent) }
                                 },
+                                interactionSource = emailInteraction,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
+                                    .mtPressScale(emailInteraction)
                                     .testTag("dev_support_email_btn")
                             ) {
                                 Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(18.dp), tint = extras.primaryGlow)
@@ -224,13 +354,15 @@ fun ProfileScreen(
 
                             Button(
                                 onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(IMMUTABLE_DEV_TELEGRAM))
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(ProfileIdentityGuard.LOCKED_DEV_TELEGRAM_URL))
                                     runCatching { context.startActivity(intent) }
                                 },
+                                interactionSource = tgInteraction,
                                 colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
+                                    .mtPressScale(tgInteraction)
                                     .testTag("dev_support_telegram_btn")
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp), tint = extras.background)
@@ -243,16 +375,6 @@ fun ProfileScreen(
             }
         }
 
-        // DEX / Code-driven Logo Renderer Slot
-        item {
-            DexLogoRendererSlot(
-                title = strings.logoSlotTitle,
-                subtitle = strings.logoSlotSubtitle,
-                activeState = logoPreviewState,
-                onCycleState = onCycleLogoState
-            )
-        }
-
         // 3 Quick Info Section Buttons: About, Developer info, Security info
         item {
             Row(
@@ -261,12 +383,15 @@ fun ProfileScreen(
             ) {
                 Surface(
                     onClick = { activeInfoDialog = "ABOUT" },
-                    shape = RoundedCornerShape(12.dp),
+                    interactionSource = aboutInteraction,
+                    shape = RoundedCornerShape(14.dp),
                     color = extras.surfaceElevated,
+                    shadowElevation = 4.dp,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
-                        .border(1.dp, extras.border, RoundedCornerShape(12.dp))
+                        .height(56.dp)
+                        .mtPressScale(aboutInteraction, 0.94f)
+                        .border(1.dp, extras.primaryGlow.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                         .testTag("profile_about_btn")
                 ) {
                     Column(
@@ -274,18 +399,21 @@ fun ProfileScreen(
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     ) {
-                        Icon(Icons.Filled.Info, contentDescription = "About", tint = extras.primaryGlow, modifier = Modifier.size(18.dp))
-                        Text("About", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Filled.Info, contentDescription = "About", tint = extras.primaryGlow, modifier = Modifier.size(19.dp))
+                        Text("About", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Surface(
                     onClick = { activeInfoDialog = "DEV" },
-                    shape = RoundedCornerShape(12.dp),
+                    interactionSource = devInteraction,
+                    shape = RoundedCornerShape(14.dp),
                     color = extras.surfaceElevated,
+                    shadowElevation = 4.dp,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
-                        .border(1.dp, extras.border, RoundedCornerShape(12.dp))
+                        .height(56.dp)
+                        .mtPressScale(devInteraction, 0.94f)
+                        .border(1.dp, extras.secondaryGlow.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                         .testTag("profile_dev_info_btn")
                 ) {
                     Column(
@@ -293,18 +421,21 @@ fun ProfileScreen(
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     ) {
-                        Icon(Icons.Filled.Person, contentDescription = "Developer info", tint = extras.secondaryGlow, modifier = Modifier.size(18.dp))
-                        Text("Developer info", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Filled.Person, contentDescription = "Developer info", tint = extras.secondaryGlow, modifier = Modifier.size(19.dp))
+                        Text("Developer info", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Surface(
                     onClick = { activeInfoDialog = "SECURITY" },
-                    shape = RoundedCornerShape(12.dp),
+                    interactionSource = secInteraction,
+                    shape = RoundedCornerShape(14.dp),
                     color = extras.surfaceElevated,
+                    shadowElevation = 4.dp,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
-                        .border(1.dp, extras.border, RoundedCornerShape(12.dp))
+                        .height(56.dp)
+                        .mtPressScale(secInteraction, 0.94f)
+                        .border(1.dp, extras.successGlow.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                         .testTag("profile_security_info_btn")
                 ) {
                     Column(
@@ -312,8 +443,8 @@ fun ProfileScreen(
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     ) {
-                        Icon(Icons.Filled.VerifiedUser, contentDescription = "Security info", tint = extras.successGlow, modifier = Modifier.size(18.dp))
-                        Text("Security info", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Filled.VerifiedUser, contentDescription = "Security info", tint = extras.successGlow, modifier = Modifier.size(19.dp))
+                        Text("Security info", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -334,69 +465,66 @@ fun ProfileScreen(
             )
         }
 
-        when (selectedSection) {
-            0 -> {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Filled.History, contentDescription = null, tint = extras.primaryGlow, modifier = Modifier.size(20.dp))
-                            Text(strings.sectionHistory, style = MaterialTheme.typography.titleMedium, color = extras.textPrimary)
-                        }
-                        if (history.isNotEmpty()) {
-                            TextButton(onClick = onClearHistory) {
-                                Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(strings.clearHistory)
+        item {
+            AnimatedContent(
+                targetState = selectedSection,
+                transitionSpec = {
+                    val dur = if (extras.animationMode == AnimationMode.MINIMAL) 0 else 220
+                    (fadeIn(tween(dur)) + slideInVertically(tween(dur)) { it / 14 }) togetherWith
+                        (fadeOut(tween(dur / 2)) + slideOutVertically(tween(dur / 2)) { -it / 18 })
+                },
+                label = "profile_section_transition"
+            ) { section ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (section) {
+                        0 -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Filled.History, contentDescription = null, tint = extras.primaryGlow, modifier = Modifier.size(20.dp))
+                                    Text(strings.sectionHistory, style = MaterialTheme.typography.titleMedium, color = extras.textPrimary)
+                                }
+                                if (history.isNotEmpty()) {
+                                    TextButton(onClick = onClearHistory) {
+                                        Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(strings.clearHistory)
+                                    }
+                                }
+                            }
+                            if (history.isEmpty()) {
+                                Neon3DCard(cornerRadius = 14.dp) {
+                                    Text(
+                                        text = strings.noHistoryYet,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = extras.textMuted,
+                                        modifier = Modifier.padding(18.dp)
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    history.forEach { item ->
+                                        HistoryRowCard(item = item, onDelete = { onDeleteHistoryItem(item.id) })
+                                    }
+                                }
                             }
                         }
+                        1 -> ThemeAndLanguageSection(
+                            prefs = prefs,
+                            strings = strings,
+                            onSelectTheme = onSelectTheme,
+                            onSelectLanguage = onSelectLanguage
+                        )
+                        2 -> TutorialSection(language = prefs.language)
+                        else -> CustomizeSection(
+                            prefs = prefs,
+                            strings = strings,
+                            onUpdatePrefs = onUpdatePrefs
+                        )
                     }
-                }
-                if (history.isEmpty()) {
-                    item {
-                        Neon3DCard(cornerRadius = 14.dp) {
-                            Text(
-                                text = strings.noHistoryYet,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = extras.textMuted,
-                                modifier = Modifier.padding(18.dp)
-                            )
-                        }
-                    }
-                } else {
-                    items(history, key = { it.id }) { item ->
-                        HistoryRowCard(item = item, onDelete = { onDeleteHistoryItem(item.id) })
-                    }
-                }
-            }
-
-            1 -> {
-                item {
-                    ThemeAndLanguageSection(
-                        prefs = prefs,
-                        strings = strings,
-                        onSelectTheme = onSelectTheme,
-                        onSelectLanguage = onSelectLanguage
-                    )
-                }
-            }
-
-            2 -> {
-                item {
-                    TutorialSection(language = prefs.language)
-                }
-            }
-
-            else -> {
-                item {
-                    CustomizeSection(
-                        prefs = prefs,
-                        strings = strings,
-                        onUpdatePrefs = onUpdatePrefs
-                    )
                 }
             }
         }
@@ -406,7 +534,7 @@ fun ProfileScreen(
 
     ProfileInfoDialogHost(
         activeInfoDialog = activeInfoDialog,
-        strings = strings,
+        logoVerified = logoVerified,
         onDismiss = { activeInfoDialog = null }
     )
 }
@@ -483,19 +611,21 @@ private fun ThemeAndLanguageSection(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     themes.forEach { (mode, label, colors) ->
                         val active = prefs.themeMode == mode
+                        val cardInteraction = remember { MutableInteractionSource() }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = colors.first,
+                            onClick = { onSelectTheme(mode) },
+                            interactionSource = cardInteraction,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(68.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .mtPressScale(cardInteraction, 0.93f)
                                 .border(
                                     width = if (active) 2.2.dp else 1.dp,
                                     color = if (active) colors.second else extras.border,
                                     shape = RoundedCornerShape(12.dp)
                                 )
-                                .clickable { onSelectTheme(mode) }
                                 .testTag("theme_card_${mode.name.lowercase()}")
                         ) {
                             Column(
@@ -568,9 +698,9 @@ private fun TutorialSection(language: AppLanguage) {
             1
         ),
         Triple(
-            if (isBn) "৩. ApkSplit মার্জার ও ইন্সপেক্টর" else "3. ApkSplit Merger & Inspector",
-            if (isBn) ".apks, .xapk বা একাধিক .apk নির্বাচন করে একটি স্ট্যান্ডঅ্যালোন APK-তে মার্জ করুন এবং AXML, DEX ও সিগনেচার পরীক্ষা করুন।"
-            else "Analyze .apks, .xapk, or multi-APK splits, merge into a universal APK with optional auto-sign, and inspect AXML/DEX/ARSC.",
+            if (isBn) "৩. AntiSplit মার্জার ও কনভার্টার" else "3. AntiSplit Merger & Converter",
+            if (isBn) ".apks, .xapk, .apkm বা ইনস্টলড স্প্লিট অ্যাপ নির্বাচন করে সরাসরি একটি স্ট্যান্ডঅ্যালোন APK-তে মার্জ করুন।"
+            else "Pick .apks, .xapk, .apkm bundles or installed split apps and merge them cleanly into a standalone APK.",
             2
         ),
         Triple(
@@ -618,22 +748,22 @@ private fun TutorialDiagramCanvas(kind: Int, modifier: Modifier = Modifier) {
         val w = size.width
         val h = size.height
         when (kind) {
-            0 -> { // Dual pane diagram
+            0 -> {
                 drawRoundRect(extras.primaryGlow, Offset(w * 0.12f, h * 0.18f), Size(w * 0.34f, h * 0.64f), CornerRadius(6f, 6f), style = Stroke(2.dp.toPx()))
                 drawRoundRect(extras.secondaryGlow, Offset(w * 0.54f, h * 0.18f), Size(w * 0.34f, h * 0.64f), CornerRadius(6f, 6f), style = Stroke(2.dp.toPx()))
             }
-            1 -> { // 4 badge grid
+            1 -> {
                 drawCircle(extras.primaryGlow, w * 0.14f, Offset(w * 0.32f, h * 0.32f))
                 drawCircle(extras.secondaryGlow, w * 0.14f, Offset(w * 0.68f, h * 0.32f))
                 drawCircle(extras.successGlow, w * 0.14f, Offset(w * 0.32f, h * 0.68f))
                 drawCircle(extras.textMuted, w * 0.14f, Offset(w * 0.68f, h * 0.68f))
             }
-            2 -> { // Merge arrow diagram
+            2 -> {
                 drawLine(extras.primaryGlow, Offset(w * 0.2f, h * 0.28f), Offset(w * 0.5f, h * 0.5f), 2.5.dp.toPx())
                 drawLine(extras.secondaryGlow, Offset(w * 0.2f, h * 0.72f), Offset(w * 0.5f, h * 0.5f), 2.5.dp.toPx())
                 drawLine(extras.successGlow, Offset(w * 0.5f, h * 0.5f), Offset(w * 0.84f, h * 0.5f), 3.dp.toPx())
             }
-            else -> { // Shield priority
+            else -> {
                 drawCircle(extras.successGlow, w * 0.28f, Offset(w * 0.5f, h * 0.5f), style = Stroke(2.5.dp.toPx()))
                 drawCircle(extras.primaryGlow, w * 0.12f, Offset(w * 0.5f, h * 0.5f))
             }
@@ -720,44 +850,267 @@ private fun SliderRow(
 @Composable
 private fun ProfileInfoDialogHost(
     activeInfoDialog: String?,
-    strings: AppStrings,
+    logoVerified: Boolean,
     onDismiss: () -> Unit
 ) {
     if (activeInfoDialog == null) return
     val extras = LocalNeonExtras.current
+    val context = LocalContext.current
     val title = when (activeInfoDialog) {
         "ABOUT" -> "About ApkSplit dev"
         "DEV" -> "Developer Info"
         else -> "Security & Privacy Info"
     }
-    Neon3DGlassDialog(title = title, onDismiss = onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Neon3DGlassDialog(title = title, subtitle = "ApkSplit dev • v1.1.0", onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 460.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             when (activeInfoDialog) {
                 "ABOUT" -> {
-                    Text("ApkSplit dev • v1.1.0", fontWeight = FontWeight.Bold, color = extras.primaryGlow, fontSize = 13.5.sp)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = extras.primaryGlow.copy(alpha = 0.12f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, extras.primaryGlow.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.tk_official_logo),
+                                contentDescription = "TK OFFICIAL",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("ApkSplit dev", fontWeight = FontWeight.ExtraBold, color = extras.primaryGlow, fontSize = 15.sp)
+                                Text("Version 1.1.0 (110) • Pure Java + Compose", fontSize = 11.sp, color = extras.textMuted)
+                            }
+                        }
+                    }
+
+                    Text("ALL FEATURES", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = extras.secondaryGlow)
+                    val featureLines = listOf(
+                        "• Dual-pane TK Manager (50/50 side-by-side browsing)",
+                        "• Inline dual-pane APK VIEW (browse inside active pane)",
+                        "• Real Java AntiSplit Engine (.apks/.xapk/.apkm → universal APK)",
+                        "• Installed Apps split merger & APK extractor",
+                        "• Dex Editor Plus with MultiDex multi-select & merge",
+                        "• Smali disassembly, syntax highlighting & compile back to DEX",
+                        "• Cross-DEX Search & String Pool editor/replacer",
+                        "• AXML / XML / AndroidManifest decompile & pretty formatter",
+                        "• ARSC string pool viewer, filter & editor",
+                        "• Real apksig V1 / V2 / V3 APK signer (Default & TK OFFICIAL)",
+                        "• Global MT-style live loading dialog & notifications",
+                        "• 4 Themes (Dark, Light, Blue, Golden) + English & Bangla",
+                        "• Atomic Temp staging, .bak rollback backups & Root > System install"
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(extras.background.copy(alpha = 0.6f))
+                            .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        featureLines.forEach { f ->
+                            Text(f, fontSize = 11.5.sp, lineHeight = 16.sp, color = extras.textPrimary)
+                        }
+                    }
+
+                    HorizontalDivider(color = extras.border.copy(alpha = 0.4f))
+
+                    // Security Summary Row
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.Security, contentDescription = null, tint = extras.successGlow, modifier = Modifier.size(16.dp))
+                        Text(
+                            "On-device local processing • Zero telemetry • Locked branding",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = extras.successGlow
+                        )
+                    }
+
+                    // Developer Line
                     Text(
-                        "Dual-pane Android file manager, binary AntiSplit merger, DEX/Smali editor, ARSC string editor, and real apksig V1/V2/V3 APK signer.\n\n" +
-                        "Architecture: Hybrid Kotlin/Jetpack Compose UI + pure Java binary engines executing off the main thread.\n" +
-                        "Supported Signing Keys: Default, TK OFFICIAL.\n" +
-                        "Install Priority: Root (su) > System Installer (PackageInstaller / FileProvider).",
+                        "Developer: ${ProfileIdentityGuard.LOCKED_DEV_NAME} (${ProfileIdentityGuard.LOCKED_DEV_ORIGIN} 🇧🇩)",
                         fontSize = 12.sp,
-                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Bold,
                         color = extras.textPrimary
                     )
+
+                    // AntiSplit & UI Design Planner Credit + Clickable Telegram Button
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = extras.secondaryGlow.copy(alpha = 0.12f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, extras.secondaryGlow.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Filled.DesignServices, contentDescription = null, tint = extras.secondaryGlow, modifier = Modifier.size(16.dp))
+                                Text(
+                                    "AntiSplit System & UI Design Planner",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extras.secondaryGlow
+                                )
+                            }
+                            Text(
+                                "${ProfileIdentityGuard.PLANNER_NAME} • ${ProfileIdentityGuard.PLANNER_ORIGIN} 🇧🇩",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = extras.textPrimary
+                            )
+                            val plannerBtnInteraction = remember { MutableInteractionSource() }
+                            Button(
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(ProfileIdentityGuard.PLANNER_TELEGRAM_URL))
+                                    runCatching { context.startActivity(intent) }
+                                },
+                                interactionSource = plannerBtnInteraction,
+                                colors = ButtonDefaults.buttonColors(containerColor = extras.secondaryGlow),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .mtPressScale(plannerBtnInteraction)
+                                    .testTag("about_planner_telegram_btn")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = extras.background, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    "Contact ${ProfileIdentityGuard.PLANNER_TELEGRAM_HANDLE}",
+                                    color = extras.background,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
                 }
+
                 "DEV" -> {
-                    Text(strings.devName, fontWeight = FontWeight.Bold, color = extras.primaryGlow, fontSize = 14.sp)
-                    Text(strings.devRole, fontSize = 12.sp, color = extras.secondaryGlow)
+                    // Highlighted Developer Identity Banner
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = extras.primaryGlow.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.2.dp, extras.primaryGlow.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.tk_official_logo),
+                                contentDescription = ProfileIdentityGuard.LOCKED_DEV_NAME,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(58.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.Black)
+                                    .border(1.5.dp, extras.primaryGlow, RoundedCornerShape(14.dp))
+                            )
+                            Text(
+                                text = ProfileIdentityGuard.LOCKED_DEV_NAME,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = extras.primaryGlow
+                            )
+                            Text(
+                                text = ProfileIdentityGuard.LOCKED_PROFILE_DISPLAY_NAME,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = extras.textPrimary
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = extras.successGlow.copy(alpha = 0.18f)
+                            ) {
+                                Text(
+                                    text = "🇧🇩 ${ProfileIdentityGuard.LOCKED_DEV_ORIGIN}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extras.successGlow,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Bio / Details
                     Text(
-                        "Email (locked): $IMMUTABLE_DEV_EMAIL\n" +
-                        "Telegram (locked): $IMMUTABLE_DEV_TELEGRAM\n\n" +
-                        "Package: com.tkofficialdev.apksplitdev\n" +
-                        "Contact coordinates are compiled directly into the app and cannot be modified at runtime.",
+                        "Passionate Android tools developer crafting clean, fast, offline-first utility apps with native Java engines and modern Jetpack Compose interfaces.",
                         fontSize = 12.sp,
-                        lineHeight = 18.sp,
+                        lineHeight = 17.sp,
                         color = extras.textPrimary
                     )
+
+                    // Other Apps Section (Highlighted)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.Apps, contentDescription = null, tint = extras.secondaryGlow, modifier = Modifier.size(18.dp))
+                        Text(
+                            "My Other Apps",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = extras.secondaryGlow
+                        )
+                    }
+                    ProfileIdentityGuard.OTHER_APPS.forEach { (appTitle, appDesc) ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = extras.surfaceElevated,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, extras.primaryGlow.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = extras.primaryGlow, modifier = Modifier.size(18.dp))
+                                Column {
+                                    Text(appTitle, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = extras.primaryGlow)
+                                    Text(appDesc, fontSize = 11.sp, color = extras.textMuted)
+                                }
+                            }
+                        }
+                    }
+
+                    // Locked Coordinates
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(extras.background.copy(alpha = 0.6f))
+                            .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Email (locked): ${ProfileIdentityGuard.LOCKED_DEV_EMAIL}", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.textPrimary)
+                        Text("Telegram (locked): ${ProfileIdentityGuard.LOCKED_DEV_TELEGRAM_URL}", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.primaryGlow)
+                        Text("Package: com.tkofficialdev.apksplitdev", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.textMuted)
+                    }
                 }
+
                 else -> {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Security, contentDescription = null, tint = extras.successGlow, modifier = Modifier.size(18.dp))
@@ -765,6 +1118,7 @@ private fun ProfileInfoDialogHost(
                     }
                     Text(
                         "• All APK inspection, AntiSplit merging, DEX/Smali editing, ARSC rewriting, and apksig signing run strictly on-device.\n" +
+                        "• Brand logo integrity check: ${if (logoVerified) "VERIFIED (SHA-256 matched)" else "WARNING (mismatch)"}.\n" +
                         "• Cleartext outbound traffic is disabled (usesCleartextTraffic=false).\n" +
                         "• App backup is disabled (allowBackup=false) and internal receivers/providers are non-exported.\n" +
                         "• No dynamic code loading (.dex/.jar/.so) from external sources.\n" +
@@ -791,3 +1145,4 @@ private fun ProfileInfoDialogHost(
         }
     }
 }
+
