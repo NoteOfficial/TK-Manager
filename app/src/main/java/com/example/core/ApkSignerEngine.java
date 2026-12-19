@@ -160,9 +160,6 @@ public final class ApkSignerEngine {
 
     private static final String[][] BUILTIN_KEYS = new String[][]{
             {"default", "Default", "CN=ApkSplit Default, O=ApkSplit dev, C=BD"},
-            {"mr_tk_star", "Mr TK*", "CN=Mr TK*, O=TK Official Dev, C=BD"},
-            {"mr_tk", "Mr TK", "CN=Mr TK, O=TK Official Dev, C=BD"},
-            {"tk_official_star", "TK OFFICIAL*", "CN=TK OFFICIAL*, O=TK Official Dev, C=BD"},
             {"tk_official", "TK OFFICIAL", "CN=TK OFFICIAL, O=TK Official Dev, C=BD"}
     };
 
@@ -184,27 +181,6 @@ public final class ApkSignerEngine {
                 fp = computeCertSha256(der);
             }
             list.add(new KeyProfile(id, display, dn, true, pk8.exists() && der.exists(), fp));
-        }
-
-        File[] files = dir.listFiles((d, name) -> name.endsWith(".meta"));
-        if (files != null) {
-            for (File metaFile : files) {
-                try {
-                    Properties props = new Properties();
-                    try (FileInputStream fis = new FileInputStream(metaFile)) {
-                        props.load(fis);
-                    }
-                    String id = props.getProperty("id", metaFile.getName().replace(".meta", ""));
-                    if (isBuiltInId(id)) continue;
-                    String display = props.getProperty("displayName", id);
-                    String dn = props.getProperty("dn", "CN=" + display);
-                    File pk8 = new File(dir, id + ".pk8");
-                    File der = new File(dir, id + ".der");
-                    String fp = der.exists() ? computeCertSha256(der) : "";
-                    list.add(new KeyProfile(id, display, dn, false, pk8.exists() && der.exists(), fp));
-                } catch (Throwable ignored) {
-                }
-            }
         }
         return list;
     }
@@ -351,7 +327,8 @@ public final class ApkSignerEngine {
             boolean v2 = result.isVerifiedUsingV2Scheme();
             boolean v3 = result.isVerifiedUsingV3Scheme();
 
-            if (!v2) {
+            boolean hasSigBlock = v2 || v3 || hasApkSigBlockV2(file);
+            if (hasSigBlock && !v2) {
                 try {
                     ApkVerifier.Result r2 = new ApkVerifier.Builder(file)
                             .setMinCheckedPlatformVersion(24)
@@ -362,7 +339,7 @@ public final class ApkSignerEngine {
                 } catch (Throwable ignored) {
                 }
             }
-            if (!v3) {
+            if (hasSigBlock && !v3) {
                 try {
                     ApkVerifier.Result r3 = new ApkVerifier.Builder(file)
                             .setMinCheckedPlatformVersion(28)
@@ -373,7 +350,7 @@ public final class ApkSignerEngine {
                 } catch (Throwable ignored) {
                 }
             }
-            if (!v1) {
+            if (!v1 && hasV1SignatureEntry(file)) {
                 try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
                     com.android.apksig.util.DataSource ds =
                             com.android.apksig.util.DataSources.asDataSource(raf, 0, raf.length());
@@ -398,8 +375,6 @@ public final class ApkSignerEngine {
                 } catch (Throwable ignored) {
                 }
             }
-
-            boolean hasSigBlock = v2 || v3 || hasApkSigBlockV2(file);
 
             String subject = "";
             String issuer = "";
@@ -783,5 +758,22 @@ public final class ApkSignerEngine {
             }
         }
         return out.toByteArray();
+    }
+
+    private static boolean hasV1SignatureEntry(File file) {
+        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(file)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                String name = en.nextElement().getName();
+                if (name.startsWith("META-INF/") && name.length() > 12) {
+                    String upper = name.toUpperCase(Locale.US);
+                    if (upper.endsWith(".SF") && name.indexOf('/', 9) < 0) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 }

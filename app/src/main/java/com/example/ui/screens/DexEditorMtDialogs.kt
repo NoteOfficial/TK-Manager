@@ -42,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,8 +103,9 @@ internal fun DexExplorerPackageTree(
 ) {
     val extras = LocalNeonExtras.current
     val expandedPrefixes = remember { mutableStateMapOf<String, Boolean>() }
+    var expandEpoch by remember { mutableIntStateOf(0) }
 
-    val rows = remember(classes, filterQuery, expandedPrefixes.toMap()) {
+    val rows = remember(classes, filterQuery, expandEpoch) {
         if (filterQuery.isNotBlank()) {
             classes.filter {
                 it.descriptor.contains(filterQuery, true) || it.simpleName.contains(filterQuery, true)
@@ -162,7 +164,10 @@ internal fun DexExplorerPackageTree(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .clickable { expandedPrefixes[row.fullPrefix] = !isExp }
+                            .clickable {
+                                expandedPrefixes[row.fullPrefix] = !isExp
+                                expandEpoch++
+                            }
                             .padding(start = (10 + row.depth * 16).dp, end = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

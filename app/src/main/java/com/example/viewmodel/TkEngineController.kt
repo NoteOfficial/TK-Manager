@@ -17,6 +17,8 @@ import com.example.core.ZipArchiveEngine
 import com.example.data.AppPreferences
 import com.example.data.WorkspaceRepository
 import com.example.ui.components.GlassPopupState
+import com.example.ui.components.InAppNoticeKind
+import com.example.ui.components.MtProgressState
 import com.example.ui.theme.TaskVisualState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,8 +43,10 @@ data class TkToolsState(
     val openBuffers: List<TextBufferTab> = emptyList(),
     val activeBufferIndex: Int = -1,
     val isEditorVisible: Boolean = false,
-    // Virtual APK folder view
+    // Virtual APK folder view (per-pane for dual-pane MT Manager browsing)
     val virtualApk: VirtualApkState? = null,
+    val leftVirtualApk: VirtualApkState? = null,
+    val rightVirtualApk: VirtualApkState? = null,
     // DEX / Smali Editor Plus
     val dexEditor: DexEditorState? = null,
     val pendingDexOpenTarget: Triple<String?, String?, String?>? = null, // (apkPath, dexEntry, standalonePath)
@@ -73,7 +77,10 @@ class TkEngineController(
     private val onPopup: (GlassPopupState) -> Unit,
     private val onTaskState: (TaskVisualState) -> Unit,
     private val onRefreshPanes: () -> Unit,
-    private val onShowScanReport: (AtomicBuildPipeline.PipelineDiagnosticReport) -> Unit
+    private val onShowScanReport: (AtomicBuildPipeline.PipelineDiagnosticReport) -> Unit,
+    private val onProgress: (MtProgressState?) -> Unit = {},
+    private val onNotice: (String, String, InAppNoticeKind) -> Unit = { _, _, _ -> },
+    private val getActivePane: () -> ActivePane = { ActivePane.LEFT }
 ) {
     private val _state = MutableStateFlow(TkToolsState())
     val state: StateFlow<TkToolsState> = _state.asStateFlow()
@@ -492,12 +499,15 @@ class TkEngineController(
         }
     }
 
-    // ---- Virtual APK Folder View ----
+    // ---- Virtual APK Folder View (Dual-Pane inside active pane) ----
 
-    fun openVirtualApk(apkPath: String) {
+    fun openVirtualApk(apkPath: String, targetPane: ActivePane = getActivePane()) {
         scope.launch {
+            val fileName = File(apkPath).name
             onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Opening APK", "Reading entries from $fileName..."))
             val listing = withContext(Dispatchers.IO) { ZipArchiveEngine.listArchiveEntries(apkPath) }
+            onProgress(null)
             if (!listing.valid) {
                 onTaskState(TaskVisualState.WARNING_FAIL)
                 onPopup(GlassPopupState("Invalid APK", listing.errorMessage, TaskVisualState.WARNING_FAIL))
@@ -505,28 +515,64 @@ class TkEngineController(
             }
             val dexList = listing.entries.filter { !it.isDirectory && it.name.matches(Regex("classes[0-9]*\\.dex")) }
                 .map { it.name }.sorted()
+            val vState = VirtualApkState(
+                apkPath = apkPath,
+                currentFolderPrefix = "",
+                allEntries = listing.entries,
+                dexFiles = dexList
+            )
             onTaskState(TaskVisualState.IDLE)
             _state.update {
-                it.copy(
-                    virtualApk = VirtualApkState(
-                        apkPath = apkPath,
-                        currentFolderPrefix = "",
-                        allEntries = listing.entries,
-                        dexFiles = dexList
-                    )
-                )
+                if (targetPane == ActivePane.LEFT) {
+                    it.copy(leftVirtualApk = vState)
+                } else {
+                    it.copy(rightVirtualApk = vState)
+                }
+            }
+            onNotice("APK Opened", "$fileName • ${listing.entries.size} entries", InAppNoticeKind.INFO)
+        }
+    }
+
+    fun navigateVirtualApk(prefix: String, pane: ActivePane = getActivePane()) {
+        _state.update { st ->
+            if (pane == ActivePane.LEFT) {
+                st.copy(leftVirtualApk = st.leftVirtualApk?.copy(currentFolderPrefix = prefix))
+            } else {
+                st.copy(rightVirtualApk = st.rightVirtualApk?.copy(currentFolderPrefix = prefix))
             }
         }
     }
 
-    fun navigateVirtualApk(prefix: String) {
+    fun closeVirtualApk(pane: ActivePane = getActivePane()) {
         _state.update { st ->
-            st.copy(virtualApk = st.virtualApk?.copy(currentFolderPrefix = prefix))
+            if (pane == ActivePane.LEFT) st.copy(leftVirtualApk = null)
+            else st.copy(rightVirtualApk = null)
         }
     }
 
-    fun closeVirtualApk() {
-        _state.update { it.copy(virtualApk = null) }
+    fun virtualApkForPane(pane: ActivePane): VirtualApkState? {
+        val st = _state.value
+        return if (pane == ActivePane.LEFT) st.leftVirtualApk else st.rightVirtualApk
+    }
+
+    private fun resolveDexEntriesForApk(apkPath: String?, dexEntry: String?, standalonePath: String?): List<String> {
+        val st = _state.value
+        val match = listOfNotNull(st.leftVirtualApk, st.rightVirtualApk, st.virtualApk)
+            .firstOrNull { apkPath != null && it.apkPath == apkPath }
+        if (match != null && match.dexFiles.isNotEmpty()) return match.dexFiles
+        if (apkPath != null) {
+            val found = runCatching {
+                java.util.zip.ZipFile(apkPath).use { zf ->
+                    zf.entries().asSequence()
+                        .filter { !it.isDirectory && it.name.matches(Regex("classes[0-9]*\\.dex")) }
+                        .map { it.name }
+                        .sorted()
+                        .toList()
+                }
+            }.getOrDefault(emptyList())
+            if (found.isNotEmpty()) return found
+        }
+        return listOf(dexEntry ?: File(standalonePath ?: "classes.dex").name)
     }
 
     // ---- DEX / Smali Editor Plus ----
@@ -547,6 +593,8 @@ class TkEngineController(
 
         scope.launch {
             onTaskState(TaskVisualState.RUNNING)
+            val label = dexEntry ?: File(standalonePath ?: "classes.dex").name
+            onProgress(MtProgressState("Opening DEX", "Reading $label..."))
             val rawBytes = withContext(Dispatchers.IO) {
                 if (apkPath != null && dexEntry != null) {
                     ZipArchiveEngine.readArchiveEntryBytes(apkPath, dexEntry, 48 * 1024 * 1024)
@@ -636,8 +684,8 @@ class TkEngineController(
                             s.length >= 16 && (s.matches(Regex("^[A-Za-z0-9+/=]{16,}$")) || s.contains("\\u"))
                         }
                     }
-                    val dexFiles = _state.value.virtualApk?.dexFiles?.ifEmpty { listOf(dexEntry ?: "classes.dex") }
-                        ?: listOf(dexEntry ?: File(standalonePath ?: "classes.dex").name)
+                    val dexFiles = resolveDexEntriesForApk(apkPath, dexEntry, standalonePath)
+                    onProgress(null)
                     onTaskState(TaskVisualState.SUCCESS)
                     _state.update {
                         it.copy(
@@ -663,14 +711,15 @@ class TkEngineController(
                     )
                 }
                 DexOpenMode.DEX_EDITOR_PLUS, DexOpenMode.DEX_EDITOR, DexOpenMode.TRANSLATION_MODE -> {
+                    onProgress(MtProgressState("DEX Editor Plus", "Indexing classes & strings..."))
                     val model = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(rawBytes) }
+                    onProgress(null)
                     if (!model.valid) {
                         onTaskState(TaskVisualState.WARNING_FAIL)
                         onPopup(GlassPopupState("DEX Load Failed", model.errorMessage, TaskVisualState.WARNING_FAIL))
                         return@launch
                     }
-                    val dexFiles = _state.value.virtualApk?.dexFiles?.ifEmpty { listOf(dexEntry ?: "classes.dex") }
-                        ?: listOf(dexEntry ?: File(standalonePath ?: "classes.dex").name)
+                    val dexFiles = resolveDexEntriesForApk(apkPath, dexEntry, standalonePath)
                     onTaskState(TaskVisualState.IDLE)
                     _state.update {
                         it.copy(
@@ -697,10 +746,12 @@ class TkEngineController(
         val apkPath = de.sourceApkPath ?: return
         scope.launch {
             onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Switching DEX", "Loading $entryName..."))
             val bytes = withContext(Dispatchers.IO) {
                 ZipArchiveEngine.readArchiveEntryBytes(apkPath, entryName, 48 * 1024 * 1024)
             }
             val model = withContext(Dispatchers.IO) { SmaliDexEngine.loadDexModel(bytes) }
+            onProgress(null)
             onTaskState(TaskVisualState.IDLE)
             _state.update {
                 it.copy(
@@ -759,7 +810,9 @@ class TkEngineController(
             return
         }
         scope.launch {
+            val simple = classDescriptor.substringAfterLast('/').removeSuffix(";")
             onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Disassembling Smali", "Opening $simple..."))
             val opts = SmaliDexEngine.CompilationOpts(
                 SmaliDexEngine.apiLevelForDexVersion(de.dexVersionTarget),
                 de.stripSource, de.stripLine, de.stripParam, de.stripPrologue, de.stripLocal
@@ -768,8 +821,8 @@ class TkEngineController(
                 SmaliDexEngine.disassembleClassToSmali(de.dexBytes, classDescriptor, opts)
             }
             val check = SmaliDexEngine.checkSmaliSyntax(smali)
-            val simple = classDescriptor.substringAfterLast('/').removeSuffix(";")
             val tab = SmaliOpenTab(classDescriptor, simple, smali, check)
+            onProgress(null)
             onTaskState(TaskVisualState.IDLE)
             _state.update { st ->
                 val cur = st.dexEditor ?: return@update st
@@ -818,6 +871,7 @@ class TkEngineController(
 
         scope.launch {
             onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Compiling Smali", "Assembling ${tab.simpleName} into ${de.activeDexEntry}..."))
             val opts = SmaliDexEngine.CompilationOpts(
                 SmaliDexEngine.apiLevelForDexVersion(de.dexVersionTarget),
                 de.stripSource, de.stripLine, de.stripParam, de.stripPrologue, de.stripLocal
@@ -1050,6 +1104,7 @@ class TkEngineController(
 
         scope.launch {
             onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Saving DEX", "Compiling & validating ${de.activeDexEntry}..."))
             val outcome = withContext(Dispatchers.IO) {
                 var currentBytes = de.dexBytes
                 var replacedHere = 0
@@ -1281,11 +1336,13 @@ class TkEngineController(
             onTaskState(if (report.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL)
             if (report.success) {
                 _state.update { st ->
+                    val lv = st.leftVirtualApk
+                    val rv = st.rightVirtualApk
                     val v = st.virtualApk
                     st.copy(
-                        virtualApk = if (v != null && v.apkPath == pending.apkPath) {
-                            v.copy(updatedDexEntries = v.updatedDexEntries + pending.dexEntry)
-                        } else v
+                        virtualApk = if (v != null && v.apkPath == pending.apkPath) v.copy(updatedDexEntries = v.updatedDexEntries + pending.dexEntry) else v,
+                        leftVirtualApk = if (lv != null && lv.apkPath == pending.apkPath) lv.copy(updatedDexEntries = lv.updatedDexEntries + pending.dexEntry) else lv,
+                        rightVirtualApk = if (rv != null && rv.apkPath == pending.apkPath) rv.copy(updatedDexEntries = rv.updatedDexEntries + pending.dexEntry) else rv
                     )
                 }
             }
@@ -1653,7 +1710,9 @@ class TkEngineController(
 
     fun showApkQuickInfo(apkPath: String) {
         scope.launch {
+            val fileName = File(apkPath).name
             onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Inspecting APK", "Reading metadata for $fileName..."))
             val info = withContext(Dispatchers.IO) {
                 val f = File(apkPath)
                 if (!f.exists() || !f.isFile) return@withContext null
@@ -1845,8 +1904,13 @@ class TkEngineController(
             val vState = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
             onTaskState(vState)
             onPopup(GlassPopupState("Add to Archive", res.message, vState))
-            if (res.success && _state.value.virtualApk?.apkPath == archivePath) {
-                openVirtualApk(archivePath)
+            if (res.success) {
+                if (_state.value.leftVirtualApk?.apkPath == archivePath) {
+                    openVirtualApk(archivePath, ActivePane.LEFT)
+                }
+                if (_state.value.rightVirtualApk?.apkPath == archivePath) {
+                    openVirtualApk(archivePath, ActivePane.RIGHT)
+                }
             }
             onRefreshPanes()
         }
@@ -2022,6 +2086,80 @@ class TkEngineController(
         }
         if (active != de.activeDexEntry) {
             switchDexEditorEntry(active)
+        }
+    }
+
+    fun backupActiveDexToTemp() {
+        val de = _state.value.dexEditor ?: return
+        val prefs = getPrefs()
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Backing up DEX", "Writing .bak snapshot for ${de.activeDexEntry}..."))
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val projTempDir = File(WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Projects"), "Temp")
+                    if (!projTempDir.exists()) projTempDir.mkdirs()
+                    val stem = (de.sourceApkPath?.let { File(it).nameWithoutExtension + "_" } ?: "") + de.activeDexEntry
+                    val bakFile = File(projTempDir, "${stem}_${System.currentTimeMillis()}.bak")
+                    bakFile.writeBytes(de.dexBytes)
+                    bakFile.absolutePath
+                }
+            }
+            onProgress(null)
+            res.onSuccess { path ->
+                onTaskState(TaskVisualState.SUCCESS)
+                _state.update { st -> st.copy(dexEditor = st.dexEditor?.copy(lastBackupPath = path)) }
+                onPopup(GlassPopupState("DEX Backup Saved", "Saved snapshot to:\n$path", TaskVisualState.SUCCESS))
+                onRefreshPanes()
+            }.onFailure { err ->
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("Backup Failed", err.message ?: "Unable to write backup", TaskVisualState.WARNING_FAIL))
+            }
+        }
+    }
+
+    fun saveDexAsProjectSnapshot() {
+        val de = _state.value.dexEditor ?: return
+        val prefs = getPrefs()
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Saving Project", "Creating workspace project snapshot..."))
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val base = (de.sourceApkPath ?: de.standaloneDexPath ?: "dex_project")
+                    val projName = File(base).nameWithoutExtension.replace(Regex("[^A-Za-z0-9._-]"), "_") +
+                        "_${System.currentTimeMillis() / 1000}"
+                    val projDir = File(WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Projects"), projName)
+                    if (!projDir.exists()) projDir.mkdirs()
+                    File(projDir, de.activeDexEntry).writeBytes(de.dexBytes)
+                    val meta = buildString {
+                        appendLine("project=$projName")
+                        appendLine("sourceApk=${de.sourceApkPath.orEmpty()}")
+                        appendLine("standaloneDex=${de.standaloneDexPath.orEmpty()}")
+                        appendLine("activeDexEntry=${de.activeDexEntry}")
+                        appendLine("dexVersion=${de.dexVersionTarget}")
+                        appendLine("classCount=${de.modelInfo?.classCount ?: 0}")
+                        appendLine("methodCount=${de.modelInfo?.methodCount ?: 0}")
+                        appendLine("stringEdits=${de.stringEdits.size}")
+                    }
+                    File(projDir, "project.properties").writeText(meta)
+                    val openTab = de.openSmaliTabs.getOrNull(de.activeSmaliIndex)
+                    if (openTab != null) {
+                        val smaliDir = File(projDir, "smali").apply { mkdirs() }
+                        File(smaliDir, "${openTab.simpleName}.smali").writeText(openTab.smaliContent)
+                    }
+                    projDir.absolutePath
+                }
+            }
+            onProgress(null)
+            res.onSuccess { dirPath ->
+                onTaskState(TaskVisualState.SUCCESS)
+                onPopup(GlassPopupState("Project Saved", "Saved snapshot to:\n$dirPath", TaskVisualState.SUCCESS))
+                onRefreshPanes()
+            }.onFailure { err ->
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("Save Project Failed", err.message ?: "Error", TaskVisualState.WARNING_FAIL))
+            }
         }
     }
 

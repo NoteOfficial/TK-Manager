@@ -104,7 +104,9 @@ import com.example.data.BookmarkRecord
 import com.example.i18n.AppStrings
 import com.example.ui.components.ApkFileBadgeIcon
 import com.example.ui.components.ApkIconLoader
+import com.example.ui.components.ImageThumbnailBadge
 import com.example.ui.components.MtDexIcon
+import com.example.ui.components.MtFileTypeBadge
 import com.example.ui.components.MtFolderIcon
 import com.example.ui.components.Neon3DCard
 import com.example.ui.components.Neon3DGlassDialog
@@ -116,6 +118,7 @@ import com.example.ui.theme.TaskVisualState
 import com.example.viewmodel.ActivePane
 import com.example.viewmodel.EditorKind
 import com.example.viewmodel.MainUiState
+import com.example.viewmodel.VirtualApkState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -167,7 +170,17 @@ fun TkManagerScreen(
     onOpenBufferEditor: (String, EditorKind?) -> Unit,
     onApkTapInfo: (String) -> Unit = onInspectApk,
     onShareFile: (String) -> Unit = {},
-    onPromptAddToArchive: (targetArchive: String, sources: List<String>) -> Unit = { _, _ -> }
+    onPromptAddToArchive: (targetArchive: String, sources: List<String>) -> Unit = { _, _ -> },
+    leftVirtualApk: VirtualApkState? = null,
+    rightVirtualApk: VirtualApkState? = null,
+    onVirtualApkNavigate: (ActivePane, String) -> Unit = { _, _ -> },
+    onVirtualApkClose: (ActivePane) -> Unit = {},
+    onVirtualApkFunction: (String) -> Unit = {},
+    onVirtualApkOpenManifest: (String) -> Unit = {},
+    onVirtualApkOpenDex: (String, String) -> Unit = { _, _ -> },
+    onVirtualApkOpenArsc: (String) -> Unit = {},
+    onVirtualApkOpenXml: (String, String) -> Unit = { _, _ -> },
+    onVirtualApkOpenBuffer: (String, String) -> Unit = { _, _ -> }
 ) {
     val extras = LocalNeonExtras.current
     var activeActionEntry by remember { mutableStateOf<Pair<ActivePane, WorkspaceStorageEngine.FileEntry>?>(null) }
@@ -445,87 +458,136 @@ fun TkManagerScreen(
         ) {
             if (!prefs.dualPaneEnabled) {
                 val isLeft = activePane == ActivePane.LEFT
-                FilePaneList(
-                    pane = activePane,
-                    path = if (isLeft) uiState.leftPath else uiState.rightPath,
-                    entries = if (isLeft) uiState.leftEntries else uiState.rightEntries,
-                    selectedPaths = activeSelected,
-                    highlightedPath = uiState.highlightedFilePath,
-                    isActive = true,
-                    emptyText = strings.emptyFolder,
-                    compactMode = false,
-                    modifier = Modifier.fillMaxSize(),
-                    onActivate = {},
-                    onNavigateUp = { onNavigateUp(activePane) },
-                    onEntryClick = { entry ->
-                        if (activeSelected.isNotEmpty()) {
-                            onToggleSelect(activePane, entry.path)
-                        } else if (entry.isDirectory) {
-                            navigateTracked(activePane, entry.path)
-                        } else {
-                            when (entry.extension.lowercase(Locale.US)) {
-                                "apk" -> onApkTapInfo(entry.path)
-                                "dex" -> onPromptDexOpenWith(entry.path)
-                                "arsc" -> onPromptArscOpenWith(entry.path)
-                                "html", "htm" -> onPromptHtmlFunctions(entry.path)
-                                else -> activeActionEntry = activePane to entry
-                            }
-                        }
-                    },
-                    onEntryLongClick = { entry ->
-                        onSetActivePane(activePane)
-                        contextMenuEntry = activePane to entry
-                    },
-                    onEntryIconClick = { entry ->
-                        onSetActivePane(activePane)
-                        onToggleSelect(activePane, entry.path)
-                    }
-                )
-            } else {
-                val ratio = prefs.dualPaneSplitRatio.coerceIn(0.40f, 0.60f)
-                Row(modifier = Modifier.fillMaxSize()) {
+                val activeVirtual = if (isLeft) leftVirtualApk else rightVirtualApk
+                if (activeVirtual != null) {
+                    VirtualApkPaneList(
+                        state = activeVirtual,
+                        isActive = true,
+                        compactMode = false,
+                        modifier = Modifier.fillMaxSize(),
+                        onActivate = {},
+                        onNavigateFolder = { prefix -> onVirtualApkNavigate(activePane, prefix) },
+                        onExitApk = { onVirtualApkClose(activePane) },
+                        onFunction = { onVirtualApkFunction(activeVirtual.apkPath) },
+                        onViewInspect = { onInspectApk(activeVirtual.apkPath) },
+                        onInstall = { onInstallApk(activeVirtual.apkPath) },
+                        onOpenManifest = { onVirtualApkOpenManifest(activeVirtual.apkPath) },
+                        onOpenDex = { dex -> onVirtualApkOpenDex(activeVirtual.apkPath, dex) },
+                        onOpenArsc = { onVirtualApkOpenArsc(activeVirtual.apkPath) },
+                        onOpenXml = { entry -> onVirtualApkOpenXml(activeVirtual.apkPath, entry) },
+                        onOpenBuffer = { entry -> onVirtualApkOpenBuffer(activeVirtual.apkPath, entry) }
+                    )
+                } else {
                     FilePaneList(
-                        pane = ActivePane.LEFT,
-                        path = uiState.leftPath,
-                        entries = uiState.leftEntries,
-                        selectedPaths = uiState.leftSelectedPaths,
+                        pane = activePane,
+                        path = if (isLeft) uiState.leftPath else uiState.rightPath,
+                        entries = if (isLeft) uiState.leftEntries else uiState.rightEntries,
+                        selectedPaths = activeSelected,
                         highlightedPath = uiState.highlightedFilePath,
-                        isActive = activePane == ActivePane.LEFT,
+                        isActive = true,
                         emptyText = strings.emptyFolder,
-                        compactMode = true,
-                        modifier = Modifier
-                            .weight(ratio)
-                            .fillMaxHeight(),
-                        onActivate = { onSetActivePane(ActivePane.LEFT) },
-                        onNavigateUp = {
-                            onSetActivePane(ActivePane.LEFT)
-                            onNavigateUp(ActivePane.LEFT)
-                        },
+                        compactMode = false,
+                        modifier = Modifier.fillMaxSize(),
+                        onActivate = {},
+                        onNavigateUp = { onNavigateUp(activePane) },
                         onEntryClick = { entry ->
-                            onSetActivePane(ActivePane.LEFT)
-                            if (uiState.leftSelectedPaths.isNotEmpty()) {
-                                onToggleSelect(ActivePane.LEFT, entry.path)
+                            if (activeSelected.isNotEmpty()) {
+                                onToggleSelect(activePane, entry.path)
                             } else if (entry.isDirectory) {
-                                navigateTracked(ActivePane.LEFT, entry.path)
+                                navigateTracked(activePane, entry.path)
                             } else {
                                 when (entry.extension.lowercase(Locale.US)) {
                                     "apk" -> onApkTapInfo(entry.path)
                                     "dex" -> onPromptDexOpenWith(entry.path)
                                     "arsc" -> onPromptArscOpenWith(entry.path)
                                     "html", "htm" -> onPromptHtmlFunctions(entry.path)
-                                    else -> activeActionEntry = ActivePane.LEFT to entry
+                                    else -> activeActionEntry = activePane to entry
                                 }
                             }
                         },
                         onEntryLongClick = { entry ->
-                            onSetActivePane(ActivePane.LEFT)
-                            contextMenuEntry = ActivePane.LEFT to entry
+                            onSetActivePane(activePane)
+                            contextMenuEntry = activePane to entry
                         },
                         onEntryIconClick = { entry ->
-                            onSetActivePane(ActivePane.LEFT)
-                            onToggleSelect(ActivePane.LEFT, entry.path)
+                            onSetActivePane(activePane)
+                            onToggleSelect(activePane, entry.path)
                         }
                     )
+                }
+            } else {
+                val ratio = prefs.dualPaneSplitRatio.coerceIn(0.40f, 0.60f)
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (leftVirtualApk != null) {
+                        VirtualApkPaneList(
+                            state = leftVirtualApk,
+                            isActive = activePane == ActivePane.LEFT,
+                            compactMode = true,
+                            modifier = Modifier
+                                .weight(ratio)
+                                .fillMaxHeight(),
+                            onActivate = { onSetActivePane(ActivePane.LEFT) },
+                            onNavigateFolder = { prefix ->
+                                onSetActivePane(ActivePane.LEFT)
+                                onVirtualApkNavigate(ActivePane.LEFT, prefix)
+                            },
+                            onExitApk = {
+                                onSetActivePane(ActivePane.LEFT)
+                                onVirtualApkClose(ActivePane.LEFT)
+                            },
+                            onFunction = { onVirtualApkFunction(leftVirtualApk.apkPath) },
+                            onViewInspect = { onInspectApk(leftVirtualApk.apkPath) },
+                            onInstall = { onInstallApk(leftVirtualApk.apkPath) },
+                            onOpenManifest = { onVirtualApkOpenManifest(leftVirtualApk.apkPath) },
+                            onOpenDex = { dex -> onVirtualApkOpenDex(leftVirtualApk.apkPath, dex) },
+                            onOpenArsc = { onVirtualApkOpenArsc(leftVirtualApk.apkPath) },
+                            onOpenXml = { entry -> onVirtualApkOpenXml(leftVirtualApk.apkPath, entry) },
+                            onOpenBuffer = { entry -> onVirtualApkOpenBuffer(leftVirtualApk.apkPath, entry) }
+                        )
+                    } else {
+                        FilePaneList(
+                            pane = ActivePane.LEFT,
+                            path = uiState.leftPath,
+                            entries = uiState.leftEntries,
+                            selectedPaths = uiState.leftSelectedPaths,
+                            highlightedPath = uiState.highlightedFilePath,
+                            isActive = activePane == ActivePane.LEFT,
+                            emptyText = strings.emptyFolder,
+                            compactMode = true,
+                            modifier = Modifier
+                                .weight(ratio)
+                                .fillMaxHeight(),
+                            onActivate = { onSetActivePane(ActivePane.LEFT) },
+                            onNavigateUp = {
+                                onSetActivePane(ActivePane.LEFT)
+                                onNavigateUp(ActivePane.LEFT)
+                            },
+                            onEntryClick = { entry ->
+                                onSetActivePane(ActivePane.LEFT)
+                                if (uiState.leftSelectedPaths.isNotEmpty()) {
+                                    onToggleSelect(ActivePane.LEFT, entry.path)
+                                } else if (entry.isDirectory) {
+                                    navigateTracked(ActivePane.LEFT, entry.path)
+                                } else {
+                                    when (entry.extension.lowercase(Locale.US)) {
+                                        "apk" -> onApkTapInfo(entry.path)
+                                        "dex" -> onPromptDexOpenWith(entry.path)
+                                        "arsc" -> onPromptArscOpenWith(entry.path)
+                                        "html", "htm" -> onPromptHtmlFunctions(entry.path)
+                                        else -> activeActionEntry = ActivePane.LEFT to entry
+                                    }
+                                }
+                            },
+                            onEntryLongClick = { entry ->
+                                onSetActivePane(ActivePane.LEFT)
+                                contextMenuEntry = ActivePane.LEFT to entry
+                            },
+                            onEntryIconClick = { entry ->
+                                onSetActivePane(ActivePane.LEFT)
+                                onToggleSelect(ActivePane.LEFT, entry.path)
+                            }
+                        )
+                    }
                     // Crisp subtle 1dp MT Manager divider
                     Box(
                         modifier = Modifier
@@ -533,48 +595,76 @@ fun TkManagerScreen(
                             .fillMaxHeight()
                             .background(extras.border)
                     )
-                    FilePaneList(
-                        pane = ActivePane.RIGHT,
-                        path = uiState.rightPath,
-                        entries = uiState.rightEntries,
-                        selectedPaths = uiState.rightSelectedPaths,
-                        highlightedPath = uiState.highlightedFilePath,
-                        isActive = activePane == ActivePane.RIGHT,
-                        emptyText = strings.emptyFolder,
-                        compactMode = true,
-                        modifier = Modifier
-                            .weight(1f - ratio)
-                            .fillMaxHeight(),
-                        onActivate = { onSetActivePane(ActivePane.RIGHT) },
-                        onNavigateUp = {
-                            onSetActivePane(ActivePane.RIGHT)
-                            onNavigateUp(ActivePane.RIGHT)
-                        },
-                        onEntryClick = { entry ->
-                            onSetActivePane(ActivePane.RIGHT)
-                            if (uiState.rightSelectedPaths.isNotEmpty()) {
-                                onToggleSelect(ActivePane.RIGHT, entry.path)
-                            } else if (entry.isDirectory) {
-                                navigateTracked(ActivePane.RIGHT, entry.path)
-                            } else {
-                                when (entry.extension.lowercase(Locale.US)) {
-                                    "apk" -> onApkTapInfo(entry.path)
-                                    "dex" -> onPromptDexOpenWith(entry.path)
-                                    "arsc" -> onPromptArscOpenWith(entry.path)
-                                    "html", "htm" -> onPromptHtmlFunctions(entry.path)
-                                    else -> activeActionEntry = ActivePane.RIGHT to entry
+                    if (rightVirtualApk != null) {
+                        VirtualApkPaneList(
+                            state = rightVirtualApk,
+                            isActive = activePane == ActivePane.RIGHT,
+                            compactMode = true,
+                            modifier = Modifier
+                                .weight(1f - ratio)
+                                .fillMaxHeight(),
+                            onActivate = { onSetActivePane(ActivePane.RIGHT) },
+                            onNavigateFolder = { prefix ->
+                                onSetActivePane(ActivePane.RIGHT)
+                                onVirtualApkNavigate(ActivePane.RIGHT, prefix)
+                            },
+                            onExitApk = {
+                                onSetActivePane(ActivePane.RIGHT)
+                                onVirtualApkClose(ActivePane.RIGHT)
+                            },
+                            onFunction = { onVirtualApkFunction(rightVirtualApk.apkPath) },
+                            onViewInspect = { onInspectApk(rightVirtualApk.apkPath) },
+                            onInstall = { onInstallApk(rightVirtualApk.apkPath) },
+                            onOpenManifest = { onVirtualApkOpenManifest(rightVirtualApk.apkPath) },
+                            onOpenDex = { dex -> onVirtualApkOpenDex(rightVirtualApk.apkPath, dex) },
+                            onOpenArsc = { onVirtualApkOpenArsc(rightVirtualApk.apkPath) },
+                            onOpenXml = { entry -> onVirtualApkOpenXml(rightVirtualApk.apkPath, entry) },
+                            onOpenBuffer = { entry -> onVirtualApkOpenBuffer(rightVirtualApk.apkPath, entry) }
+                        )
+                    } else {
+                        FilePaneList(
+                            pane = ActivePane.RIGHT,
+                            path = uiState.rightPath,
+                            entries = uiState.rightEntries,
+                            selectedPaths = uiState.rightSelectedPaths,
+                            highlightedPath = uiState.highlightedFilePath,
+                            isActive = activePane == ActivePane.RIGHT,
+                            emptyText = strings.emptyFolder,
+                            compactMode = true,
+                            modifier = Modifier
+                                .weight(1f - ratio)
+                                .fillMaxHeight(),
+                            onActivate = { onSetActivePane(ActivePane.RIGHT) },
+                            onNavigateUp = {
+                                onSetActivePane(ActivePane.RIGHT)
+                                onNavigateUp(ActivePane.RIGHT)
+                            },
+                            onEntryClick = { entry ->
+                                onSetActivePane(ActivePane.RIGHT)
+                                if (uiState.rightSelectedPaths.isNotEmpty()) {
+                                    onToggleSelect(ActivePane.RIGHT, entry.path)
+                                } else if (entry.isDirectory) {
+                                    navigateTracked(ActivePane.RIGHT, entry.path)
+                                } else {
+                                    when (entry.extension.lowercase(Locale.US)) {
+                                        "apk" -> onApkTapInfo(entry.path)
+                                        "dex" -> onPromptDexOpenWith(entry.path)
+                                        "arsc" -> onPromptArscOpenWith(entry.path)
+                                        "html", "htm" -> onPromptHtmlFunctions(entry.path)
+                                        else -> activeActionEntry = ActivePane.RIGHT to entry
+                                    }
                                 }
+                            },
+                            onEntryLongClick = { entry ->
+                                onSetActivePane(ActivePane.RIGHT)
+                                contextMenuEntry = ActivePane.RIGHT to entry
+                            },
+                            onEntryIconClick = { entry ->
+                                onSetActivePane(ActivePane.RIGHT)
+                                onToggleSelect(ActivePane.RIGHT, entry.path)
                             }
-                        },
-                        onEntryLongClick = { entry ->
-                            onSetActivePane(ActivePane.RIGHT)
-                            contextMenuEntry = ActivePane.RIGHT to entry
-                        },
-                        onEntryIconClick = { entry ->
-                            onSetActivePane(ActivePane.RIGHT)
-                            onToggleSelect(ActivePane.RIGHT, entry.path)
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -1258,7 +1348,8 @@ private fun FilePaneList(
                             if (entry.isDirectory) {
                                 MtFolderIcon(
                                     color = if (isSelected) extras.primaryGlow else folderTint,
-                                    sizeDp = iconSize
+                                    sizeDp = iconSize,
+                                    folderName = entry.name
                                 )
                             } else {
                                 FileTypeIconOrThumbnail(entry = entry, sizeDp = iconSize)
@@ -1317,97 +1408,250 @@ private fun FilePaneList(
 }
 
 @Composable
-private fun FileTypeIconOrThumbnail(
-    entry: WorkspaceStorageEngine.FileEntry,
-    sizeDp: androidx.compose.ui.unit.Dp
+private fun VirtualApkPaneList(
+    state: VirtualApkState,
+    isActive: Boolean,
+    compactMode: Boolean,
+    modifier: Modifier = Modifier,
+    onActivate: () -> Unit,
+    onNavigateFolder: (String) -> Unit,
+    onExitApk: () -> Unit,
+    onFunction: () -> Unit,
+    onViewInspect: () -> Unit,
+    onInstall: () -> Unit,
+    onOpenManifest: () -> Unit,
+    onOpenDex: (String) -> Unit,
+    onOpenArsc: () -> Unit,
+    onOpenXml: (String) -> Unit,
+    onOpenBuffer: (String) -> Unit
 ) {
     val extras = LocalNeonExtras.current
-    val ext = entry.extension.lowercase(Locale.US)
-    when {
-        ext == "apk" -> {
+    val iconSize = if (compactMode) 28.dp else 32.dp
+    val prefix = state.currentFolderPrefix
+    val apkFile = remember(state.apkPath) { File(state.apkPath) }
+
+    val childRows = remember(state.allEntries, prefix) {
+        val folders = linkedSetOf<String>()
+        val files = mutableListOf<com.example.core.ZipArchiveEngine.ArchiveEntryInfo>()
+        for (e in state.allEntries) {
+            if (!e.name.startsWith(prefix)) continue
+            val rest = e.name.removePrefix(prefix)
+            if (rest.isEmpty()) continue
+            val slash = rest.indexOf('/')
+            if (slash >= 0) {
+                val f = rest.substring(0, slash)
+                if (f.isNotEmpty()) folders.add(f)
+            } else if (!e.isDirectory) {
+                files.add(e)
+            }
+        }
+        folders.sortedBy { it.lowercase(Locale.US) } to files.sortedBy { it.name.lowercase(Locale.US) }
+    }
+    val folders = childRows.first
+    val files = childRows.second
+
+    Column(
+        modifier = modifier
+            .background(if (isActive) extras.background else extras.surface.copy(alpha = 0.72f))
+            .clickable(onClick = onActivate)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.5.dp)
+                .background(if (isActive) extras.primaryGlow else Color.Transparent)
+        )
+        // Compact Virtual APK header bar inside the pane (opposite pane stays interactive!)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(extras.surfaceElevated)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
             ApkFileBadgeIcon(
-                filePath = entry.path,
-                fileSize = entry.sizeBytes,
-                lastModified = entry.lastModified,
+                filePath = state.apkPath,
+                fileSize = apkFile.length(),
+                lastModified = apkFile.lastModified(),
                 isSplitBundle = false,
-                sizeDp = sizeDp
+                sizeDp = 24.dp
             )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${apkFile.name}/",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = extras.primaryGlow,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "/$prefix • D:${folders.size} F:${files.size}",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 9.sp,
+                    color = extras.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onExitApk) {
+                Icon(Icons.Filled.Close, contentDescription = "Exit APK view", tint = extras.textMuted, modifier = Modifier.size(16.dp))
+            }
         }
-        ext in setOf("apks", "xapk", "apkm") -> {
-            ApkFileBadgeIcon(
-                filePath = entry.path,
-                fileSize = entry.sizeBytes,
-                lastModified = entry.lastModified,
-                isSplitBundle = true,
-                sizeDp = sizeDp
-            )
-        }
-        ext in setOf("zip", "7z", "rar", "tar", "gz", "aab", "jar") -> {
-            ZipArchiveBadgeIcon(sizeDp = sizeDp)
-        }
-        ext == "dex" -> {
-            MtDexIcon(sizeDp = sizeDp)
-        }
-        ext == "arsc" -> {
-            Icon(
-                Icons.Filled.Layers,
-                contentDescription = "ARSC",
-                tint = extras.secondaryGlow,
-                modifier = Modifier.size(sizeDp * 0.85f)
-            )
-        }
-        ext in setOf("png", "jpg", "jpeg", "webp") -> {
-            val thumb by produceState<ImageBitmap?>(initialValue = null, key1 = entry.path) {
-                value = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                        BitmapFactory.decodeFile(entry.path, opts)?.asImageBitmap()
-                    }.getOrNull()
+        // Inline compact FUNCTION | VIEW | INSTALL action pills matching MT Manager
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(extras.surface)
+                .padding(horizontal = 5.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Surface(
+                onClick = onFunction,
+                shape = RoundedCornerShape(8.dp),
+                color = extras.surfaceElevated,
+                modifier = Modifier.weight(1f).minimumInteractiveComponentSize().height(34.dp).border(0.6.dp, extras.border, RoundedCornerShape(8.dp))
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("FUNC", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary, maxLines = 1)
                 }
             }
-            if (thumb != null) {
-                Image(
-                    bitmap = thumb!!,
-                    contentDescription = entry.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(sizeDp)
-                        .clip(RoundedCornerShape(5.dp))
-                )
-            } else {
-                Icon(Icons.Filled.Image, contentDescription = entry.name, tint = extras.secondaryGlow, modifier = Modifier.size(sizeDp * 0.82f))
-            }
-        }
-        ext == "html" || ext == "htm" -> {
-            Icon(Icons.Filled.Language, contentDescription = "HTML", tint = extras.primaryGlow, modifier = Modifier.size(sizeDp * 0.82f))
-        }
-        ext == "py" -> ProceduralBadge(letter = "PY", sizeDp = sizeDp * 0.92f)
-        ext == "php" -> ProceduralBadge(letter = "PHP", sizeDp = sizeDp * 0.92f)
-        ext in setOf("json", "txt", "md", "log", "properties", "cfg") -> {
-            Icon(Icons.Filled.Description, contentDescription = ext.uppercase(), tint = extras.secondaryGlow, modifier = Modifier.size(sizeDp * 0.82f))
-        }
-        ext == "bak" -> {
-            Box(
-                modifier = Modifier
-                    .size(sizeDp * 0.92f)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0xFF5D7285)),
-                contentAlignment = Alignment.Center
+            Surface(
+                onClick = onViewInspect,
+                shape = RoundedCornerShape(8.dp),
+                color = extras.surfaceElevated,
+                modifier = Modifier.weight(1f).minimumInteractiveComponentSize().height(34.dp).border(0.6.dp, extras.border, RoundedCornerShape(8.dp))
             ) {
-                Icon(Icons.Filled.Description, contentDescription = "Backup", tint = Color(0xFFEDF2F7), modifier = Modifier.size(sizeDp * 0.56f))
+                Box(contentAlignment = Alignment.Center) {
+                    Text("INFO", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = extras.primaryGlow, maxLines = 1)
+                }
+            }
+            Surface(
+                onClick = onInstall,
+                shape = RoundedCornerShape(8.dp),
+                color = extras.primaryGlow,
+                modifier = Modifier.weight(1f).minimumInteractiveComponentSize().height(34.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("INSTALL", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = extras.background, maxLines = 1)
+                }
             }
         }
-        else -> {
-            ProceduralBadge(letter = badgeForExtension(ext), sizeDp = sizeDp * 0.90f)
+        HorizontalDivider(color = extras.border.copy(alpha = 0.45f), thickness = 0.6.dp)
+
+        LazyColumn(modifier = Modifier.fillMaxSize().alpha(if (isActive) 1f else 0.80f)) {
+            item(key = "vapk_up") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (compactMode) 38.dp else 42.dp)
+                        .clickable {
+                            if (prefix.isEmpty()) {
+                                onExitApk()
+                            } else {
+                                val trimmed = prefix.trimEnd('/')
+                                val slash = trimmed.lastIndexOf('/')
+                                onNavigateFolder(if (slash >= 0) trimmed.substring(0, slash + 1) else "")
+                            }
+                        }
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MtFolderIcon(color = Color(0xFF9EA6B2), sizeDp = iconSize)
+                    Spacer(Modifier.width(7.dp))
+                    Text("..", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
+                }
+                HorizontalDivider(color = extras.border.copy(alpha = 0.22f), thickness = 0.5.dp)
+            }
+            items(folders, key = { "dir_$prefix$it" }) { folder ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (compactMode) 40.dp else 44.dp)
+                        .clickable { onNavigateFolder("$prefix$folder/") }
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MtFolderIcon(color = Color(0xFF9EA6B2), sizeDp = iconSize, folderName = folder)
+                    Spacer(Modifier.width(7.dp))
+                    Text(folder, fontSize = if (compactMode) 12.sp else 13.5.sp, fontWeight = FontWeight.Medium, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                HorizontalDivider(color = extras.border.copy(alpha = 0.22f), thickness = 0.5.dp)
+            }
+            items(files, key = { it.name }) { entry ->
+                val shortName = entry.name.removePrefix(prefix)
+                val isModified = entry.name in state.updatedDexEntries
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (isModified) extras.successGlow.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable {
+                            when {
+                                entry.name == "AndroidManifest.xml" -> onOpenManifest()
+                                entry.name.matches(Regex("classes[0-9]*\\.dex")) -> onOpenDex(entry.name)
+                                entry.name == "resources.arsc" -> onOpenArsc()
+                                entry.name.endsWith(".xml", true) -> onOpenXml(entry.name)
+                                else -> onOpenBuffer(entry.name)
+                            }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MtFileTypeBadge(fileName = shortName, sizeDp = iconSize)
+                    Spacer(Modifier.width(7.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = shortName,
+                            fontSize = if (compactMode) 11.8.sp else 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isModified) extras.successGlow else extras.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = ApkIconLoader.formatMtSize(entry.sizeBytes) + if (isModified) " • UPDATED" else "",
+                            fontSize = 9.5.sp,
+                            color = if (isModified) extras.successGlow else extras.textMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+                HorizontalDivider(color = extras.border.copy(alpha = 0.22f), thickness = 0.5.dp)
+            }
         }
     }
 }
 
-private fun badgeForExtension(ext: String): String = when (ext.lowercase(Locale.US)) {
-    "so", "smali", "class" -> "C"
-    "xml", "axml", "yml", "yaml" -> "M"
-    "rsa", "sf", "p12", "jks" -> "S"
-    else -> "F"
+@Composable
+private fun FileTypeIconOrThumbnail(
+    entry: WorkspaceStorageEngine.FileEntry,
+    sizeDp: androidx.compose.ui.unit.Dp
+) {
+    val ext = entry.extension.lowercase(Locale.US)
+    when {
+        ext == "apk" -> ApkFileBadgeIcon(
+            filePath = entry.path,
+            fileSize = entry.sizeBytes,
+            lastModified = entry.lastModified,
+            isSplitBundle = false,
+            sizeDp = sizeDp
+        )
+        ext in setOf("apks", "xapk", "apkm") -> ApkFileBadgeIcon(
+            filePath = entry.path,
+            fileSize = entry.sizeBytes,
+            lastModified = entry.lastModified,
+            isSplitBundle = true,
+            sizeDp = sizeDp
+        )
+        ext in setOf("png", "jpg", "jpeg", "webp", "bmp", "gif") -> ImageThumbnailBadge(
+            filePath = entry.path,
+            fileSize = entry.sizeBytes,
+            lastModified = entry.lastModified,
+            sizeDp = sizeDp
+        )
+        else -> MtFileTypeBadge(fileName = entry.name, sizeDp = sizeDp)
+    }
 }
 
 @Composable

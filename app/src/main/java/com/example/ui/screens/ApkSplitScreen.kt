@@ -196,7 +196,6 @@ private fun SplitMergerPane(
     val logListState = rememberLazyListState()
 
     var showSettingsDialog by remember { mutableStateOf(false) }
-    var showCreditDialog by remember { mutableStateOf(false) }
     var showInstalledPicker by remember { mutableStateOf(false) }
     var appFilter by remember { mutableStateOf("") }
 
@@ -228,28 +227,6 @@ private fun SplitMergerPane(
                 fontWeight = FontWeight.Bold,
                 color = extras.textPrimary
             )
-
-            Surface(
-                onClick = { showCreditDialog = true },
-                shape = RoundedCornerShape(20.dp),
-                color = extras.primaryGlow.copy(alpha = 0.14f),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("antisplit_credit_btn")
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 22.dp)
-                ) {
-                    Text(
-                        text = "CREDIT",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = extras.primaryGlow,
-                        letterSpacing = 1.sp
-                    )
-                }
-            }
 
             // Clean 2-Button Action Card (matches reference AntiSplit-Y layout)
             Neon3DCard(
@@ -510,38 +487,6 @@ private fun SplitMergerPane(
                         colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow)
                     ) {
                         Text("Done", color = extras.background, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-
-    // Engine Info / Credit Dialog
-    if (showCreditDialog) {
-        Neon3DGlassDialog(
-            title = "AntiSplit Core Engine",
-            onDismiss = { showCreditDialog = false }
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("ApkSplit dev • Pure Java Engine", fontWeight = FontWeight.SemiBold, color = extras.primaryGlow, fontSize = 13.5.sp)
-                Text(
-                    "• Binary AXML chunk-level sanitizer (strips requiredSplitTypes, splitTypes, extractNativeLibs, and Play Store split meta-data without losing attribute IDs).\n" +
-                    "• Binary resources.arsc config-chunk merger for same-package split APKs.\n" +
-                    "• Compact DEFLATE packaging with 4-byte aligned STORED resources.arsc.\n" +
-                    "• Real apksig V1/V2/V3 signing & Root (su) > System Installer priority.",
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    color = extras.textPrimary
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Button(
-                        onClick = { showCreditDialog = false },
-                        colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow)
-                    ) {
-                        Text("Close", color = extras.background, fontWeight = FontWeight.Bold)
                     }
                 }
             }

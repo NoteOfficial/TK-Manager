@@ -63,6 +63,10 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.i18n.stringsFor
 import com.example.service.ApkSplitAccessibilityService
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.statusBarsPadding
+import com.example.ui.components.InAppNotificationHost
+import com.example.ui.components.MtLoadingProgressDialog
 import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.Neon3DGlassPopup
 import com.example.ui.components.NeonTopAppBar
@@ -120,7 +124,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.bootstrapEnvironment()
+        viewModel.onHostResume()
     }
 }
 
@@ -163,7 +167,16 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
         }
     }
 
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
     LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (!com.example.core.AppNotificationHelper.hasNotificationPermission(context)) {
+                runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             legacyStorageLauncher.launch(
                 arrayOf(
@@ -370,7 +383,17 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         },
                         onPromptAddToArchive = { targetArchive, sources ->
                             viewModel.tkTools.promptAddToArchive(targetArchive, sources)
-                        }
+                        },
+                        leftVirtualApk = tkToolsState.leftVirtualApk,
+                        rightVirtualApk = tkToolsState.rightVirtualApk,
+                        onVirtualApkNavigate = { pane, prefix -> viewModel.tkTools.navigateVirtualApk(prefix, pane) },
+                        onVirtualApkClose = { pane -> viewModel.tkTools.closeVirtualApk(pane) },
+                        onVirtualApkFunction = { apkPath -> viewModel.tkTools.openApkFunctionMenu(apkPath) },
+                        onVirtualApkOpenManifest = { apkPath -> viewModel.tkTools.promptXmlOpenWith(apkPath, "AndroidManifest.xml") },
+                        onVirtualApkOpenDex = { apkPath, dexEntry -> viewModel.tkTools.promptDexOpenWith(apkPath, dexEntry, null) },
+                        onVirtualApkOpenArsc = { apkPath -> viewModel.tkTools.promptArscOpenWith(apkPath, null) },
+                        onVirtualApkOpenXml = { apkPath, entry -> viewModel.tkTools.promptXmlOpenWith(apkPath, entry) },
+                        onVirtualApkOpenBuffer = { apkPath, entry -> viewModel.tkTools.openApkEntryInBufferEditor(apkPath, entry) }
                     )
 
                     1 -> ApkSplitScreen(
@@ -446,26 +469,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
             }
         )
 
-        // Virtual APK Folder Browser
-        tkToolsState.virtualApk?.let { vApk ->
-            VirtualApkBrowserModal(
-                state = vApk,
-                onNavigateFolder = { prefix -> viewModel.tkTools.navigateVirtualApk(prefix) },
-                onClose = { viewModel.tkTools.closeVirtualApk() },
-                onFunctionSign = { path -> viewModel.tkTools.openApkFunctionMenu(path) },
-                onViewInspect = { path ->
-                    viewModel.tkTools.closeVirtualApk()
-                    viewModel.inspectApk(path)
-                },
-                onInstall = { path -> viewModel.requestInstallPackages(listOf(path), java.io.File(path).name) },
-                onOpenManifest = { apkPath -> viewModel.tkTools.promptXmlOpenWith(apkPath, "AndroidManifest.xml") },
-                onOpenDexPrompt = { apkPath, dexEntry -> viewModel.tkTools.promptDexOpenWith(apkPath, dexEntry, null) },
-                onOpenArscPrompt = { apkPath -> viewModel.tkTools.promptArscOpenWith(apkPath, null) },
-                onOpenEntryBuffer = { apkPath, entry -> viewModel.tkTools.openApkEntryInBufferEditor(apkPath, entry) },
-                onOpenXmlPrompt = { apkPath, entry -> viewModel.tkTools.promptXmlOpenWith(apkPath, entry) }
-            )
-        }
-
+        // Virtual APK browser now lives inline inside the active dual-pane (MT Manager behavior)
         if (tkToolsState.pendingDexOpenTarget != null) {
             DexOpenWithDialog(
                 onSelectMode = { mode -> viewModel.tkTools.executeDexOpenWith(mode) },
@@ -508,7 +512,9 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 onDismissMultiDex = { viewModel.tkTools.setDexMultiDexPickerVisible(false) },
                 onClearSearchResults = { viewModel.tkTools.clearDexSearchResults() },
                 onDeleteSearchHistory = { h -> viewModel.tkTools.removeDexSearchHistory(h) },
-                onOpenPreferences = { viewModel.setPreferencesOpen(true) }
+                onOpenPreferences = { viewModel.setPreferencesOpen(true) },
+                onBackupDex = { viewModel.tkTools.backupActiveDexToTemp() },
+                onSaveAsProject = { viewModel.tkTools.saveDexAsProjectSnapshot() }
             )
         }
 
@@ -924,6 +930,23 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 popup = popup,
                 dismissLabel = strings.ok,
                 onDismiss = viewModel::dismissGlassPopup
+            )
+        }
+
+        // Global MT Manager-style modal loading popup
+        uiState.progressDialog?.let { pState ->
+            MtLoadingProgressDialog(state = pState)
+        }
+
+        // Floating animated in-app notification banner queue
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            InAppNotificationHost(
+                notices = uiState.notices,
+                onDismiss = viewModel::dismissNotice,
+                modifier = Modifier.statusBarsPadding()
             )
         }
     }

@@ -29,7 +29,11 @@ import com.example.data.PreferencesRepository
 import com.example.data.StorageAccessMode
 import com.example.data.ThemeMode
 import com.example.data.WorkspaceRepository
+import com.example.core.AppNotificationHelper
 import com.example.ui.components.GlassPopupState
+import com.example.ui.components.InAppNotice
+import com.example.ui.components.InAppNoticeKind
+import com.example.ui.components.MtProgressState
 import com.example.ui.theme.TaskVisualState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,7 +124,10 @@ data class MainUiState(
     val pendingInstall: PendingInstallConfirmation? = null,
     val pendingTransfer: PendingTransferConfirmation? = null,
     val showPreferencesSheet: Boolean = false,
-    val logoSlotPreviewState: TaskVisualState = TaskVisualState.IDLE
+    val logoSlotPreviewState: TaskVisualState = TaskVisualState.IDLE,
+    // Global MT Manager-style loading dialog & non-blocking in-app notifications
+    val progressDialog: MtProgressState? = null,
+    val notices: List<InAppNotice> = emptyList()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -140,13 +147,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
+    private var noticeSeq = 0L
+    private var bootstrapped = false
+
+    fun showProgress(title: String, message: String, progress: Float? = null, processed: Int = 0, total: Int = 0) {
+        _uiState.update {
+            it.copy(progressDialog = MtProgressState(title, message, progress, processed, total))
+        }
+        val pct = progress?.let { p -> (p * 100f).toInt().coerceIn(0, 100) }
+        AppNotificationHelper.showProgress(getApplication(), title, message, pct)
+    }
+
+    fun hideProgress() {
+        _uiState.update { it.copy(progressDialog = null) }
+        AppNotificationHelper.dismissProgress(getApplication())
+    }
+
+    fun postNotice(title: String, message: String, kind: InAppNoticeKind = InAppNoticeKind.INFO, sendSystem: Boolean = false) {
+        val id = ++noticeSeq
+        _uiState.update { st ->
+            st.copy(notices = (st.notices + InAppNotice(id, title, message, kind)).takeLast(4))
+        }
+        if (sendSystem && (kind == InAppNoticeKind.SUCCESS || kind == InAppNoticeKind.ERROR || kind == InAppNoticeKind.WARNING)) {
+            AppNotificationHelper.showResult(getApplication(), title, message, kind == InAppNoticeKind.SUCCESS)
+        }
+    }
+
+    fun dismissNotice(id: Long) {
+        _uiState.update { st -> st.copy(notices = st.notices.filterNot { it.id == id }) }
+    }
+
     val apkSplitSuite = ApkSplitSuiteController(
         app = application,
         scope = viewModelScope,
         workspaceRepo = workspaceRepo,
         getPrefs = { preferences.value },
-        onPopup = { popup -> _uiState.update { it.copy(glassPopup = popup) } },
-        onTaskState = { st -> _uiState.update { it.copy(taskState = st) } },
+        onPopup = { popup ->
+            _uiState.update { it.copy(glassPopup = popup) }
+            val kind = when (popup.taskState) {
+                TaskVisualState.SUCCESS -> InAppNoticeKind.SUCCESS
+                TaskVisualState.WARNING_FAIL -> InAppNoticeKind.ERROR
+                else -> InAppNoticeKind.INFO
+            }
+            postNotice(popup.title, popup.message, kind, sendSystem = kind != InAppNoticeKind.INFO)
+        },
+        onTaskState = { st ->
+            _uiState.update { it.copy(taskState = st) }
+            if (st != TaskVisualState.RUNNING) hideProgress()
+        },
         onRefreshPanes = { refreshBothPanes() }
     )
 
@@ -155,13 +203,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scope = viewModelScope,
         workspaceRepo = workspaceRepo,
         getPrefs = { preferences.value },
-        onPopup = { popup -> _uiState.update { it.copy(glassPopup = popup) } },
-        onTaskState = { st -> _uiState.update { it.copy(taskState = st) } },
+        onPopup = { popup ->
+            _uiState.update { it.copy(glassPopup = popup) }
+            val kind = when (popup.taskState) {
+                TaskVisualState.SUCCESS -> InAppNoticeKind.SUCCESS
+                TaskVisualState.WARNING_FAIL -> InAppNoticeKind.ERROR
+                else -> InAppNoticeKind.INFO
+            }
+            postNotice(popup.title, popup.message, kind, sendSystem = kind != InAppNoticeKind.INFO)
+        },
+        onTaskState = { st ->
+            _uiState.update { it.copy(taskState = st) }
+            if (st != TaskVisualState.RUNNING) hideProgress()
+        },
         onRefreshPanes = { refreshBothPanes() },
-        onShowScanReport = { report -> apkSplitSuite.showDiagnosticReport(report) }
+        onShowScanReport = { report -> apkSplitSuite.showDiagnosticReport(report) },
+        onProgress = { state ->
+            if (state == null) hideProgress()
+            else {
+                _uiState.update { it.copy(progressDialog = state) }
+                val pct = state.progress?.let { p -> (p * 100f).toInt().coerceIn(0, 100) }
+                AppNotificationHelper.showProgress(getApplication(), state.title, state.message, pct)
+            }
+        },
+        onNotice = { title, message, kind -> postNotice(title, message, kind) },
+        getActivePane = { _uiState.value.activePane }
     )
 
     init {
+        AppNotificationHelper.ensureChannel(application)
         InstallResultReceiver.setStatusCallback { success, message ->
             viewModelScope.launch {
                 val state = if (success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
@@ -175,6 +245,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     )
                 }
+                postNotice(
+                    if (success) "PackageInstaller" else "Install Failed",
+                    message,
+                    if (success) InAppNoticeKind.SUCCESS else InAppNoticeKind.ERROR,
+                    sendSystem = true
+                )
                 workspaceRepo.logOperation(
                     "INSTALL",
                     if (success) "System PackageInstaller" else "Install Failed",
@@ -187,7 +263,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         bootstrapEnvironment()
     }
 
+    fun onHostResume() {
+        if (!bootstrapped) {
+            bootstrapEnvironment()
+            return
+        }
+        // Lightweight permission check on resume without re-scanning all apps/files
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val perm = withContext(Dispatchers.IO) { WorkspaceStorageEngine.hasAllFilesPermission(ctx) }
+            if (perm != _uiState.value.hasAllFilesAccess) {
+                refreshPermissionAndWorkspace()
+            }
+        }
+    }
+
     fun bootstrapEnvironment() {
+        bootstrapped = true
         viewModelScope.launch {
             val prefs = prefsRepo.preferencesFlow.first()
             val ctx = getApplication<Application>()
@@ -415,8 +507,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val prefs = preferences.value
         viewModelScope.launch {
             _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            val total = req.sourcePaths.size
+            val verbTitle = if (req.isMove) "Moving Files" else "Copying Files"
+            showProgress(verbTitle, "Preparing $total item(s)...", 0f, 0, total)
             val results = withContext(Dispatchers.IO) {
-                req.sourcePaths.map { src ->
+                req.sourcePaths.mapIndexed { idx, src ->
+                    val name = File(src).name
+                    showProgress(verbTitle, name, idx.toFloat() / total.coerceAtLeast(1), idx, total)
                     if (req.isMove) {
                         WorkspaceStorageEngine.moveFileOrDirectory(src, req.lockedDestDir, prefs.preserveFileTimestamp, prefs.createBakBackup)
                     } else {
@@ -424,6 +521,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+            hideProgress()
             val ok = results.all { it.success }
             val verb = if (req.isMove) "Moved" else "Copied"
             val msg = if (ok) {
@@ -457,6 +555,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val prefs = preferences.value
         viewModelScope.launch {
             _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            showProgress("Deleting Items", "Moving ${selected.size} item(s) to .recycle/...")
             val results = withContext(Dispatchers.IO) {
                 selected.map {
                     WorkspaceStorageEngine.deleteFileOrMoveToRecycle(
@@ -467,6 +566,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+            hideProgress()
             val ok = results.all { it.success }
             val msg = if (ok) "Moved ${results.size} item(s) to .recycle/" else results.first { !it.success }.message
             finishTask("DELETE", "Delete / Recycle", "", ok, msg, results.map { it.message })
@@ -653,9 +753,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun inspectApk(apkPath: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            showProgress("Inspecting APK", "Analyzing ${File(apkPath).name}...")
             val (report, listing) = withContext(Dispatchers.IO) {
                 ZipArchiveEngine.inspectApkFull(apkPath) to ZipArchiveEngine.listArchiveEntries(apkPath)
             }
+            hideProgress()
             _uiState.update {
                 it.copy(
                     taskState = if (report.valid) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
@@ -742,6 +844,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            showProgress("Signing APK", "Signing ${File(apkPath).name} (${scheme.label})...")
             val start = System.currentTimeMillis()
             val (res, scanReport) = withContext(Dispatchers.IO) {
                 val sr = ApkSignerEngine.signApk(
@@ -759,6 +862,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 sr to scan
             }
+            hideProgress()
             _uiState.update { it.copy(taskState = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL) }
             apkSplitSuite.showDiagnosticReport(scanReport)
             workspaceRepo.logOperation(
@@ -786,9 +890,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     apkSplitSegment = if (switchToTab) 0 else it.apkSplitSegment
                 )
             }
+            showProgress("Analyzing Split APK", "Scanning ${paths.size} package(s)...")
             val analysis = withContext(Dispatchers.IO) {
                 ApkSplitMerger.analyzeInputs(paths, tempDir)
             }
+            hideProgress()
             val defaultIds = analysis.splits.filter { it.selectedByDefault }.map { it.id }.toSet()
             val outName = if (analysis.detectedPackage.isNotEmpty()) {
                 "${analysis.detectedPackage}_merged.apk"
@@ -1087,6 +1193,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val prefs = preferences.value
         viewModelScope.launch {
             _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            showProgress("Installing Package", "Installing $displayTitle...")
             val outcome = withContext(Dispatchers.IO) {
                 RootAndInstallerEngine.installPackageWithPriority(
                     ctx,
@@ -1095,6 +1202,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     prefs.apkVerificationBeforeInstall
                 )
             }
+            hideProgress()
             val state = if (outcome.launchedOrSucceeded) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
             _uiState.update {
                 it.copy(
@@ -1217,7 +1325,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(taskState = TaskVisualState.RUNNING) }
+            showProgress(title, "Processing...")
             val res = withContext(Dispatchers.IO) { block() }
+            hideProgress()
             finishTask(opType, title, res.outputPath, res.success, res.message)
             refreshBothPanes()
         }
@@ -1244,6 +1354,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        postNotice(
+            title = title,
+            message = message,
+            kind = if (success) InAppNoticeKind.SUCCESS else InAppNoticeKind.ERROR,
+            sendSystem = true
+        )
         workspaceRepo.logOperation(
             opType,
             title,

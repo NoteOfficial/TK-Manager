@@ -180,6 +180,47 @@ public final class SmaliDexEngine {
 
     private SmaliDexEngine() {}
 
+    private static volatile long sCachedDexFingerprint = 0L;
+    private static volatile int sCachedDexLength = -1;
+    private static volatile int sCachedDexApi = -1;
+    private static volatile java.lang.ref.SoftReference<DexBackedDexFile> sCachedDexRef = null;
+    private static final Object DEX_CACHE_LOCK = new Object();
+
+    private static long computeQuickFingerprint(byte[] dexBytes) {
+        long h = dexBytes.length;
+        int sigOffset = Math.min(dexBytes.length, 32);
+        for (int i = 0; i < sigOffset; i++) {
+            h = h * 31L + (dexBytes[i] & 0xFF);
+        }
+        int step = Math.max(1, dexBytes.length / 64);
+        for (int i = 32; i < dexBytes.length; i += step) {
+            h = h * 131L + (dexBytes[i] & 0xFF);
+        }
+        return h;
+    }
+
+    private static DexBackedDexFile getOrParseDex(byte[] dexBytes, int apiLevel) throws Exception {
+        long fp = computeQuickFingerprint(dexBytes);
+        synchronized (DEX_CACHE_LOCK) {
+            DexBackedDexFile cached = sCachedDexRef != null ? sCachedDexRef.get() : null;
+            if (cached != null && sCachedDexLength == dexBytes.length
+                    && sCachedDexFingerprint == fp && sCachedDexApi == apiLevel) {
+                return cached;
+            }
+        }
+        DexBackedDexFile parsed = DexBackedDexFile.fromInputStream(
+                Opcodes.forApi(apiLevel),
+                new BufferedInputStream(new ByteArrayInputStream(dexBytes))
+        );
+        synchronized (DEX_CACHE_LOCK) {
+            sCachedDexFingerprint = fp;
+            sCachedDexLength = dexBytes.length;
+            sCachedDexApi = apiLevel;
+            sCachedDexRef = new java.lang.ref.SoftReference<>(parsed);
+        }
+        return parsed;
+    }
+
     public static int apiLevelForDexVersion(String dexVer) {
         if ("035".equals(dexVer)) return 21;
         if ("037".equals(dexVer)) return 24;
@@ -195,11 +236,8 @@ public final class SmaliDexEngine {
         }
         try {
             String ver = new String(dexBytes, 4, 3, StandardCharsets.US_ASCII);
-            DexBackedDexFile dex = DexBackedDexFile.fromInputStream(
-                    Opcodes.forApi(apiLevelForDexVersion(ver)),
-                    new BufferedInputStream(new ByteArrayInputStream(dexBytes))
-            );
-            List<DexClassInfo> classList = new ArrayList<>();
+            DexBackedDexFile dex = getOrParseDex(dexBytes, apiLevelForDexVersion(ver));
+            List<DexClassInfo> classList = new ArrayList<>(dex.getClassSection().size());
             for (ClassDef cd : dex.getClasses()) {
                 String desc = cd.getType();
                 String clean = desc.startsWith("L") && desc.endsWith(";")
@@ -215,9 +253,9 @@ public final class SmaliDexEngine {
             }
             classList.sort((a, b) -> a.descriptor.compareToIgnoreCase(b.descriptor));
 
-            List<String> strings = new ArrayList<>();
             int strSectionCount = dex.getStringSection().size();
-            int limit = Math.min(strSectionCount, 15000);
+            int limit = Math.min(strSectionCount, 10000);
+            List<String> strings = new ArrayList<>(limit);
             for (int i = 0; i < limit; i++) {
                 strings.add(dex.getStringSection().get(i));
             }
@@ -250,12 +288,10 @@ public final class SmaliDexEngine {
 
     public static String disassembleClassToSmali(byte[] dexBytes, String classDescriptor, CompilationOpts opts) {
         try {
-            DexBackedDexFile dex = DexBackedDexFile.fromInputStream(
-                    Opcodes.forApi(opts != null ? opts.apiLevel : 28),
-                    new BufferedInputStream(new ByteArrayInputStream(dexBytes))
-            );
+            int api = opts != null ? opts.apiLevel : 28;
+            DexBackedDexFile dex = getOrParseDex(dexBytes, api);
             BaksmaliOptions bOpts = new BaksmaliOptions();
-            bOpts.apiLevel = opts != null ? opts.apiLevel : 28;
+            bOpts.apiLevel = api;
             bOpts.parameterRegisters = true;
             bOpts.localsDirective = true;
             bOpts.debugInfo = opts == null || !opts.stripLine;

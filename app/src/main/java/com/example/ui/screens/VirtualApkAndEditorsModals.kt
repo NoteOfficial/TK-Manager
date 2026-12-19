@@ -72,7 +72,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import kotlinx.coroutines.launch
+import java.util.regex.Pattern
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -447,10 +455,16 @@ fun DexEditorPlusModal(
     onDismissMultiDex: () -> Unit = {},
     onClearSearchResults: () -> Unit = {},
     onDeleteSearchHistory: (String) -> Unit = {},
-    onOpenPreferences: () -> Unit = {}
+    onOpenPreferences: () -> Unit = {},
+    onBackupDex: () -> Unit = {},
+    onSaveAsProject: () -> Unit = {}
 ) {
     val extras = LocalNeonExtras.current
     val clipboard = LocalClipboardManager.current
+    val density = LocalDensity.current
+    val smaliScope = rememberCoroutineScope()
+    val smaliVerticalScroll = rememberScrollState()
+    var smaliHighlightedLine by remember(state.activeSmaliIndex) { mutableIntStateOf(-1) }
     val model = state.modelInfo
     val methodCount = model?.methodCount ?: 0
     val methodRatio = (methodCount.toFloat() / SmaliDexEngine.DEX_METHOD_LIMIT.toFloat()).coerceIn(0f, 1f)
@@ -478,6 +492,26 @@ fun DexEditorPlusModal(
     var showReplaceInfoPopup by remember { mutableStateOf(false) }
     val smaliUndoStack = remember(state.activeSmaliIndex) { mutableStateListOf<String>() }
     val smaliRedoStack = remember(state.activeSmaliIndex) { mutableStateListOf<String>() }
+    val smaliHighlighter = remember(extras) {
+        SmaliSyntaxHighlightTransformation(
+            directiveColor = extras.warningGlow,
+            registerColor = extras.secondaryGlow,
+            stringColor = extras.successGlow,
+            commentColor = extras.textMuted,
+            typeColor = extras.primaryGlow,
+            labelColor = Color(0xFFFF8A65)
+        )
+    }
+
+    fun scrollToSmaliLine(lineNumber: Int) {
+        val target = lineNumber.coerceAtLeast(1)
+        smaliHighlightedLine = target
+        val pxPerLine = with(density) { 18.sp.toPx() }
+        val offsetPx = ((target - 3).coerceAtLeast(0) * pxPerLine).toInt()
+        smaliScope.launch {
+            smaliVerticalScroll.animateScrollTo(offsetPx)
+        }
+    }
 
     Dialog(onDismissRequest = { showExitConfirmDialog = true }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = { showExitConfirmDialog = true })
@@ -529,10 +563,10 @@ fun DexEditorPlusModal(
                             Icon(Icons.Filled.MoreVert, contentDescription = "DEX Menu", tint = extras.textPrimary)
                         }
                         DropdownMenu(expanded = showDexOverflowMenu, onDismissRequest = { showDexOverflowMenu = false }) {
-                            DropdownMenuItem(text = { Text("Save as Project") }, onClick = { showDexOverflowMenu = false; onSaveAndExit() })
+                            DropdownMenuItem(text = { Text("Save as Project") }, onClick = { showDexOverflowMenu = false; onSaveAsProject() })
                             DropdownMenuItem(text = { Text("Select dex") }, onClick = { showDexOverflowMenu = false; onOpenMultiDexPicker() })
                             DropdownMenuItem(text = { Text("Compilation options") }, onClick = { showDexOverflowMenu = false; showCompileOpts = !showCompileOpts })
-                            DropdownMenuItem(text = { Text("Backup") }, onClick = { showDexOverflowMenu = false; onSaveAndExit() })
+                            DropdownMenuItem(text = { Text("Backup") }, onClick = { showDexOverflowMenu = false; onBackupDex() })
                             DropdownMenuItem(text = { Text("Preferences") }, onClick = { showDexOverflowMenu = false; onOpenPreferences() })
                             DropdownMenuItem(text = { Text("Exit") }, onClick = { showDexOverflowMenu = false; showExitConfirmDialog = true })
                         }
@@ -546,26 +580,6 @@ fun DexEditorPlusModal(
                     trackColor = extras.surfaceElevated,
                     modifier = Modifier.fillMaxWidth().height(3.dp)
                 )
-
-                // MultiDex Switcher Strip
-                if (state.availableDexEntries.size > 1) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(extras.surfaceElevated)
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        state.availableDexEntries.forEach { dexName ->
-                            FilterChip(
-                                selected = dexName == state.activeDexEntry,
-                                onClick = { onSwitchDex(dexName) },
-                                label = { Text(dexName, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                }
 
                 // Compilation Options Panel
                 if (showCompileOpts) {
@@ -763,13 +777,13 @@ fun DexEditorPlusModal(
                         }
                     }
 
-                    // Smali Line-Numbered Editor
+                    // Smali Line-Numbered Editor with Syntax Highlighting & Current-Line Highlight
                     val lines = remember(activeTab.smaliContent) { activeTab.smaliContent.split('\n') }
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(smaliVerticalScroll)
                     ) {
                         Column(
                             modifier = Modifier
@@ -778,14 +792,19 @@ fun DexEditorPlusModal(
                                 .padding(vertical = 8.dp, horizontal = 4.dp)
                         ) {
                             for (i in 1..lines.size.coerceAtMost(6000)) {
+                                val isLineHi = i == smaliHighlightedLine
                                 Text(
                                     text = i.toString(),
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 10.5.sp,
                                     lineHeight = 18.sp,
-                                    color = extras.textMuted,
+                                    fontWeight = if (isLineHi) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isLineHi) extras.primaryGlow else extras.textMuted,
                                     textAlign = TextAlign.End,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(if (isLineHi) extras.primaryGlow.copy(alpha = 0.22f) else Color.Transparent)
+                                        .clickable { smaliHighlightedLine = i }
                                 )
                             }
                         }
@@ -806,6 +825,7 @@ fun DexEditorPlusModal(
                                     }
                                 },
                                 readOnly = smaliReadOnly,
+                                visualTransformation = smaliHighlighter,
                                 textStyle = TextStyle(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 12.sp,
@@ -1244,7 +1264,10 @@ fun DexEditorPlusModal(
         DexNavigationPopupDialog(
             classDescriptor = activeTab.classDescriptor,
             smaliContent = activeTab.smaliContent,
-            onJumpToLine = { /* jump acknowledged via member menu */ },
+            onJumpToLine = { line ->
+                showSmaliNavPopup = false
+                scrollToSmaliLine(line)
+            },
             onOpenMemberMenu = { sym ->
                 showSmaliNavPopup = false
                 activeMemberMenuSymbol = sym
@@ -1258,7 +1281,10 @@ fun DexEditorPlusModal(
     activeMemberMenuSymbol?.let { sym ->
         DexMemberActionMenuDialog(
             symbol = sym,
-            onJumpToLine = { },
+            onJumpToLine = { line ->
+                activeMemberMenuSymbol = null
+                scrollToSmaliLine(line)
+            },
             onDismiss = { activeMemberMenuSymbol = null }
         )
     }
@@ -1278,7 +1304,11 @@ fun DexEditorPlusModal(
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { smaliShowJumpDialog = false }) { Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold) }
-                TextButton(onClick = { smaliShowJumpDialog = false }) { Text("OK", color = extras.primaryGlow, fontWeight = FontWeight.Bold) }
+                TextButton(onClick = {
+                    val target = smaliJumpInput.toIntOrNull() ?: 1
+                    smaliShowJumpDialog = false
+                    scrollToSmaliLine(target)
+                }) { Text("OK", color = extras.primaryGlow, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -1558,4 +1588,34 @@ private fun MtFunctionRow(
 @Composable
 private fun StripOptChip(label: String, checked: Boolean, onToggle: () -> Unit) {
     FilterChip(selected = checked, onClick = onToggle, label = { Text(label, fontSize = 11.sp) })
+}
+
+private class SmaliSyntaxHighlightTransformation(
+    private val directiveColor: Color,
+    private val registerColor: Color,
+    private val stringColor: Color,
+    private val commentColor: Color,
+    private val typeColor: Color,
+    private val labelColor: Color
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        if (raw.length > 65_000) return TransformedText(text, OffsetMapping.Identity)
+        val builder = AnnotatedString.Builder(raw)
+        fun apply(regex: String, style: SpanStyle, limit: Int = 1800) {
+            val m = Pattern.compile(regex, Pattern.MULTILINE).matcher(raw)
+            var count = 0
+            while (m.find() && count < limit) {
+                builder.addStyle(style, m.start(), m.end())
+                count++
+            }
+        }
+        apply("\\.(class|super|source|implements|annotation|end annotation|field|end field|method|end method|locals|registers|line|param|end param|prologue|local|end local|restart local|catch|catchall|packed-switch|sparse-switch|array-data)\\b", SpanStyle(color = directiveColor, fontWeight = FontWeight.Bold))
+        apply("\\b[vp][0-9]+\\b", SpanStyle(color = registerColor))
+        apply("L[A-Za-z0-9_$/]+;", SpanStyle(color = typeColor))
+        apply(":(?:cond|goto|try_start|try_end|catch|catchall|pswitch|sswitch|array)_[A-Za-z0-9_]+", SpanStyle(color = labelColor))
+        apply("\"[^\"]*\"", SpanStyle(color = stringColor))
+        apply("#.*$", SpanStyle(color = commentColor))
+        return TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
+    }
 }

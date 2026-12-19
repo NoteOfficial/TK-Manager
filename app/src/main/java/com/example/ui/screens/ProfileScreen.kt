@@ -28,10 +28,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -47,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +81,7 @@ import com.example.data.ThemeMode
 import com.example.i18n.AppStrings
 import com.example.ui.components.DexLogoRendererSlot
 import com.example.ui.components.Neon3DCard
+import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.NeonSegmentBar
 import com.example.ui.theme.BlueBg
 import com.example.ui.theme.BluePrimary
@@ -113,6 +119,7 @@ fun ProfileScreen(
     val extras = LocalNeonExtras.current
     val context = LocalContext.current
     var selectedSection by remember { mutableIntStateOf(0) } // 0=History, 1=Theme, 2=Tutorial, 3=Customize
+    var activeInfoDialog by remember { mutableStateOf<String?>(null) } // "ABOUT" | "DEV" | "SECURITY"
 
     LazyColumn(
         modifier = Modifier
@@ -246,6 +253,72 @@ fun ProfileScreen(
             )
         }
 
+        // 3 Quick Info Section Buttons: About, Developer info, Security info
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = { activeInfoDialog = "ABOUT" },
+                    shape = RoundedCornerShape(12.dp),
+                    color = extras.surfaceElevated,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .border(1.dp, extras.border, RoundedCornerShape(12.dp))
+                        .testTag("profile_about_btn")
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    ) {
+                        Icon(Icons.Filled.Info, contentDescription = "About", tint = extras.primaryGlow, modifier = Modifier.size(18.dp))
+                        Text("About", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Surface(
+                    onClick = { activeInfoDialog = "DEV" },
+                    shape = RoundedCornerShape(12.dp),
+                    color = extras.surfaceElevated,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .border(1.dp, extras.border, RoundedCornerShape(12.dp))
+                        .testTag("profile_dev_info_btn")
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    ) {
+                        Icon(Icons.Filled.Person, contentDescription = "Developer info", tint = extras.secondaryGlow, modifier = Modifier.size(18.dp))
+                        Text("Developer info", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Surface(
+                    onClick = { activeInfoDialog = "SECURITY" },
+                    shape = RoundedCornerShape(12.dp),
+                    color = extras.surfaceElevated,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .border(1.dp, extras.border, RoundedCornerShape(12.dp))
+                        .testTag("profile_security_info_btn")
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    ) {
+                        Icon(Icons.Filled.VerifiedUser, contentDescription = "Security info", tint = extras.successGlow, modifier = Modifier.size(18.dp))
+                        Text("Security info", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+
         // 4 Sections Segment Selector
         item {
             NeonSegmentBar(
@@ -330,6 +403,12 @@ fun ProfileScreen(
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
     }
+
+    ProfileInfoDialogHost(
+        activeInfoDialog = activeInfoDialog,
+        strings = strings,
+        onDismiss = { activeInfoDialog = null }
+    )
 }
 
 @Composable
@@ -635,5 +714,80 @@ private fun SliderRow(
                 activeTrackColor = extras.primaryGlow
             )
         )
+    }
+}
+
+@Composable
+private fun ProfileInfoDialogHost(
+    activeInfoDialog: String?,
+    strings: AppStrings,
+    onDismiss: () -> Unit
+) {
+    if (activeInfoDialog == null) return
+    val extras = LocalNeonExtras.current
+    val title = when (activeInfoDialog) {
+        "ABOUT" -> "About ApkSplit dev"
+        "DEV" -> "Developer Info"
+        else -> "Security & Privacy Info"
+    }
+    Neon3DGlassDialog(title = title, onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (activeInfoDialog) {
+                "ABOUT" -> {
+                    Text("ApkSplit dev • v1.1.0", fontWeight = FontWeight.Bold, color = extras.primaryGlow, fontSize = 13.5.sp)
+                    Text(
+                        "Dual-pane Android file manager, binary AntiSplit merger, DEX/Smali editor, ARSC string editor, and real apksig V1/V2/V3 APK signer.\n\n" +
+                        "Architecture: Hybrid Kotlin/Jetpack Compose UI + pure Java binary engines executing off the main thread.\n" +
+                        "Supported Signing Keys: Default, TK OFFICIAL.\n" +
+                        "Install Priority: Root (su) > System Installer (PackageInstaller / FileProvider).",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = extras.textPrimary
+                    )
+                }
+                "DEV" -> {
+                    Text(strings.devName, fontWeight = FontWeight.Bold, color = extras.primaryGlow, fontSize = 14.sp)
+                    Text(strings.devRole, fontSize = 12.sp, color = extras.secondaryGlow)
+                    Text(
+                        "Email (locked): $IMMUTABLE_DEV_EMAIL\n" +
+                        "Telegram (locked): $IMMUTABLE_DEV_TELEGRAM\n\n" +
+                        "Package: com.tkofficialdev.apksplitdev\n" +
+                        "Contact coordinates are compiled directly into the app and cannot be modified at runtime.",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = extras.textPrimary
+                    )
+                }
+                else -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.Security, contentDescription = null, tint = extras.successGlow, modifier = Modifier.size(18.dp))
+                        Text("Local-Only Processing • Zero Telemetry", fontWeight = FontWeight.Bold, color = extras.successGlow, fontSize = 12.5.sp)
+                    }
+                    Text(
+                        "• All APK inspection, AntiSplit merging, DEX/Smali editing, ARSC rewriting, and apksig signing run strictly on-device.\n" +
+                        "• Cleartext outbound traffic is disabled (usesCleartextTraffic=false).\n" +
+                        "• App backup is disabled (allowBackup=false) and internal receivers/providers are non-exported.\n" +
+                        "• No dynamic code loading (.dex/.jar/.so) from external sources.\n" +
+                        "• Atomic Temp/ staging, .bak rollback backups, and signature verification after signing.\n\n" +
+                        "Permissions Used:\n" +
+                        "• All-Files Access: Required to manage /storage/emulated/0/TK Managerv0/ workspace.\n" +
+                        "• Install Unknown Apps: Required to install merged/signed APKs via Android PackageInstaller.\n" +
+                        "• Query All Packages: Required to list installed apps for AntiSplit / extraction.\n" +
+                        "• Notifications (Android 13+): Optional progress alerts for long-running tasks.",
+                        fontSize = 11.5.sp,
+                        lineHeight = 17.sp,
+                        color = extras.textPrimary
+                    )
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow)
+                ) {
+                    Text("Close", color = extras.background, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 }

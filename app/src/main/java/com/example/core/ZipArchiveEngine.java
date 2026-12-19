@@ -652,4 +652,57 @@ public final class ZipArchiveEngine {
                     null, null, Collections.emptyList(), null, null, Collections.emptyList(), 0);
         }
     }
+
+    public static ApkFullReport inspectApkQuickInfo(String apkPath) {
+        File file = new File(apkPath);
+        if (!file.exists() || !file.isFile()) {
+            return new ApkFullReport(false, "APK file does not exist", apkPath, 0L, null, null,
+                    Collections.emptyList(), null, null, Collections.emptyList(), 0);
+        }
+        try (ZipFile zf = new ZipFile(file)) {
+            int totalEntries = zf.size();
+            List<String> dexFiles = new ArrayList<>();
+            List<String> abiLibs = new ArrayList<>();
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                String name = e.getName();
+                if (name.matches("classes[0-9]*\\.dex")) {
+                    dexFiles.add(name);
+                } else if (name.startsWith("lib/") && !e.isDirectory()) {
+                    String[] parts = name.split("/");
+                    if (parts.length >= 2 && !abiLibs.contains(parts[1])) {
+                        abiLibs.add(parts[1]);
+                    }
+                }
+            }
+            Collections.sort(dexFiles);
+            Collections.sort(abiLibs);
+
+            AxmlParser.ParsedManifest manifest = null;
+            ZipEntry manifestEntry = zf.getEntry("AndroidManifest.xml");
+            if (manifestEntry != null) {
+                byte[] bytes = readArchiveEntryBytes(apkPath, "AndroidManifest.xml", 4 * 1024 * 1024);
+                manifest = AxmlParser.parse(bytes);
+            }
+
+            ApkSignerEngine.SignatureInfo sig = ApkSignerEngine.inspectSignature(apkPath);
+            return new ApkFullReport(
+                    true,
+                    "",
+                    apkPath,
+                    file.length(),
+                    manifest,
+                    sig,
+                    dexFiles,
+                    null,
+                    null,
+                    abiLibs,
+                    totalEntries
+            );
+        } catch (Exception e) {
+            return new ApkFullReport(false, "APK quick inspect error: " + e.getMessage(), apkPath, file.length(),
+                    null, null, Collections.emptyList(), null, null, Collections.emptyList(), 0);
+        }
+    }
 }

@@ -77,7 +77,7 @@ class CoreEnginesUnitTest {
 
         val keystoreDir = tempFolder.newFolder("keystore")
         val profiles = ApkSignerEngine.listKeyProfiles(keystoreDir.absolutePath)
-        assertEquals(listOf("Default", "Mr TK*", "Mr TK", "TK OFFICIAL*", "TK OFFICIAL"), profiles.map { it.displayName })
+        assertEquals(listOf("Default", "TK OFFICIAL"), profiles.map { it.displayName })
 
         val signedAll = File(tempFolder.root, "signed_v123.apk")
         val resAll = ApkSignerEngine.signApk(
@@ -85,11 +85,11 @@ class CoreEnginesUnitTest {
             signedAll.absolutePath,
             keystoreDir.absolutePath,
             ApkSignerEngine.SignScheme.V1_V2_V3,
-            "mr_tk_star"
+            "default"
         )
         assertTrue(resAll.message, resAll.success)
         assertTrue(resAll.verifiedAfterSign)
-        assertEquals("Mr TK*", resAll.keyProfileName)
+        assertEquals("Default", resAll.keyProfileName)
 
         val sigInfo = ApkSignerEngine.inspectSignature(signedAll.absolutePath)
         val entriesDebug = ZipArchiveEngine.listArchiveEntries(signedAll.absolutePath).entries.map { it.name }
@@ -109,14 +109,13 @@ class CoreEnginesUnitTest {
             "tk_official"
         )
         assertTrue(resV2.message, resV2.success)
+        assertEquals("TK OFFICIAL", resV2.keyProfileName)
         val infoV2 = ApkSignerEngine.inspectSignature(signedV2Only.absolutePath)
         assertFalse(infoV2.hasV1)
         assertTrue(infoV2.hasV2)
 
-        val customRes = ApkSignerEngine.createCustomKeyProfile(keystoreDir.absolutePath, "ReleaseTest", "Tester", "TK", "BD", 10)
-        assertTrue(customRes.message, customRes.success)
         val updatedProfiles = ApkSignerEngine.listKeyProfiles(keystoreDir.absolutePath)
-        assertTrue(updatedProfiles.any { it.displayName == "ReleaseTest" && !it.builtIn })
+        assertEquals(listOf("Default", "TK OFFICIAL"), updatedProfiles.map { it.displayName })
     }
 
     @Test

@@ -850,14 +850,18 @@ fun MultiBufferTextEditorOverlay(
                             .padding(vertical = 8.dp, horizontal = 4.dp)
                     ) {
                         for (i in 1..lines.size.coerceAtMost(8000)) {
+                            val isCurrent = i == lineNum
                             Text(
                                 text = i.toString(),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
                                 lineHeight = 19.sp,
-                                color = if (i == lineNum) extras.primaryGlow else extras.textMuted,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isCurrent) extras.primaryGlow else extras.textMuted,
                                 textAlign = TextAlign.End,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (isCurrent) extras.primaryGlow.copy(alpha = 0.22f) else Color.Transparent)
                             )
                         }
                     }
