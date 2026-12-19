@@ -30,12 +30,19 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
@@ -46,6 +53,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,6 +68,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,8 +87,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.example.core.ApkSignerEngine
 import com.example.core.SmaliDexEngine
+import com.example.ui.components.ApkFileBadgeIcon
+import com.example.ui.components.ApkIconLoader
+import com.example.ui.components.MtDexIcon
+import com.example.ui.components.MtFolderIcon
 import com.example.ui.components.Neon3DCard
 import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.NeonSegmentBar
@@ -104,7 +124,10 @@ fun VirtualApkBrowserModal(
     onOpenManifest: (String) -> Unit,
     onOpenDexPrompt: (String, String) -> Unit,
     onOpenArscPrompt: (String) -> Unit,
-    onOpenEntryBuffer: (String, String) -> Unit
+    onOpenEntryBuffer: (String, String) -> Unit,
+    onOpenXmlPrompt: (apkPath: String, entryName: String) -> Unit = { a, e ->
+        if (e == "AndroidManifest.xml") onOpenManifest(a) else onOpenEntryBuffer(a, e)
+    }
 ) {
     val extras = LocalNeonExtras.current
     val context = LocalContext.current
@@ -155,11 +178,26 @@ fun VirtualApkBrowserModal(
                             onNavigateFolder(if (parent.isEmpty()) "" else "$parent/")
                         } else onClose()
                     }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = extras.primaryGlow)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = extras.textPrimary)
                     }
+                    val apkFile = remember(state.apkPath) { File(state.apkPath) }
+                    ApkFileBadgeIcon(
+                        filePath = state.apkPath,
+                        fileSize = apkFile.length(),
+                        lastModified = apkFile.lastModified(),
+                        isSplitBundle = false,
+                        sizeDp = 30.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(File(state.apkPath).name, style = MaterialTheme.typography.titleMedium, color = extras.textPrimary, maxLines = 1)
-                        Text("/$prefix", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = extras.primaryGlow)
+                        Text(apkFile.name + "/", style = MaterialTheme.typography.titleMedium, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "/${prefix}  •  Folders: ${folderNames.size}  Files: ${directFiles.size}",
+                            fontSize = 10.5.sp,
+                            color = extras.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -201,24 +239,45 @@ fun VirtualApkBrowserModal(
                 HorizontalDivider(color = extras.border)
 
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    if (prefix.isNotEmpty()) {
+                        item(key = "vapk_up") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .clickable {
+                                        val parent = prefix.dropLast(1).substringBeforeLast('/', "")
+                                        onNavigateFolder(if (parent.isEmpty()) "" else "$parent/")
+                                    }
+                                    .padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                MtFolderIcon(color = Color(0xFF9EA6B2), sizeDp = 28.dp)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text("..", fontWeight = FontWeight.SemiBold, color = extras.textPrimary, fontSize = 14.sp)
+                            }
+                            HorizontalDivider(color = extras.border.copy(alpha = 0.25f), thickness = 0.5.dp)
+                        }
+                    }
                     items(folderNames, key = { "dir_$it" }) { folder ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .height(48.dp)
                                 .clickable { onNavigateFolder(prefix + folder) }
-                                .padding(horizontal = 16.dp),
+                                .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Folder, contentDescription = null, tint = extras.secondaryGlow, modifier = Modifier.size(22.dp))
+                            MtFolderIcon(color = Color(0xFF9EA6B2), sizeDp = 28.dp)
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text(folder.dropLast(1), fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
+                            Text(folder.dropLast(1), fontWeight = FontWeight.Medium, color = extras.textPrimary, fontSize = 13.5.sp)
                         }
-                        HorizontalDivider(color = extras.border.copy(alpha = 0.3f))
+                        HorizontalDivider(color = extras.border.copy(alpha = 0.25f), thickness = 0.5.dp)
                     }
                     items(directFiles, key = { it.name }) { entry ->
                         val shortName = entry.name.removePrefix(prefix)
                         val isUpdatedDex = entry.name in state.updatedDexEntries
+                        val isDex = entry.name.matches(Regex("classes[0-9]*\\.dex"))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -226,23 +285,26 @@ fun VirtualApkBrowserModal(
                                 .background(if (isUpdatedDex) extras.successGlow.copy(alpha = 0.14f) else extras.background)
                                 .clickable {
                                     when {
-                                        entry.name == "AndroidManifest.xml" -> onOpenManifest(state.apkPath)
-                                        entry.name.matches(Regex("classes[0-9]*\\.dex")) -> onOpenDexPrompt(state.apkPath, entry.name)
+                                        entry.name == "AndroidManifest.xml" || entry.name.endsWith(".xml", true) -> onOpenXmlPrompt(state.apkPath, entry.name)
+                                        isDex -> onOpenDexPrompt(state.apkPath, entry.name)
                                         entry.name == "resources.arsc" -> onOpenArscPrompt(state.apkPath)
                                         else -> onOpenEntryBuffer(state.apkPath, entry.name)
                                     }
                                 }
-                                .padding(horizontal = 16.dp),
+                                .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ProceduralBadge(letter = entry.badge, sizeDp = 28.dp)
+                            if (isDex) {
+                                MtDexIcon(sizeDp = 28.dp)
+                            } else {
+                                ProceduralBadge(letter = entry.badge, sizeDp = 28.dp)
+                            }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         shortName,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 12.5.sp,
+                                        fontSize = 13.sp,
                                         color = if (isUpdatedDex) extras.successGlow else extras.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -262,10 +324,10 @@ fun VirtualApkBrowserModal(
                                         }
                                     }
                                 }
-                                Text(Formatter.formatFileSize(context, entry.sizeBytes), fontSize = 11.sp, color = extras.textMuted)
+                                Text(ApkIconLoader.formatMtSize(entry.sizeBytes), fontSize = 11.sp, color = extras.textMuted)
                             }
                         }
-                        HorizontalDivider(color = extras.border.copy(alpha = 0.3f))
+                        HorizontalDivider(color = extras.border.copy(alpha = 0.25f), thickness = 0.5.dp)
                     }
                 }
             }
@@ -379,9 +441,16 @@ fun DexEditorPlusModal(
     onUpdateSignSettings: (ApkSignerEngine.SignScheme, String) -> Unit,
     keyProfiles: List<ApkSignerEngine.KeyProfile>,
     onSaveAndExit: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onOpenMultiDexPicker: () -> Unit = {},
+    onConfirmMultiDex: (Set<String>) -> Unit = {},
+    onDismissMultiDex: () -> Unit = {},
+    onClearSearchResults: () -> Unit = {},
+    onDeleteSearchHistory: (String) -> Unit = {},
+    onOpenPreferences: () -> Unit = {}
 ) {
     val extras = LocalNeonExtras.current
+    val clipboard = LocalClipboardManager.current
     val model = state.modelInfo
     val methodCount = model?.methodCount ?: 0
     val methodRatio = (methodCount.toFloat() / SmaliDexEngine.DEX_METHOD_LIMIT.toFloat()).coerceIn(0f, 1f)
@@ -390,6 +459,25 @@ fun DexEditorPlusModal(
     var showSignSettings by remember { mutableStateOf(false) }
     var showNewSearchDialog by remember { mutableStateOf(false) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
+    var showDexOverflowMenu by remember { mutableStateOf(false) }
+    var showSmaliOverflowMenu by remember { mutableStateOf(false) }
+    var showSmaliNavPopup by remember { mutableStateOf(false) }
+    var activeMemberMenuSymbol by remember { mutableStateOf<SmaliNavSymbol?>(null) }
+    var showSmaliInlineSearch by remember { mutableStateOf(false) }
+    var smaliSearchQuery by remember { mutableStateOf("") }
+    var smaliSoftWrap by remember { mutableStateOf(false) }
+    var smaliReadOnly by remember { mutableStateOf(false) }
+    var smaliShowJumpDialog by remember { mutableStateOf(false) }
+    var smaliJumpInput by remember { mutableStateOf("") }
+    var editStringTarget by remember { mutableStateOf<String?>(null) }
+    var showStringFilterDialog by remember { mutableStateOf(false) }
+    var strFilterQuery by remember { mutableStateOf("") }
+    var strFilterMatchCase by remember { mutableStateOf(false) }
+    var strFilterRegex by remember { mutableStateOf(false) }
+    var strFilterExact by remember { mutableStateOf(false) }
+    var showReplaceInfoPopup by remember { mutableStateOf(false) }
+    val smaliUndoStack = remember(state.activeSmaliIndex) { mutableStateListOf<String>() }
+    val smaliRedoStack = remember(state.activeSmaliIndex) { mutableStateListOf<String>() }
 
     Dialog(onDismissRequest = { showExitConfirmDialog = true }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = { showExitConfirmDialog = true })
@@ -412,23 +500,41 @@ fun DexEditorPlusModal(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { showExitConfirmDialog = true }, modifier = Modifier.testTag("dex_editor_back")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = extras.primaryGlow)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = extras.textPrimary)
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Dex Editor Plus • ${state.activeDexEntry}", style = MaterialTheme.typography.titleMedium, color = extras.textPrimary, maxLines = 1)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(enabled = state.availableDexEntries.size > 1) { onOpenMultiDexPicker() }
+                    ) {
+                        Text("Dex Editor plus", style = MaterialTheme.typography.titleMedium, color = extras.textPrimary, maxLines = 1)
                         Text(
-                            "DEX ${model?.dexVersion ?: "?"} • Methods: $methodCount / ${SmaliDexEngine.DEX_METHOD_LIMIT}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = if (methodCount > 62000) extras.warningGlow else extras.primaryGlow
+                            "${state.activeDexEntry} • DEX ${model?.dexVersion ?: "?"} • $methodCount / ${SmaliDexEngine.DEX_METHOD_LIMIT}",
+                            fontSize = 10.5.sp,
+                            color = if (methodCount > 62000) extras.warningGlow else extras.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(onClick = { showCompileOpts = !showCompileOpts }) {
-                        Icon(Icons.Filled.Build, contentDescription = "Compilation Options", tint = extras.secondaryGlow)
+                        Icon(Icons.Filled.Build, contentDescription = "Compilation Options", tint = extras.textPrimary)
                     }
                     if (state.activeSmaliIndex in state.openSmaliTabs.indices) {
                         IconButton(onClick = onCompileSmali, modifier = Modifier.testTag("dex_compile_btn")) {
                             Icon(Icons.Filled.Save, contentDescription = "Compile Smali", tint = extras.successGlow)
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { showDexOverflowMenu = true }, modifier = Modifier.testTag("dex_overflow_menu_btn")) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "DEX Menu", tint = extras.textPrimary)
+                        }
+                        DropdownMenu(expanded = showDexOverflowMenu, onDismissRequest = { showDexOverflowMenu = false }) {
+                            DropdownMenuItem(text = { Text("Save as Project") }, onClick = { showDexOverflowMenu = false; onSaveAndExit() })
+                            DropdownMenuItem(text = { Text("Select dex") }, onClick = { showDexOverflowMenu = false; onOpenMultiDexPicker() })
+                            DropdownMenuItem(text = { Text("Compilation options") }, onClick = { showDexOverflowMenu = false; showCompileOpts = !showCompileOpts })
+                            DropdownMenuItem(text = { Text("Backup") }, onClick = { showDexOverflowMenu = false; onSaveAndExit() })
+                            DropdownMenuItem(text = { Text("Preferences") }, onClick = { showDexOverflowMenu = false; onOpenPreferences() })
+                            DropdownMenuItem(text = { Text("Exit") }, onClick = { showDexOverflowMenu = false; showExitConfirmDialog = true })
                         }
                     }
                 }
@@ -491,30 +597,109 @@ fun DexEditorPlusModal(
                 Column(modifier = Modifier.fillMaxSize()) {
                 if (state.activeSmaliIndex in state.openSmaliTabs.indices) {
                     val activeTab = state.openSmaliTabs[state.activeSmaliIndex]
-                    // C/F/M/S + SWITCH / CLOSE Bar
+                    // MT Smali Editor Toolbar: ≡ (Navigation) | Undo | Redo | Save | Wand | ⋮
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(48.dp)
                             .background(extras.surface)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { showSmaliNavPopup = true }, modifier = Modifier.testTag("smali_nav_btn")) {
+                            Icon(Icons.Filled.Menu, contentDescription = "Navigation", tint = extras.textPrimary)
+                        }
+                        Text(
+                            text = activeTab.simpleName,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = extras.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).clickable { showSmaliNavPopup = true }
+                        )
+                        IconButton(
+                            enabled = smaliUndoStack.isNotEmpty(),
+                            onClick = {
+                                if (smaliUndoStack.isNotEmpty()) {
+                                    smaliRedoStack.add(activeTab.smaliContent)
+                                    onUpdateSmali(smaliUndoStack.removeAt(smaliUndoStack.lastIndex))
+                                }
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", tint = if (smaliUndoStack.isNotEmpty()) extras.textPrimary else extras.textMuted.copy(alpha = 0.4f))
+                        }
+                        IconButton(
+                            enabled = smaliRedoStack.isNotEmpty(),
+                            onClick = {
+                                if (smaliRedoStack.isNotEmpty()) {
+                                    smaliUndoStack.add(activeTab.smaliContent)
+                                    onUpdateSmali(smaliRedoStack.removeAt(smaliRedoStack.lastIndex))
+                                }
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo", tint = if (smaliRedoStack.isNotEmpty()) extras.textPrimary else extras.textMuted.copy(alpha = 0.4f))
+                        }
+                        IconButton(onClick = onCompileSmali) {
+                            Icon(Icons.Filled.Save, contentDescription = "Save & Compile", tint = extras.successGlow)
+                        }
+                        IconButton(onClick = {
+                            val indented = activeTab.smaliContent.lines().joinToString("\n") { line ->
+                                val tr = line.trim()
+                                when {
+                                    tr.isEmpty() || tr.startsWith(".") || tr.startsWith(":") || tr.startsWith("#") -> tr
+                                    else -> "    $tr"
+                                }
+                            }
+                            if (indented != activeTab.smaliContent) {
+                                smaliUndoStack.add(activeTab.smaliContent)
+                                smaliRedoStack.clear()
+                                onUpdateSmali(indented)
+                            }
+                        }) {
+                            Icon(Icons.Filled.AutoFixHigh, contentDescription = "Format Smali", tint = extras.primaryGlow)
+                        }
+                        Box {
+                            IconButton(onClick = { showSmaliOverflowMenu = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "Smali Menu", tint = extras.textPrimary)
+                            }
+                            DropdownMenu(expanded = showSmaliOverflowMenu, onDismissRequest = { showSmaliOverflowMenu = false }) {
+                                DropdownMenuItem(text = { Text("Search") }, onClick = { showSmaliOverflowMenu = false; showSmaliInlineSearch = !showSmaliInlineSearch })
+                                DropdownMenuItem(text = { Text("Navigation (C / F / M)") }, onClick = { showSmaliOverflowMenu = false; showSmaliNavPopup = true })
+                                DropdownMenuItem(text = { Text("Jump to line") }, onClick = { showSmaliOverflowMenu = false; smaliShowJumpDialog = true })
+                                DropdownMenuItem(text = { Text("Soft wrap: ${if (smaliSoftWrap) "ON" else "OFF"}") }, onClick = { showSmaliOverflowMenu = false; smaliSoftWrap = !smaliSoftWrap })
+                                DropdownMenuItem(text = { Text("Read-only mode: ${if (smaliReadOnly) "ON" else "OFF"}") }, onClick = { showSmaliOverflowMenu = false; smaliReadOnly = !smaliReadOnly })
+                                DropdownMenuItem(text = { Text("Copy Smali") }, onClick = { showSmaliOverflowMenu = false; clipboard.setText(AnnotatedString(activeTab.smaliContent)) })
+                                DropdownMenuItem(text = { Text("Preferences") }, onClick = { showSmaliOverflowMenu = false; onOpenPreferences() })
+                                DropdownMenuItem(text = { Text("Close") }, onClick = { showSmaliOverflowMenu = false; onCloseSmaliTab(state.activeSmaliIndex) })
+                            }
+                        }
+                    }
+
+                    // Open Smali tabs strip
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(extras.surfaceElevated)
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         state.openSmaliTabs.forEachIndexed { idx, sTab ->
                             val isAct = idx == state.activeSmaliIndex
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isAct) extras.primaryGlow.copy(alpha = 0.2f) else extras.surfaceElevated,
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (isAct) extras.primaryGlow.copy(alpha = 0.2f) else extras.surface,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(6.dp))
                                     .clickable { onSwitchSmaliTab(idx) }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(start = 8.dp, end = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    ProceduralBadge("C", sizeDp = 20.dp)
+                                    DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 18.dp)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(sTab.simpleName, fontSize = 11.5.sp, color = if (isAct) extras.primaryGlow else extras.textPrimary)
                                     IconButton(onClick = { onCloseSmaliTab(idx) }) {
@@ -523,8 +708,32 @@ fun DexEditorPlusModal(
                                 }
                             }
                         }
-                        OutlinedButton(onClick = { onSwitchSmaliTab(-1) }, modifier = Modifier.height(36.dp)) {
-                            Text("SWITCH", fontSize = 11.sp)
+                        OutlinedButton(onClick = { onSwitchSmaliTab(-1) }, modifier = Modifier.height(34.dp)) {
+                            Text("SWITCH", fontSize = 10.5.sp)
+                        }
+                    }
+
+                    if (showSmaliInlineSearch) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().background(extras.surface).padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = smaliSearchQuery,
+                                onValueChange = { smaliSearchQuery = it },
+                                placeholder = { Text("Search in Smali...", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                "${if (smaliSearchQuery.isBlank()) 0 else activeTab.smaliContent.split(smaliSearchQuery, ignoreCase = true).size - 1} hits",
+                                fontSize = 11.sp,
+                                color = extras.primaryGlow
+                            )
+                            IconButton(onClick = { showSmaliInlineSearch = false }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Close search", tint = extras.textMuted)
+                            }
                         }
                     }
 
@@ -548,7 +757,7 @@ fun DexEditorPlusModal(
                             Text(
                                 text = if (syn.valid) "Valid Smali • ${syn.methodOpenCount} method(s)" else syn.diagnostics.firstOrNull().orEmpty(),
                                 fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 color = if (syn.valid) extras.successGlow else extras.warningGlow
                             )
                         }
@@ -564,7 +773,7 @@ fun DexEditorPlusModal(
                     ) {
                         Column(
                             modifier = Modifier
-                                .width(44.dp)
+                                .width(42.dp)
                                 .background(extras.surface)
                                 .padding(vertical = 8.dp, horizontal = 4.dp)
                         ) {
@@ -572,7 +781,7 @@ fun DexEditorPlusModal(
                                 Text(
                                     text = i.toString(),
                                     fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     lineHeight = 18.sp,
                                     color = extras.textMuted,
                                     textAlign = TextAlign.End,
@@ -580,18 +789,26 @@ fun DexEditorPlusModal(
                                 )
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .horizontalScroll(rememberScrollState())
-                                .padding(8.dp)
-                        ) {
+                        val editorBoxMod = if (smaliSoftWrap) {
+                            Modifier.weight(1f).padding(8.dp)
+                        } else {
+                            Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(8.dp)
+                        }
+                        Box(modifier = editorBoxMod) {
                             BasicTextField(
                                 value = activeTab.smaliContent,
-                                onValueChange = onUpdateSmali,
+                                onValueChange = { next ->
+                                    if (!smaliReadOnly) {
+                                        if (smaliUndoStack.size > 40) smaliUndoStack.removeAt(0)
+                                        smaliUndoStack.add(activeTab.smaliContent)
+                                        smaliRedoStack.clear()
+                                        onUpdateSmali(next)
+                                    }
+                                },
+                                readOnly = smaliReadOnly,
                                 textStyle = TextStyle(
                                     fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     lineHeight = 18.sp,
                                     color = extras.textPrimary
                                 ),
@@ -601,13 +818,17 @@ fun DexEditorPlusModal(
                         }
                     }
 
-                    // Smali Quick Insert Bar
+                    // Exact MT Manager Symbol Bar + Smali Quick Insert Bar
                     val inserts = listOf(
-                        "True" to "0x1",
-                        "False" to "0x0",
-                        "Null" to "const/4 v0, 0x0",
-                        "Int Max" to "0x7fffffff",
-                        "Long Max" to "0x7fffffffffffffffL",
+                        "{" to "{",
+                        "}" to "}",
+                        "\"" to "\"",
+                        "'" to "'",
+                        ":" to ":",
+                        ";" to ";",
+                        "=" to "=",
+                        "<" to "<",
+                        ">" to ">",
                         "const/4" to "const/4 v0, 0x1",
                         "return-void" to "return-void",
                         "invoke-virtual" to "invoke-virtual {p0}, ",
@@ -621,19 +842,26 @@ fun DexEditorPlusModal(
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         inserts.forEach { (label, snippet) ->
                             Box(
                                 modifier = Modifier
                                     .height(34.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(6.dp))
                                     .background(extras.surfaceElevated)
-                                    .clickable { onUpdateSmali(activeTab.smaliContent + "\n    " + snippet) }
-                                    .padding(horizontal = 10.dp),
+                                    .clickable {
+                                        if (!smaliReadOnly) {
+                                            smaliUndoStack.add(activeTab.smaliContent)
+                                            smaliRedoStack.clear()
+                                            val sep = if (label.length == 1) "" else "\n    "
+                                            onUpdateSmali(activeTab.smaliContent + sep + snippet)
+                                        }
+                                    }
+                                    .padding(horizontal = if (label.length == 1) 11.dp else 9.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(label, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.5.sp, color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                                Text(label, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, color = extras.textPrimary, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -646,250 +874,223 @@ fun DexEditorPlusModal(
                     when (state.activeTab) {
                         DexEditorTab.EXPLORER -> {
                             var clsFilter by remember { mutableStateOf("") }
-                            val classes = remember(model, clsFilter) {
-                                model?.classes.orEmpty().filter {
-                                    clsFilter.isBlank() || it.descriptor.contains(clsFilter, true)
-                                }.take(300)
-                            }
-                            OutlinedTextField(
-                                value = clsFilter,
-                                onValueChange = { clsFilter = it },
-                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                placeholder = { Text("Filter ${model?.classCount ?: 0} classes...") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().padding(10.dp)
-                            )
-                            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                items(classes, key = { it.descriptor }) { cls ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                            .clickable { onOpenClass(cls.descriptor) }
-                                            .padding(horizontal = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        ProceduralBadge("C", sizeDp = 26.dp)
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(cls.simpleName, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = extras.textPrimary)
-                                            Text("${cls.packageName} • ${cls.methodCount}m / ${cls.fieldCount}f", fontSize = 11.sp, color = extras.textMuted)
-                                        }
-                                    }
-                                    HorizontalDivider(color = extras.border.copy(alpha = 0.3f))
-                                }
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                OutlinedTextField(
+                                    value = clsFilter,
+                                    onValueChange = { clsFilter = it },
+                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                    placeholder = { Text("Filter ${model?.classCount ?: 0} classes...") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                                DexExplorerPackageTree(
+                                    classes = model?.classes.orEmpty(),
+                                    filterQuery = clsFilter,
+                                    onOpenClass = onOpenClass
+                                )
                             }
                         }
 
                         DexEditorTab.HISTORY -> {
-                            LazyColumn(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(state.classHistory) { desc ->
-                                    Neon3DCard(cornerRadius = 10.dp, onClick = { onOpenClass(desc) }) {
-                                        Text(desc, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, color = extras.primaryGlow, modifier = Modifier.padding(12.dp))
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                item {
+                                    Text(
+                                        "Recently",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = extras.textMuted,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                    )
+                                }
+                                if (state.classHistory.isEmpty()) {
+                                    item {
+                                        Text(
+                                            "Opened classes will appear here.",
+                                            fontSize = 12.5.sp,
+                                            color = extras.textMuted,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
+                                        )
+                                    }
+                                } else {
+                                    items(state.classHistory) { desc ->
+                                        val simple = desc.substringAfterLast('/').removeSuffix(";")
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .clickable { onOpenClass(desc) }
+                                                .padding(horizontal = 16.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 24.dp)
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(simple, fontSize = 13.5.sp, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(desc, fontSize = 10.sp, color = extras.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        HorizontalDivider(color = extras.border.copy(alpha = 0.22f), thickness = 0.5.dp)
                                     }
                                 }
                             }
                         }
 
                         DexEditorTab.SEARCH -> {
-                            var q by remember { mutableStateOf(state.searchQuery) }
-                            var sc by remember { mutableStateOf(state.searchScope) }
-                            var mc by remember { mutableStateOf(state.searchMatchCase) }
-                            var rx by remember { mutableStateOf(state.searchRegex) }
-                            var ex by remember { mutableStateOf(state.searchExact) }
-
-                            Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedButton(
-                                        onClick = { showNewSearchDialog = true },
-                                        modifier = Modifier.weight(1f).height(44.dp).testTag("dex_new_search_btn")
-                                    ) {
-                                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Start a new search", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    }
-                                    Button(onClick = { onSearchDex(q, sc, mc, rx, ex) }, modifier = Modifier.height(44.dp)) {
-                                        Text("Find")
-                                    }
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Text(
+                                    "Function",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = extras.textMuted,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                )
+                                MtFunctionRow(Icons.Filled.Search, "Start a new search") { showNewSearchDialog = true }
+                                if (state.searchHits.isNotEmpty()) {
+                                    MtFunctionRow(Icons.Filled.FilterList, "Search in current results") { showNewSearchDialog = true }
+                                    MtFunctionRow(Icons.Filled.FindReplace, "Replace in current results") { showQuickReplace = true }
+                                    MtFunctionRow(Icons.Filled.ClearAll, "Clear search results") { onClearSearchResults() }
                                 }
+                                HorizontalDivider(color = extras.border.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 4.dp))
                                 if (state.searchQuery.isNotEmpty()) {
                                     Text(
-                                        "Query: \"${state.searchQuery}\" • ${state.searchScope.name} • ${state.searchHits.size} hit(s)",
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 10.5.sp,
-                                        color = extras.primaryGlow
+                                        "search results (${state.searchHits.size}) - ${state.searchQuery}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = extras.textMuted,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                                     )
                                 }
-                                LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                LazyColumn(modifier = Modifier.fillMaxSize()) {
                                     items(state.searchHits) { hit ->
-                                        Neon3DCard(
-                                            cornerRadius = 10.dp,
-                                            onClick = { if (hit.classDescriptor.isNotEmpty()) onOpenClass(hit.classDescriptor) }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { if (hit.classDescriptor.isNotEmpty()) onOpenClass(hit.classDescriptor) }
+                                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.padding(10.dp)) {
-                                                Text("${hit.location} • ${hit.classDescriptor}", fontSize = 11.sp, color = extras.primaryGlow)
-                                                Text(hit.preview, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, color = extras.textPrimary, maxLines = 2)
+                                            DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 22.dp)
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(hit.classDescriptor.ifBlank { hit.location }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = extras.primaryGlow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(hit.preview, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.5.sp, color = extras.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
+                                        HorizontalDivider(color = extras.border.copy(alpha = 0.22f), thickness = 0.5.dp)
                                     }
                                 }
                             }
                         }
 
                         DexEditorTab.STRINGS -> {
-                            var sFilter by remember { mutableStateOf("") }
-                            val strs = remember(model, sFilter) {
-                                model?.strings.orEmpty().filter {
-                                    sFilter.isBlank() || it.contains(sFilter, true)
-                                }.take(300)
+                            val strs = remember(model, strFilterQuery, strFilterMatchCase, strFilterRegex, strFilterExact) {
+                                model?.strings.orEmpty().filter { s ->
+                                    if (strFilterQuery.isBlank()) true
+                                    else if (strFilterRegex) runCatching {
+                                        val opts = if (strFilterMatchCase) emptySet() else setOf(RegexOption.IGNORE_CASE)
+                                        Regex(strFilterQuery, opts).containsMatchIn(s)
+                                    }.getOrDefault(false)
+                                    else if (strFilterExact) {
+                                        if (strFilterMatchCase) s == strFilterQuery else s.equals(strFilterQuery, true)
+                                    } else {
+                                        s.contains(strFilterQuery, ignoreCase = !strFilterMatchCase)
+                                    }
+                                }.take(400)
                             }
-                            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedTextField(
-                                    value = sFilter,
-                                    onValueChange = { sFilter = it },
-                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                    placeholder = { Text("Filter ${model?.stringCount ?: 0} DEX strings...") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                            Column(modifier = Modifier.fillMaxSize()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
+                                        .background(extras.surfaceElevated)
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    OutlinedButton(
-                                        onClick = onReloadStrings,
-                                        modifier = Modifier.height(40.dp)
-                                    ) {
+                                    OutlinedButton(onClick = onReloadStrings, modifier = Modifier.height(38.dp)) {
                                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Reload", fontSize = 11.5.sp)
                                     }
+                                    OutlinedButton(onClick = { showStringFilterDialog = true }, modifier = Modifier.height(38.dp)) {
+                                        Icon(Icons.Filled.FilterList, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(if (strFilterQuery.isBlank()) "Filter" else "Filter*", fontSize = 11.5.sp)
+                                    }
                                     OutlinedButton(
                                         onClick = { showQuickReplace = true },
-                                        modifier = Modifier.height(40.dp).testTag("dex_quick_replace_btn")
+                                        modifier = Modifier.height(38.dp).testTag("dex_quick_replace_btn")
                                     ) {
                                         Icon(Icons.Filled.FindReplace, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Replace", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                     }
-                                    OutlinedButton(
-                                        onClick = onOpenBulkReplaceStrings,
-                                        modifier = Modifier.height(40.dp)
-                                    ) {
-                                        Text("Bulk Replace", fontSize = 11.5.sp)
-                                    }
-                                    FilterChip(
-                                        selected = state.translationMode,
-                                        onClick = onToggleTranslationMode,
-                                        leadingIcon = { Icon(Icons.Filled.Translate, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                                        label = { Text("Edit Mode", fontSize = 11.sp) }
-                                    )
                                     if (state.stringEdits.isNotEmpty()) {
                                         Button(
-                                            onClick = onApplyTranslations,
+                                            onClick = {
+                                                onApplyTranslations()
+                                                showReplaceInfoPopup = true
+                                            },
                                             colors = ButtonDefaults.buttonColors(containerColor = extras.successGlow),
-                                            modifier = Modifier.height(40.dp).testTag("dex_apply_strings_btn")
+                                            modifier = Modifier.height(38.dp).testTag("dex_apply_strings_btn")
                                         ) {
-                                            Text("Apply changes (${state.stringEdits.size})", color = extras.background, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                            Text("Apply (${state.stringEdits.size})", color = extras.background, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
-                                // Modified / Total replaced status counter
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (state.modifiedStrings.isNotEmpty() || state.stringEdits.isNotEmpty()) {
-                                        extras.successGlow.copy(alpha = 0.14f)
-                                    } else extras.surfaceElevated,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(
-                                            1.dp,
-                                            if (state.modifiedStrings.isNotEmpty() || state.stringEdits.isNotEmpty()) extras.successGlow.copy(alpha = 0.45f) else extras.border,
-                                            RoundedCornerShape(8.dp)
+                                if (state.modifiedStrings.isNotEmpty() || state.stringEdits.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(extras.successGlow.copy(alpha = 0.14f))
+                                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Modified: ${state.modifiedStrings.size + state.stringEdits.size} • Total replaced: ${state.totalReplacedCount}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = extras.successGlow
                                         )
-                                ) {
-                                    Text(
-                                        text = "Modified: ${state.modifiedStrings.size + state.stringEdits.size} • Total replaced: ${state.totalReplacedCount}" +
-                                            if (state.lastBackupPath.isNotEmpty()) " • .bak saved" else "",
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (state.modifiedStrings.isNotEmpty() || state.stringEdits.isNotEmpty()) extras.successGlow else extras.textMuted,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
+                                        if (state.lastBackupPath.isNotEmpty()) {
+                                            Text(".bak saved", fontSize = 10.5.sp, color = extras.textMuted)
+                                        }
+                                    }
                                 }
 
                                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                                     items(strs) { str ->
                                         val isPendingEdit = state.stringEdits.containsKey(str)
                                         val isAppliedModified = str in state.modifiedStrings
+                                        val displayVal = state.stringEdits[str] ?: str
                                         val highlight = isPendingEdit || isAppliedModified
                                         val hlColor = if (isPendingEdit) extras.warningGlow else extras.successGlow
 
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(if (highlight) hlColor.copy(alpha = 0.1f) else extras.background)
-                                                .then(
-                                                    if (highlight) Modifier.border(0.8.dp, hlColor.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                                                    else Modifier
-                                                )
-                                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                                .background(if (highlight) hlColor.copy(alpha = 0.12f) else extras.background)
+                                                .clickable { editStringTarget = str }
+                                                .padding(horizontal = 14.dp, vertical = 10.dp)
                                         ) {
-                                            if (highlight) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    modifier = Modifier.padding(bottom = 2.dp)
-                                                ) {
-                                                    Surface(
-                                                        color = hlColor.copy(alpha = 0.2f),
-                                                        shape = RoundedCornerShape(4.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = if (isPendingEdit) "PENDING" else "EDITED",
-                                                            fontSize = 9.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = hlColor,
-                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                        )
-                                                    }
-                                                    if (isPendingEdit) {
-                                                        Text(
-                                                            text = "→ ${state.stringEdits[str].orEmpty()}",
-                                                            fontFamily = JetBrainsMonoFontFamily,
-                                                            fontSize = 10.sp,
-                                                            color = extras.primaryGlow,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            if (state.translationMode) {
-                                                val edited = state.stringEdits[str] ?: str
-                                                Text(str, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.textMuted, maxLines = 2)
-                                                Spacer(modifier = Modifier.height(3.dp))
-                                                OutlinedTextField(
-                                                    value = edited,
-                                                    onValueChange = { onUpdateStringTranslation(str, it) },
-                                                    singleLine = true,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                )
-                                            } else {
+                                            Text(
+                                                text = displayVal,
+                                                fontSize = 13.sp,
+                                                color = if (highlight) hlColor else extras.textPrimary,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (isPendingEdit) {
                                                 Text(
-                                                    text = str,
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontSize = 11.5.sp,
-                                                    color = if (highlight) hlColor else extras.textPrimary,
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    text = "was: $str",
+                                                    fontSize = 10.5.sp,
+                                                    color = extras.textMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
-                                        HorizontalDivider(color = extras.border.copy(alpha = 0.22f))
+                                        HorizontalDivider(color = extras.border.copy(alpha = 0.22f), thickness = 0.5.dp)
                                     }
                                 }
                             }
@@ -974,54 +1175,125 @@ fun DexEditorPlusModal(
         }
     }
 
-    // Quick Find & Replace 3D Glass Dialog
+    // MT Replace Dialog (with Search type dropdown)
     if (showQuickReplace) {
-        var findTxt by remember { mutableStateOf("") }
-        var replaceTxt by remember { mutableStateOf("") }
-        var matchCase by remember { mutableStateOf(false) }
-        Neon3DGlassDialog(
-            title = "DEX String Replace",
-            subtitle = "Queues changes with EDITED highlight & counter",
+        DexMtReplaceDialog(
+            initialFind = state.searchQuery,
+            onReplace = { f, r, mc ->
+                onQuickReplaceStrings(f, r, mc)
+            },
             onDismiss = { showQuickReplace = false }
+        )
+    }
+
+    // Inline String Edit Dialog (SEARCH | CANCEL | OK)
+    editStringTarget?.let { orig ->
+        DexStringEditDialog(
+            original = orig,
+            currentValue = state.stringEdits[orig] ?: orig,
+            onSearchString = { s ->
+                onSearchDex(s, SmaliDexEngine.SearchScope.STRING, false, false, false)
+                onSelectTab(DexEditorTab.SEARCH)
+            },
+            onSave = { updated -> onUpdateStringTranslation(orig, updated) },
+            onDismiss = { editStringTarget = null }
+        )
+    }
+
+    // String Filter Dialog
+    if (showStringFilterDialog) {
+        DexStringFilterDialog(
+            initialQuery = strFilterQuery,
+            initialMatchCase = strFilterMatchCase,
+            initialRegex = strFilterRegex,
+            initialExact = strFilterExact,
+            onApply = { q, mc, rx, ex ->
+                strFilterQuery = q
+                strFilterMatchCase = mc
+                strFilterRegex = rx
+                strFilterExact = ex
+            },
+            onDismiss = { showStringFilterDialog = false }
+        )
+    }
+
+    // Replace Info Popup
+    if (showReplaceInfoPopup) {
+        Neon3DGlassDialog(
+            title = "Info",
+            subtitle = state.activeDexEntry,
+            taskState = TaskVisualState.SUCCESS,
+            onDismiss = { showReplaceInfoPopup = false }
         ) {
-            OutlinedTextField(
-                value = findTxt,
-                onValueChange = { findTxt = it },
-                label = { Text("Find text") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                "Total replaced ${state.totalReplacedCount} times in ${state.modifiedStrings.size} string(s).",
+                fontSize = 13.5.sp,
+                color = extras.textPrimary
             )
-            OutlinedTextField(
-                value = replaceTxt,
-                onValueChange = { replaceTxt = it },
-                label = { Text("Replace with") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = matchCase, onCheckedChange = { matchCase = it })
-                Text("Match case", color = extras.textPrimary, fontSize = 12.5.sp)
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { showQuickReplace = false },
-                    modifier = Modifier.weight(1f).height(46.dp)
-                ) {
-                    Text("Cancel")
-                }
-                Button(
-                    onClick = {
-                        onQuickReplaceStrings(findTxt, replaceTxt, matchCase)
-                        showQuickReplace = false
-                    },
-                    enabled = findTxt.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
-                    modifier = Modifier.weight(1f).height(46.dp)
-                ) {
-                    Text("Queue Replace", color = extras.background, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { showReplaceInfoPopup = false }) {
+                    Text("CLOSE", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
                 }
             }
         }
+    }
+
+    // Navigation Popup (C blue / F amber / M red)
+    if (showSmaliNavPopup && state.activeSmaliIndex in state.openSmaliTabs.indices) {
+        val activeTab = state.openSmaliTabs[state.activeSmaliIndex]
+        DexNavigationPopupDialog(
+            classDescriptor = activeTab.classDescriptor,
+            smaliContent = activeTab.smaliContent,
+            onJumpToLine = { /* jump acknowledged via member menu */ },
+            onOpenMemberMenu = { sym ->
+                showSmaliNavPopup = false
+                activeMemberMenuSymbol = sym
+            },
+            onSwitchTab = { onSwitchSmaliTab(-1) },
+            onOpenPreferences = onOpenPreferences,
+            onDismiss = { showSmaliNavPopup = false }
+        )
+    }
+
+    activeMemberMenuSymbol?.let { sym ->
+        DexMemberActionMenuDialog(
+            symbol = sym,
+            onJumpToLine = { },
+            onDismiss = { activeMemberMenuSymbol = null }
+        )
+    }
+
+    if (smaliShowJumpDialog) {
+        Neon3DGlassDialog(
+            title = "Jump to line",
+            subtitle = state.activeDexEntry,
+            onDismiss = { smaliShowJumpDialog = false }
+        ) {
+            OutlinedTextField(
+                value = smaliJumpInput,
+                onValueChange = { smaliJumpInput = it.filter { c -> c.isDigit() } },
+                singleLine = true,
+                placeholder = { Text("Line number") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { smaliShowJumpDialog = false }) { Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { smaliShowJumpDialog = false }) { Text("OK", color = extras.primaryGlow, fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+
+    if (state.showMultiDexPicker) {
+        MtMultiDexPickerDialog(
+            dexEntries = state.availableDexEntries,
+            selectedDexEntries = state.selectedDexEntries,
+            onConfirmSelection = onConfirmMultiDex,
+            onDismiss = onDismissMultiDex
+        )
+    }
+
+    state.compilingStatus?.let { lbl ->
+        DexCompilingProgressDialog(label = lbl)
     }
 
     // Long-Press Signature Settings 3D Glass Dialog
@@ -1100,74 +1372,19 @@ fun DexEditorPlusModal(
         }
     }
 
-    // "Start a new search" 3D Glass Dialog
+    // MT Manager "Search" Dialog with history dropdown & Search type selector
     if (showNewSearchDialog) {
-        var findQuery by remember { mutableStateOf(state.searchQuery) }
-        var searchPath by remember { mutableStateOf("") }
-        var excludeList by remember { mutableStateOf("") }
-        var searchSubdirs by remember { mutableStateOf(true) }
-        var matchCase by remember { mutableStateOf(state.searchMatchCase) }
-        var useRegex by remember { mutableStateOf(state.searchRegex) }
-        var exactMatch by remember { mutableStateOf(state.searchExact) }
-        var scopeSel by remember { mutableStateOf(state.searchScope) }
-
-        Neon3DGlassDialog(
-            title = "Start a new search",
-            subtitle = state.activeDexEntry,
+        DexMtSearchDialog(
+            initialQuery = state.searchQuery,
+            initialScope = state.searchScope,
+            initialMatchCase = state.searchMatchCase,
+            initialRegex = state.searchRegex,
+            initialExact = state.searchExact,
+            history = state.searchHistory,
+            onDeleteHistory = onDeleteSearchHistory,
+            onSearch = { q, sc, mc, rx, ex -> onSearchDex(q, sc, mc, rx, ex) },
             onDismiss = { showNewSearchDialog = false }
-        ) {
-            OutlinedTextField(
-                value = findQuery,
-                onValueChange = { findQuery = it },
-                label = { Text("Text to find") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = searchPath,
-                    onValueChange = { searchPath = it },
-                    label = { Text("Path (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = excludeList,
-                    onValueChange = { excludeList = it },
-                    label = { Text("Exclude") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Text("SEARCH TYPE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = extras.primaryGlow)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SmaliDexEngine.SearchScope.entries.forEach { sc ->
-                    FilterChip(selected = scopeSel == sc, onClick = { scopeSel = sc }, label = { Text(sc.name, fontSize = 11.sp) })
-                }
-            }
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StripOptChip("Subdirs", searchSubdirs) { searchSubdirs = !searchSubdirs }
-                StripOptChip("Match case", matchCase) { matchCase = !matchCase }
-                StripOptChip("Regex", useRegex) { useRegex = !useRegex }
-                StripOptChip("Exact match", exactMatch) { exactMatch = !exactMatch }
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { showNewSearchDialog = false }, modifier = Modifier.weight(1f).height(46.dp)) {
-                    Text("CANCEL")
-                }
-                Button(
-                    onClick = {
-                        onSearchDex(findQuery, scopeSel, matchCase, useRegex, exactMatch)
-                        showNewSearchDialog = false
-                    },
-                    enabled = findQuery.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
-                    modifier = Modifier.weight(1f).height(46.dp)
-                ) {
-                    Text("OK", color = extras.background, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
+        )
     }
 
     // "Do you want to compile and save the file?" Exit Confirmation Dialog
@@ -1314,6 +1531,27 @@ fun PendingDexApkUpdateDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MtFunctionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    val extras = LocalNeonExtras.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = extras.textMuted, modifier = Modifier.size(20.dp))
+        Text(label, fontSize = 14.sp, color = extras.textPrimary)
     }
 }
 

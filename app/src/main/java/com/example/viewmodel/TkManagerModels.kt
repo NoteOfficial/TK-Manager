@@ -99,7 +99,10 @@ data class DexEditorState(
     val autoSignOnSave: Boolean = true,
     val signScheme: com.example.core.ApkSignerEngine.SignScheme = com.example.core.ApkSignerEngine.SignScheme.V1_V2_V3,
     val selectedKeyProfileId: String = "default",
-    val lastBackupPath: String = ""
+    val lastBackupPath: String = "",
+    val searchHistory: List<String> = emptyList(),
+    val showMultiDexPicker: Boolean = false,
+    val compilingStatus: String? = null
 )
 
 data class ArscEditorState(

@@ -37,12 +37,16 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Minimize
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -582,6 +586,8 @@ fun MultiBufferTextEditorOverlay(
 
     val cursorHistory = remember(active.id) { mutableStateListOf(active.cursorIndex.coerceIn(0, active.content.length)) }
     var historyPtr by remember(active.id) { mutableIntStateOf(0) }
+    val undoStack = remember(active.id) { mutableStateListOf<String>() }
+    val redoStack = remember(active.id) { mutableStateListOf<String>() }
     var showOverflow by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -622,18 +628,61 @@ fun MultiBufferTextEditorOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onMinimize, modifier = Modifier.testTag("multi_editor_minimize")) {
-                        Icon(Icons.Filled.Minimize, contentDescription = "Minimize", tint = extras.primaryGlow)
+                        Icon(Icons.Filled.Menu, contentDescription = "Minimize", tint = extras.textPrimary)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(active.title, style = MaterialTheme.typography.titleMedium, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(active.subtitle, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = extras.textMuted, maxLines = 1)
-                    }
-                    IconButton(onClick = onOpenBulkReplace) {
-                        Icon(Icons.Filled.FindReplace, contentDescription = "Bulk Replace", tint = extras.secondaryGlow)
+                        Text(active.subtitle, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.textMuted, maxLines = 1)
                     }
                     if (active.editable && !active.readOnlyMode) {
+                        IconButton(
+                            enabled = undoStack.isNotEmpty(),
+                            onClick = {
+                                if (undoStack.isNotEmpty()) {
+                                    redoStack.add(fieldValue.text)
+                                    val prev = undoStack.removeAt(undoStack.lastIndex)
+                                    fieldValue = TextFieldValue(prev, TextRange(prev.length))
+                                    onUpdateContent(prev, prev.length)
+                                }
+                            },
+                            modifier = Modifier.testTag("xml_editor_undo_btn")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", tint = if (undoStack.isNotEmpty()) extras.textPrimary else extras.textMuted.copy(alpha = 0.4f))
+                        }
+                        IconButton(
+                            enabled = redoStack.isNotEmpty(),
+                            onClick = {
+                                if (redoStack.isNotEmpty()) {
+                                    undoStack.add(fieldValue.text)
+                                    val next = redoStack.removeAt(redoStack.lastIndex)
+                                    fieldValue = TextFieldValue(next, TextRange(next.length))
+                                    onUpdateContent(next, next.length)
+                                }
+                            },
+                            modifier = Modifier.testTag("xml_editor_redo_btn")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo", tint = if (redoStack.isNotEmpty()) extras.textPrimary else extras.textMuted.copy(alpha = 0.4f))
+                        }
                         IconButton(onClick = onSave, modifier = Modifier.testTag("multi_editor_save")) {
                             Icon(Icons.Filled.Save, contentDescription = "Save", tint = extras.successGlow)
+                        }
+                        IconButton(
+                            onClick = {
+                                val formatted = prettyFormatXmlSafe(fieldValue.text)
+                                if (formatted != fieldValue.text) {
+                                    undoStack.add(fieldValue.text)
+                                    redoStack.clear()
+                                    fieldValue = TextFieldValue(formatted, TextRange(0))
+                                    onUpdateContent(formatted, 0)
+                                }
+                            },
+                            modifier = Modifier.testTag("xml_editor_format_btn")
+                        ) {
+                            Icon(Icons.Filled.AutoFixHigh, contentDescription = "Format XML", tint = extras.primaryGlow)
+                        }
+                    } else {
+                        IconButton(onClick = onOpenBulkReplace) {
+                            Icon(Icons.Filled.FindReplace, contentDescription = "Bulk Replace", tint = extras.secondaryGlow)
                         }
                     }
                     Box {
@@ -822,6 +871,12 @@ fun MultiBufferTextEditorOverlay(
                             value = fieldValue,
                             onValueChange = { next ->
                                 val prevCursor = fieldValue.selection.start
+                                val textChanged = next.text != fieldValue.text
+                                if (active.editable && !active.readOnlyMode && textChanged) {
+                                    if (undoStack.size > 40) undoStack.removeAt(0)
+                                    undoStack.add(fieldValue.text)
+                                    redoStack.clear()
+                                }
                                 fieldValue = if (!active.editable || active.readOnlyMode) {
                                     fieldValue.copy(selection = next.selection)
                                 } else {
@@ -851,24 +906,23 @@ fun MultiBufferTextEditorOverlay(
                     }
                 }
 
-                // Bottom Quick Insert Bar (42.dp)
+                // Bottom Quick Insert & Symbol Bar (42.dp) matching Collage 5
                 if (active.editable && !active.readOnlyMode) {
                     val snippets = remember(active.kind, active.title) {
                         val ext = File(active.title).extension.lowercase(Locale.US)
+                        val baseSymbols = listOf("<", ">", "/", "\"", "=", ":", "{", "}")
                         when {
-                            active.kind == EditorKind.AXML || ext == "xml" -> listOf(
-                                "<uses-permission android:name=\"\" />",
+                            active.kind == EditorKind.AXML || ext == "xml" -> baseSymbols + listOf(
                                 "android:exported=\"true\"",
                                 "android:debuggable=\"true\"",
-                                "android:targetSdkVersion=\"35\"",
-                                "android:minSdkVersion=\"24\"",
+                                "<uses-permission android:name=\"\" />",
                                 "</"
                             )
-                            ext == "html" || ext == "htm" -> listOf("<div class=\"\">", "</div>", "<script>", "</script>", "<style>", "</style>")
-                            ext == "json" -> listOf("\"key\": \"value\"", "{ }", "[ ]", "true", "false")
-                            ext == "py" -> listOf("def main():", "import ", "print()", "if __name__ == \"__main__\":")
-                            ext == "php" -> listOf("<?php", "?>", "echo ", "\$var = ")
-                            else -> listOf("    ", "()", "{}", "[]", "=", "\"\"")
+                            ext == "html" || ext == "htm" -> baseSymbols + listOf("<div>", "</div>", "<script>", "</script>")
+                            ext == "json" -> listOf("{", "}", "[", "]", "\"", ":", ",", "true", "false")
+                            ext == "py" -> listOf("    ", ":", "(", ")", "[", "]", "\"", "def ", "return ")
+                            ext == "php" -> listOf("<?php", "?>", "$", ";", "->", "=>", "\"", "echo ")
+                            else -> baseSymbols + listOf("    ", "()", "[]")
                         }
                     }
                     Row(
@@ -952,6 +1006,29 @@ fun MultiBufferTextEditorOverlay(
             confirmButton = { TextButton(onClick = { showBufferInfoDialog = false }) { Text("OK") } }
         )
     }
+}
+
+private fun prettyFormatXmlSafe(input: String): String {
+    val trimmed = input.trim()
+    if (!trimmed.startsWith("<")) return input
+    val sb = StringBuilder()
+    var indent = 0
+    val tokens = trimmed.replace(Regex(">\\s*<"), ">\n<").split('\n')
+    for (raw in tokens) {
+        val line = raw.trim()
+        if (line.isEmpty()) continue
+        if (line.startsWith("</")) {
+            indent = (indent - 1).coerceAtLeast(0)
+        }
+        repeat(indent) { sb.append("    ") }
+        sb.append(line).append('\n')
+        if (line.startsWith("<") && !line.startsWith("</") && !line.startsWith("<?") &&
+            !line.startsWith("<!") && !line.endsWith("/>") && !line.contains("</")
+        ) {
+            indent++
+        }
+    }
+    return sb.toString().trimEnd()
 }
 
 private class SyntaxHighlightTransformation(

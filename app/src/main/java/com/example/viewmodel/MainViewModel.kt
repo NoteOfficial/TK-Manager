@@ -724,8 +724,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signApkFile(apkPath: String) {
-        val prefs = preferences.value
         val suiteSt = apkSplitSuite.state.value
+        signApkFileWithOptions(apkPath, suiteSt.selectedKeyProfileId, suiteSt.selectedScheme, null)
+    }
+
+    fun signApkFileWithOptions(
+        apkPath: String,
+        keyProfileId: String,
+        scheme: ApkSignerEngine.SignScheme,
+        customV1Name: String?
+    ) {
+        val prefs = preferences.value
         val signedDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Signed").absolutePath
         val keystoreDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "keystore").absolutePath
         val outName = File(apkPath).nameWithoutExtension + "_signed.apk"
@@ -736,16 +745,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val start = System.currentTimeMillis()
             val (res, scanReport) = withContext(Dispatchers.IO) {
                 val sr = ApkSignerEngine.signApk(
-                    apkPath, outPath, keystoreDir, suiteSt.selectedScheme, suiteSt.selectedKeyProfileId
+                    apkPath, outPath, keystoreDir, scheme, keyProfileId, customV1Name
                 )
                 val targetFile = if (sr.success) File(sr.outputPath) else File(apkPath)
                 val scan = AtomicBuildPipeline.scanApk(
-                    "APK Sign (${suiteSt.selectedScheme.label})",
+                    "APK Sign (${scheme.label})",
                     targetFile,
                     File(apkPath).length(),
                     if (sr.success) AtomicBuildPipeline.PipelineStage.COMPLETE else AtomicBuildPipeline.PipelineStage.SIGNING,
                     "Original preserved untouched",
-                    listOf(sr.message),
+                    listOf(sr.message) + (if (!customV1Name.isNullOrBlank()) listOf("Custom V1 name: $customV1Name") else emptyList()),
                     System.currentTimeMillis() - start
                 )
                 sr to scan
@@ -754,7 +763,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             apkSplitSuite.showDiagnosticReport(scanReport)
             workspaceRepo.logOperation(
                 "SIGN",
-                "Sign APK (${suiteSt.selectedScheme.label})",
+                "Sign APK (${scheme.label})",
                 res.outputPath.ifEmpty { apkPath },
                 if (res.success) "SUCCESS" else "WARNING_FAIL",
                 res.message

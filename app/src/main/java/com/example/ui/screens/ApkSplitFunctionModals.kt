@@ -231,36 +231,82 @@ fun KeystoreManagerModal(
 @Composable
 fun CloneApkDialog(
     onConfirm: (newPackage: String, newLabel: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialPackage: String = "com.clone.apksplit.app"
 ) {
     BackHandler { onDismiss() }
     val extras = LocalNeonExtras.current
-    var pkg by remember { mutableStateOf("com.clone.apksplit.app") }
+    var pkg by remember(initialPackage) { mutableStateOf(initialPackage.ifBlank { "com.clone.apksplit.app" }) }
     var label by remember { mutableStateOf("") }
+    var useOldMethod by remember { mutableStateOf(false) }
+    var autoSign by remember { mutableStateOf(true) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = extras.surface,
-        title = { Text("Clone APK", color = extras.textPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Rewrites binary AndroidManifest.xml package & provider authorities, then re-signs cleanly.", fontSize = 12.sp, color = extras.textMuted)
-                OutlinedTextField(value = pkg, onValueChange = { pkg = it }, label = { Text("New Package Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Optional App Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(pkg, label) },
-                colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = extras.surface,
+            tonalElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Clone & Sign", color = extras.background, fontWeight = FontWeight.Bold)
+                Text("Clone APK", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
+                OutlinedTextField(
+                    value = pkg,
+                    onValueChange = { pkg = it },
+                    label = { Text("New package name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("clone_pkg_input")
+                )
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("Optional app label") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clickable { useOldMethod = !useOldMethod },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Use old cloning method", fontSize = 13.5.sp, color = extras.textPrimary)
+                    Switch(checked = useOldMethod, onCheckedChange = { useOldMethod = it })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clickable { autoSign = !autoSign }
+                            .padding(end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = autoSign, onCheckedChange = { autoSign = it })
+                        Text("AUTO SIGN", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = extras.primaryGlow)
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) {
+                        Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(
+                        onClick = { if (pkg.isNotBlank()) onConfirm(pkg.trim(), label.trim()) },
+                        modifier = Modifier.testTag("clone_apk_ok_btn")
+                    ) {
+                        Text("OK", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    )
+    }
 }
 
 @Composable
@@ -390,83 +436,112 @@ fun KillSignatureVerificationDialog(
     BackHandler { onDismiss() }
     val extras = LocalNeonExtras.current
     var acceptedDisclaimer by remember { mutableStateOf(false) }
-    var injectedClass by remember { mutableStateOf("com.tkofficialdev.hook.SigCheckHook") }
-    var injectedLib by remember { mutableStateOf("libsigtest_stub.so") }
-    var injectedAsset by remember { mutableStateOf("assets/tk_sig_origin.json") }
+    var useOriginalApk by remember { mutableStateOf(true) }
+    var injectedClass by remember { mutableStateOf("bin.mt.signature.KillerApplication") }
+    var injectedLib by remember { mutableStateOf("SignatureKiller") }
+    var injectedAsset by remember { mutableStateOf("assets/origin.apk") }
+    var extractPath by remember { mutableStateOf("files/origin.apk") }
     var autoSign by remember { mutableStateOf(true) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = extras.surface,
+            tonalElevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .clip(RoundedCornerShape(18.dp))
-                .background(extras.surface)
-                .border(1.4.dp, extras.warningGlow, RoundedCornerShape(18.dp))
-                .padding(16.dp)
+                .border(1.dp, extras.warningGlow.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.Warning, contentDescription = null, tint = extras.warningGlow)
-                    Text("Kill Signature Verification", style = MaterialTheme.typography.titleMedium, color = extras.textPrimary)
+                    Icon(Icons.Filled.Security, contentDescription = null, tint = extras.warningGlow)
+                    Text("Kill Signature Verification", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
                 }
 
-                Column(
+                OutlinedTextField(
+                    value = injectedClass,
+                    onValueChange = { injectedClass = it },
+                    label = { Text("Injected class name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(extras.warningGlow.copy(alpha = 0.14f))
-                        .border(1.dp, extras.warningGlow, RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text("AUTHORIZED SECURITY-TESTING DISCLAIMER", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = extras.warningGlow, fontFamily = JetBrainsMonoFontFamily)
-                    Text(
-                        text = "Use ONLY on apps you own or hold written authorization to test. Android 11-16 V2/V3/V4 signature schemes, Play Integrity, server-side checks, and native .so pinning CANNOT be universally bypassed by repackaging.",
-                        fontSize = 11.5.sp,
-                        color = extras.textPrimary
-                    )
-                }
-
-                OutlinedTextField(value = injectedClass, onValueChange = { injectedClass = it }, label = { Text("Injected Hook Class") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = injectedLib, onValueChange = { injectedLib = it }, label = { Text("Injected Native Lib Marker") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = injectedAsset, onValueChange = { injectedAsset = it }, label = { Text("Injected Asset Config") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
+                        .height(48.dp)
+                        .clickable { useOriginalApk = !useOriginalApk },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("AUTO SIGN (apksig)", color = extras.textPrimary, fontWeight = FontWeight.SemiBold)
-                    Switch(checked = autoSign, onCheckedChange = { autoSign = it })
+                    Text("Using original apk to bypass", fontSize = 13.5.sp, color = extras.textPrimary)
+                    Switch(checked = useOriginalApk, onCheckedChange = { useOriginalApk = it })
                 }
+                OutlinedTextField(
+                    value = injectedLib,
+                    onValueChange = { injectedLib = it },
+                    label = { Text("Injected so library name") },
+                    singleLine = true,
+                    enabled = useOriginalApk,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = injectedAsset,
+                    onValueChange = { injectedAsset = it },
+                    label = { Text("Injected original apk path") },
+                    singleLine = true,
+                    enabled = useOriginalApk,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = extractPath,
+                    onValueChange = { extractPath = it },
+                    label = { Text("Original apk extraction path") },
+                    singleLine = true,
+                    enabled = useOriginalApk,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text(
+                    text = "Disclaimer: For authorized APP security testing only. Android 11-16 V2/V3/V4 signature checks, Play Integrity, and server-side verification cannot be universally bypassed by repackaging.",
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = extras.textMuted
+                )
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { acceptedDisclaimer = !acceptedDisclaimer }
-                        .padding(vertical = 4.dp),
+                        .clickable { acceptedDisclaimer = !acceptedDisclaimer },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(checked = acceptedDisclaimer, onCheckedChange = { acceptedDisclaimer = it })
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("I confirm authorized security testing on permitted builds", fontSize = 12.sp, color = extras.textPrimary)
+                    Text("I confirm authorized security testing", fontSize = 12.sp, color = extras.textPrimary)
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(48.dp)) {
-                        Text("Cancel")
-                    }
-                    Button(
-                        onClick = {
-                            onConfirm(acceptedDisclaimer, injectedClass, injectedLib, injectedAsset, autoSign)
-                        },
-                        enabled = acceptedDisclaimer,
-                        colors = ButtonDefaults.buttonColors(containerColor = extras.warningGlow),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("kill_sig_execute_btn")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.clickable { autoSign = !autoSign },
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.Security, contentDescription = null, tint = extras.background, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Execute Test", color = extras.background, fontWeight = FontWeight.Bold)
+                        Checkbox(checked = autoSign, onCheckedChange = { autoSign = it })
+                        Text("AUTO SIGN", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = extras.primaryGlow)
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) {
+                        Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(
+                        enabled = acceptedDisclaimer,
+                        onClick = { onConfirm(acceptedDisclaimer, injectedClass, injectedLib, injectedAsset, autoSign) },
+                        modifier = Modifier.testTag("kill_sig_execute_btn")
+                    ) {
+                        Text("OK", color = if (acceptedDisclaimer) extras.warningGlow else extras.textMuted, fontWeight = FontWeight.Bold)
                     }
                 }
             }

@@ -78,8 +78,15 @@ import com.example.ui.screens.DexOpenWithDialog
 import com.example.ui.screens.DexRedivisionDialog
 import com.example.ui.screens.HtmlPreviewModal
 import com.example.ui.screens.InjectComponentDialog
+import com.example.core.ApkFunctionSuiteEngine
 import com.example.ui.screens.KeystoreManagerModal
 import com.example.ui.screens.KillSignatureVerificationDialog
+import com.example.ui.screens.MtAddArchiveDialog
+import com.example.ui.screens.MtApkFunctionMenuDialog
+import com.example.ui.screens.MtApkTapInfoDialog
+import com.example.ui.screens.MtSignApkDialog
+import com.example.ui.screens.MtVectorPreviewDialog
+import com.example.ui.screens.MtXmlOpenWithDialog
 import com.example.ui.screens.MultiBufferTextEditorOverlay
 import com.example.ui.screens.PendingDexApkUpdateDialog
 import com.example.ui.screens.PreferencesModal
@@ -211,18 +218,19 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 containerColor = extras.background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                val subtitle = when (uiState.selectedBottomTab) {
-                    0 -> uiState.workspaceInitResult?.rootPath ?: strings.appVersionTag
-                    1 -> strings.installPriorityHint
-                    else -> strings.appVersionTag
+                if (uiState.selectedBottomTab != 0) {
+                    val subtitle = when (uiState.selectedBottomTab) {
+                        1 -> strings.installPriorityHint
+                        else -> strings.appVersionTag
+                    }
+                    NeonTopAppBar(
+                        title = strings.appTitle,
+                        subtitle = subtitle,
+                        taskState = uiState.taskState,
+                        installerBadge = if (uiState.rootAvailable) "Root" else "System Installer",
+                        isRootActive = uiState.rootAvailable
+                    )
                 }
-                NeonTopAppBar(
-                    title = strings.appTitle,
-                    subtitle = subtitle,
-                    taskState = uiState.taskState,
-                    installerBadge = if (uiState.rootAvailable) "Root" else "System Installer",
-                    isRootActive = uiState.rootAvailable
-                )
             },
             bottomBar = {
                 NavigationBar(
@@ -345,7 +353,24 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         onPromptDexOpenWith = { dexPath -> viewModel.tkTools.promptDexOpenWith(null, null, dexPath) },
                         onPromptArscOpenWith = { arscPath -> viewModel.tkTools.promptArscOpenWith(null, arscPath) },
                         onPromptHtmlFunctions = { htmlPath -> viewModel.tkTools.promptHtmlFunctions(htmlPath) },
-                        onOpenBufferEditor = { path, kind -> viewModel.tkTools.openFileInBufferEditor(path, kind) }
+                        onOpenBufferEditor = { path, kind -> viewModel.tkTools.openFileInBufferEditor(path, kind) },
+                        onApkTapInfo = { apkPath -> viewModel.tkTools.showApkQuickInfo(apkPath) },
+                        onShareFile = { filePath ->
+                            runCatching {
+                                val f = java.io.File(filePath)
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                                val mime = if (f.extension.equals("apk", true)) "application/vnd.android.package-archive" else "*/*"
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = mime
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Share ${f.name}"))
+                            }
+                        },
+                        onPromptAddToArchive = { targetArchive, sources ->
+                            viewModel.tkTools.promptAddToArchive(targetArchive, sources)
+                        }
                     )
 
                     1 -> ApkSplitScreen(
@@ -427,16 +452,17 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 state = vApk,
                 onNavigateFolder = { prefix -> viewModel.tkTools.navigateVirtualApk(prefix) },
                 onClose = { viewModel.tkTools.closeVirtualApk() },
-                onFunctionSign = { path -> viewModel.signApkFile(path) },
+                onFunctionSign = { path -> viewModel.tkTools.openApkFunctionMenu(path) },
                 onViewInspect = { path ->
                     viewModel.tkTools.closeVirtualApk()
                     viewModel.inspectApk(path)
                 },
                 onInstall = { path -> viewModel.requestInstallPackages(listOf(path), java.io.File(path).name) },
-                onOpenManifest = { apkPath -> viewModel.tkTools.openApkEntryInBufferEditor(apkPath, "AndroidManifest.xml") },
+                onOpenManifest = { apkPath -> viewModel.tkTools.promptXmlOpenWith(apkPath, "AndroidManifest.xml") },
                 onOpenDexPrompt = { apkPath, dexEntry -> viewModel.tkTools.promptDexOpenWith(apkPath, dexEntry, null) },
                 onOpenArscPrompt = { apkPath -> viewModel.tkTools.promptArscOpenWith(apkPath, null) },
-                onOpenEntryBuffer = { apkPath, entry -> viewModel.tkTools.openApkEntryInBufferEditor(apkPath, entry) }
+                onOpenEntryBuffer = { apkPath, entry -> viewModel.tkTools.openApkEntryInBufferEditor(apkPath, entry) },
+                onOpenXmlPrompt = { apkPath, entry -> viewModel.tkTools.promptXmlOpenWith(apkPath, entry) }
             )
         }
 
@@ -462,7 +488,10 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 onUpdateSmali = { txt -> viewModel.tkTools.updateActiveSmaliContent(txt) },
                 onCompileSmali = { viewModel.tkTools.compileActiveSmaliToDex() },
                 onUpdateCompileOpts = { v, s, l, p, pr, loc -> viewModel.tkTools.updateDexCompileOpts(v, s, l, p, pr, loc) },
-                onSearchDex = { q, sc, mc, rx, ex -> viewModel.tkTools.runDexSearch(q, sc, mc, rx, ex) },
+                onSearchDex = { q, sc, mc, rx, ex ->
+                    viewModel.tkTools.addDexSearchHistory(q)
+                    viewModel.tkTools.runDexSearch(q, sc, mc, rx, ex)
+                },
                 onOpenBulkReplaceStrings = { viewModel.tkTools.openBulkReplace(BulkReplaceTarget.DEX_STRINGS) },
                 onReloadStrings = { viewModel.tkTools.reloadDexStrings() },
                 onToggleTranslationMode = { viewModel.tkTools.toggleDexTranslationMode() },
@@ -473,7 +502,13 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 onUpdateSignSettings = { scheme, keyId -> viewModel.tkTools.updateDexSignSettings(scheme, keyId) },
                 keyProfiles = dexKeyProfiles,
                 onSaveAndExit = { viewModel.tkTools.saveAndExitDexEditor() },
-                onClose = { viewModel.tkTools.closeDexEditor() }
+                onClose = { viewModel.tkTools.closeDexEditor() },
+                onOpenMultiDexPicker = { viewModel.tkTools.setDexMultiDexPickerVisible(true) },
+                onConfirmMultiDex = { sel -> viewModel.tkTools.applyMultiDexSelection(sel) },
+                onDismissMultiDex = { viewModel.tkTools.setDexMultiDexPickerVisible(false) },
+                onClearSearchResults = { viewModel.tkTools.clearDexSearchResults() },
+                onDeleteSearchHistory = { h -> viewModel.tkTools.removeDexSearchHistory(h) },
+                onOpenPreferences = { viewModel.setPreferencesOpen(true) }
             )
         }
 
@@ -778,6 +813,109 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 },
                 onCopyReport = { txt -> clipboard.setText(AnnotatedString(txt)) },
                 onDismiss = { viewModel.apkSplitSuite.dismissDiagnosticReport() }
+            )
+        }
+
+        // MT Manager APK Quick Tap Info Dialog (FUNCTION | VIEW | INSTALL)
+        tkToolsState.pendingApkQuickInfo?.let { quickInfo ->
+            MtApkTapInfoDialog(
+                info = quickInfo,
+                onFunction = { viewModel.tkTools.openApkFunctionMenu(quickInfo.apkPath) },
+                onView = {
+                    viewModel.tkTools.dismissApkQuickInfo()
+                    viewModel.tkTools.openVirtualApk(quickInfo.apkPath)
+                },
+                onInstall = {
+                    viewModel.tkTools.dismissApkQuickInfo()
+                    viewModel.requestInstallPackages(listOf(quickInfo.apkPath), java.io.File(quickInfo.apkPath).name)
+                },
+                onDismiss = { viewModel.tkTools.dismissApkQuickInfo() }
+            )
+        }
+
+        // Exact 15-item MT Manager APK FUNCTION menu
+        tkToolsState.pendingApkFunctionPath?.let { targetApk ->
+            MtApkFunctionMenuDialog(
+                onAction = { actionId ->
+                    viewModel.tkTools.dismissApkFunctionMenu()
+                    viewModel.apkSplitSuite.setFunctionTargetApk(targetApk)
+                    when (actionId) {
+                        "SIGN_APK" -> viewModel.tkTools.openMtSignDialog(targetApk)
+                        "CLONE_APK" -> viewModel.apkSplitSuite.openCloneDialog(true)
+                        "OPTIMIZE_APK" -> viewModel.apkSplitSuite.runOptimizeApk(targetApk)
+                        "DEX_REDIVISION" -> viewModel.apkSplitSuite.openDexRedivDialog(true)
+                        "DEX_ANTI_CONFUSION" -> viewModel.apkSplitSuite.runDexAntiConfusion(targetApk, true, false)
+                        "DECRYPT_DEX_STRINGS" -> viewModel.apkSplitSuite.runDexAntiConfusion(targetApk, false, true)
+                        "RES_CONFUSION" -> viewModel.apkSplitSuite.runResourcesOp(targetApk, ApkFunctionSuiteEngine.ResourceOpMode.CONFUSION)
+                        "RES_ANTI_CONFUSION" -> viewModel.apkSplitSuite.runResourcesOp(targetApk, ApkFunctionSuiteEngine.ResourceOpMode.ANTI_CONFUSION)
+                        "RES_MINIFICATION" -> viewModel.apkSplitSuite.runResourcesOp(targetApk, ApkFunctionSuiteEngine.ResourceOpMode.MINIFICATION)
+                        "XML_BATCH_REPLACE" -> viewModel.apkSplitSuite.openXmlBatchDialog(true)
+                        "XML_TRANSLATION_MODE" -> viewModel.tkTools.openApkEntryInBufferEditor(targetApk, "AndroidManifest.xml")
+                        "KILL_SIG" -> viewModel.apkSplitSuite.openKillSigDialog(true)
+                        "APK_DATA_MULTIPLEX" -> viewModel.apkSplitSuite.runApkDataMultiplexing(targetApk)
+                        "INJECT_DOC_PROVIDER" -> viewModel.apkSplitSuite.openInjectDialog("DOC_PROVIDER")
+                        "INJECT_LOGGING" -> viewModel.apkSplitSuite.openInjectDialog("LOGGING")
+                    }
+                },
+                onDismiss = { viewModel.tkTools.dismissApkFunctionMenu() }
+            )
+        }
+
+        // Exact MT Manager Sign APK Dialog
+        tkToolsState.pendingSignDialogTarget?.let { (apkPath, pkgName) ->
+            val profiles = remember(suiteState.keyProfiles) {
+                suiteState.keyProfiles.ifEmpty { viewModel.tkTools.getDexKeyProfiles() }
+            }
+            MtSignApkDialog(
+                packageName = pkgName,
+                profiles = profiles,
+                selectedProfileId = suiteState.selectedKeyProfileId,
+                selectedScheme = suiteState.selectedScheme,
+                onManageKeys = {
+                    viewModel.tkTools.dismissMtSignDialog()
+                    viewModel.apkSplitSuite.setKeystoreManagerVisible(true)
+                },
+                onConfirmSign = { profileId, scheme, customV1Name, _ ->
+                    viewModel.tkTools.dismissMtSignDialog()
+                    viewModel.apkSplitSuite.selectKeyProfile(profileId)
+                    viewModel.apkSplitSuite.selectSignScheme(scheme)
+                    viewModel.signApkFileWithOptions(apkPath, profileId, scheme, customV1Name)
+                },
+                onDismiss = { viewModel.tkTools.dismissMtSignDialog() }
+            )
+        }
+
+        // MT Manager "Add" to Archive / APK Dialog
+        tkToolsState.pendingAddArchive?.let { (targetArchive, sources, _) ->
+            MtAddArchiveDialog(
+                targetArchivePath = targetArchive,
+                sourceFileName = if (sources.size == 1) java.io.File(sources.first()).name else "${sources.size} items",
+                onConfirm = { rename, level, updateMode, deleteAfter, autoSign ->
+                    viewModel.tkTools.executeAddToArchive(rename, level, updateMode, deleteAfter, autoSign)
+                },
+                onDismiss = { viewModel.tkTools.dismissAddArchiveDialog() }
+            )
+        }
+
+        // MT Manager XML "Open with..." Radio Dialog (AndroidManifest.xml / res/*.xml)
+        tkToolsState.pendingXmlOpenTarget?.let { (_, entryName) ->
+            val isVectorCandidate = entryName.startsWith("res/", true) && entryName.endsWith(".xml", true)
+            MtXmlOpenWithDialog(
+                entryName = entryName,
+                isVectorCandidate = isVectorCandidate,
+                onSelect = { mode -> viewModel.tkTools.executeXmlOpenWith(mode) },
+                onDismiss = { viewModel.tkTools.dismissXmlOpenWith() }
+            )
+        }
+
+        // Rendered VectorDrawable Preview Popup with Xml2Svg & Xml2Png export
+        tkToolsState.vectorPreview?.let { (entryName, bmp) ->
+            MtVectorPreviewDialog(
+                entryName = entryName,
+                bitmap = bmp,
+                onExportSvg = { viewModel.tkTools.exportCurrentVectorSvg() },
+                onExportPng = { viewModel.tkTools.exportCurrentVectorPng() },
+                onDismiss = { viewModel.tkTools.dismissVectorPreview() }
             )
         }
 

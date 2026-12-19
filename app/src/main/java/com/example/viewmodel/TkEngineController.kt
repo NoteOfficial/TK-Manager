@@ -54,7 +54,15 @@ data class TkToolsState(
     val pendingHtmlFile: String? = null,
     val htmlPreview: HtmlPreviewState? = null,
     // Unified Search + Match List + Bulk Replace All
-    val bulkReplace: BulkReplaceState? = null
+    val bulkReplace: BulkReplaceState? = null,
+    // MT Manager APK Info / Function / Sign / XML Open-With / Vector Preview / Add Archive
+    val pendingApkQuickInfo: com.example.ui.screens.MtApkQuickInfo? = null,
+    val pendingApkFunctionPath: String? = null,
+    val pendingSignDialogTarget: Pair<String, String>? = null, // (apkPath, packageName)
+    val pendingXmlOpenTarget: Pair<String, String>? = null, // (apkPath, entryName)
+    val vectorPreview: Pair<String, android.graphics.Bitmap>? = null, // (entryName, bitmap)
+    val vectorPreviewXml: Pair<String, String>? = null, // (entryName, rawXml)
+    val pendingAddArchive: Triple<String, List<String>, String>? = null // (targetArchivePath, sourcePaths, targetPrefix)
 )
 
 class TkEngineController(
@@ -1638,6 +1646,382 @@ class TkEngineController(
                     onPopup(GlassPopupState("ARSC Bulk Replace", saveRes.message, vState))
                 }
             }
+        }
+    }
+
+    // ---- MT Manager APK Tap Info / Function / Sign / Add-to-Archive / XML Open-With ----
+
+    fun showApkQuickInfo(apkPath: String) {
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val info = withContext(Dispatchers.IO) {
+                val f = File(apkPath)
+                if (!f.exists() || !f.isFile) return@withContext null
+                val pm = app.packageManager
+                @Suppress("DEPRECATION")
+                val pkgInfo = runCatching { pm.getPackageArchiveInfo(apkPath, 0) }.getOrNull()
+                val appInfo = pkgInfo?.applicationInfo?.apply {
+                    sourceDir = apkPath
+                    publicSourceDir = apkPath
+                }
+                val appLabel = runCatching { appInfo?.loadLabel(pm)?.toString() }.getOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: f.nameWithoutExtension
+                val sig = ApkSignerEngine.inspectSignature(apkPath)
+                val manifestBytes = runCatching {
+                    ZipArchiveEngine.readArchiveEntryBytes(apkPath, "AndroidManifest.xml", 4 * 1024 * 1024)
+                }.getOrNull()
+                val parsedManifest = manifestBytes?.let { AxmlParser.parse(it) }
+
+                val pkgName = pkgInfo?.packageName ?: parsedManifest?.packageName.orEmpty()
+                val verName = pkgInfo?.versionName ?: parsedManifest?.versionName.orEmpty()
+                val verCode = if (pkgInfo != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode
+                    else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
+                } else parsedManifest?.versionCode ?: 0L
+
+                val targetSdk = appInfo?.targetSdkVersion ?: parsedManifest?.targetSdk ?: 0
+                val minSdk = appInfo?.minSdkVersion ?: parsedManifest?.minSdk ?: 0
+
+                val flags = appInfo?.flags ?: 0
+                val protList = mutableListOf<String>()
+                if ((flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) protList.add("Debuggable")
+                if ((flags and ApplicationInfo.FLAG_TEST_ONLY) != 0) protList.add("TestOnly")
+                val protection = if (protList.isEmpty()) "No Detected" else protList.joinToString(" • ")
+
+                var isInstalled = false
+                var installedVer = ""
+                var dataDir1 = ""
+                var dataDir2 = ""
+                var installedPath = ""
+                var firstInstall = 0L
+                var lastUpdate = 0L
+                var uid = 0
+                if (pkgName.isNotEmpty()) {
+                    val inst = runCatching { pm.getPackageInfo(pkgName, 0) }.getOrNull()
+                    if (inst != null) {
+                        isInstalled = true
+                        val instCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) inst.longVersionCode
+                        else @Suppress("DEPRECATION") inst.versionCode.toLong()
+                        installedVer = "${inst.versionName ?: ""} ($instCode)"
+                        dataDir1 = inst.applicationInfo?.dataDir.orEmpty()
+                        dataDir2 = "/storage/emulated/0/Android/data/$pkgName"
+                        installedPath = inst.applicationInfo?.sourceDir.orEmpty()
+                        firstInstall = inst.firstInstallTime
+                        lastUpdate = inst.lastUpdateTime
+                        uid = inst.applicationInfo?.uid ?: 0
+                    }
+                }
+
+                val sigShort = when {
+                    sig.hasV1 && sig.hasV2 && sig.hasV3 -> "V1 + V2 + V3"
+                    sig.hasV1 && sig.hasV2 -> "V1 + V2"
+                    sig.hasV1 && sig.hasV3 -> "V1 + V3"
+                    sig.hasV2 && sig.hasV3 -> "V2 + V3"
+                    sig.hasV1 -> "V1"
+                    sig.hasV2 -> "V2"
+                    sig.hasV3 -> "V3"
+                    else -> sig.schemeSummary
+                }
+
+                com.example.ui.screens.MtApkQuickInfo(
+                    apkPath = apkPath,
+                    appName = appLabel,
+                    versionName = verName,
+                    packageName = pkgName,
+                    versionCode = verCode,
+                    fileSizeBytes = f.length(),
+                    lastModifiedMs = f.lastModified(),
+                    signatureSummary = sigShort,
+                    protectionSummary = protection,
+                    targetSdk = targetSdk,
+                    minSdk = minSdk,
+                    isInstalled = isInstalled,
+                    installedVersion = installedVer,
+                    dataDir1 = dataDir1,
+                    dataDir2 = dataDir2,
+                    installedApkPath = installedPath,
+                    firstInstallTimeMs = firstInstall,
+                    lastUpdateTimeMs = lastUpdate,
+                    uid = uid
+                )
+            }
+            onTaskState(TaskVisualState.IDLE)
+            if (info != null) {
+                _state.update { it.copy(pendingApkQuickInfo = info) }
+            } else {
+                onPopup(GlassPopupState("APK Read Failed", "Could not parse APK archive: $apkPath", TaskVisualState.WARNING_FAIL))
+            }
+        }
+    }
+
+    fun dismissApkQuickInfo() {
+        _state.update { it.copy(pendingApkQuickInfo = null) }
+    }
+
+    fun openApkFunctionMenu(apkPath: String) {
+        _state.update { it.copy(pendingApkQuickInfo = null, pendingApkFunctionPath = apkPath) }
+    }
+
+    fun dismissApkFunctionMenu() {
+        _state.update { it.copy(pendingApkFunctionPath = null) }
+    }
+
+    fun openMtSignDialog(apkPath: String, packageName: String = "") {
+        scope.launch {
+            val resolvedPkg = if (packageName.isNotEmpty()) packageName else withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = ZipArchiveEngine.readArchiveEntryBytes(apkPath, "AndroidManifest.xml", 2 * 1024 * 1024)
+                    AxmlParser.parse(bytes).packageName
+                }.getOrDefault("")
+            }
+            _state.update {
+                it.copy(
+                    pendingApkFunctionPath = null,
+                    pendingSignDialogTarget = apkPath to resolvedPkg
+                )
+            }
+        }
+    }
+
+    fun dismissMtSignDialog() {
+        _state.update { it.copy(pendingSignDialogTarget = null) }
+    }
+
+    fun promptAddToArchive(targetArchivePath: String, sourcePaths: List<String>, targetPrefix: String = "") {
+        if (sourcePaths.isEmpty()) return
+        _state.update { it.copy(pendingAddArchive = Triple(targetArchivePath, sourcePaths, targetPrefix)) }
+    }
+
+    fun dismissAddArchiveDialog() {
+        _state.update { it.copy(pendingAddArchive = null) }
+    }
+
+    fun executeAddToArchive(
+        renameEntry: String,
+        compressionLevel: Int,
+        updateMode: ZipArchiveEngine.UpdateMode,
+        deleteSourceAfter: Boolean,
+        autoSign: Boolean
+    ) {
+        val req = _state.value.pendingAddArchive ?: return
+        _state.update { it.copy(pendingAddArchive = null) }
+        val (archivePath, sourcePaths, prefix) = req
+        val prefs = getPrefs()
+        val ksDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "keystore").absolutePath
+
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val res = withContext(Dispatchers.IO) {
+                val addRes = ZipArchiveEngine.addEntriesToArchive(
+                    archivePath,
+                    sourcePaths,
+                    prefix,
+                    renameEntry,
+                    compressionLevel,
+                    updateMode,
+                    deleteSourceAfter,
+                    prefs.createBakBackup,
+                    null
+                )
+                if (addRes.success && autoSign && archivePath.endsWith(".apk", true)) {
+                    val tmpSigned = File(archivePath + ".signed.tmp")
+                    val sr = ApkSignerEngine.signApk(
+                        archivePath,
+                        tmpSigned.absolutePath,
+                        ksDir,
+                        ApkSignerEngine.SignScheme.V1_V2_V3,
+                        "default"
+                    )
+                    if (sr.success && tmpSigned.exists()) {
+                        File(archivePath).delete()
+                        tmpSigned.renameTo(File(archivePath))
+                        WorkspaceStorageEngine.OperationResult(true, archivePath, "${addRes.message} • ${sr.message}", addRes.itemsAffected, File(archivePath).length())
+                    } else {
+                        tmpSigned.delete()
+                        WorkspaceStorageEngine.OperationResult(false, archivePath, "Added ok, but AUTO SIGN failed: ${sr.message}", addRes.itemsAffected, File(archivePath).length())
+                    }
+                } else addRes
+            }
+            val vState = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vState)
+            onPopup(GlassPopupState("Add to Archive", res.message, vState))
+            if (res.success && _state.value.virtualApk?.apkPath == archivePath) {
+                openVirtualApk(archivePath)
+            }
+            onRefreshPanes()
+        }
+    }
+
+    fun promptXmlOpenWith(apkPath: String, entryName: String) {
+        _state.update { it.copy(pendingXmlOpenTarget = apkPath to entryName) }
+    }
+
+    fun dismissXmlOpenWith() {
+        _state.update { it.copy(pendingXmlOpenTarget = null) }
+    }
+
+    fun executeXmlOpenWith(mode: String) {
+        val target = _state.value.pendingXmlOpenTarget ?: return
+        _state.update { it.copy(pendingXmlOpenTarget = null) }
+        val (apkPath, entryName) = target
+        val prefs = getPrefs()
+
+        when (mode) {
+            "DECOMPILE" -> openApkEntryInBufferEditor(apkPath, entryName)
+            "STRING_POOL" -> {
+                scope.launch {
+                    onTaskState(TaskVisualState.RUNNING)
+                    val text = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bytes = ZipArchiveEngine.readArchiveEntryBytes(apkPath, entryName, 4 * 1024 * 1024)
+                            val parsed = AxmlParser.parse(bytes)
+                            if (parsed.valid) {
+                                val pool = Regex("\"([^\"]+)\"").findAll(parsed.xmlText)
+                                    .map { it.groupValues[1] }
+                                    .distinct()
+                                    .toList()
+                                pool.mapIndexed { i, s -> "[$i] $s" }.joinToString("\n")
+                            } else {
+                                "Failed to decode AXML string pool: ${parsed.errorMessage}"
+                            }
+                        }.getOrElse { it.message ?: "Error reading XML" }
+                    }
+                    onTaskState(TaskVisualState.IDLE)
+                    val tab = TextBufferTab(
+                        id = "xmlpool:$apkPath:$entryName",
+                        title = "${File(entryName).name} (String pool)",
+                        subtitle = File(apkPath).name,
+                        kind = EditorKind.CODE,
+                        content = text,
+                        apkPath = apkPath,
+                        apkEntryName = entryName,
+                        editable = false
+                    )
+                    _state.update { st ->
+                        val next = st.openBuffers + tab
+                        st.copy(openBuffers = next, activeBufferIndex = next.lastIndex, isEditorVisible = true)
+                    }
+                }
+            }
+            "VIEW_IMAGE", "XML2SVG", "XML2PNG" -> {
+                scope.launch {
+                    onTaskState(TaskVisualState.RUNNING)
+                    val decoded = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bytes = ZipArchiveEngine.readArchiveEntryBytes(apkPath, entryName, 2 * 1024 * 1024)
+                            val parsed = AxmlParser.parse(bytes)
+                            if (parsed.valid) parsed.xmlText else String(bytes, Charsets.UTF_8)
+                        }.getOrNull()
+                    }
+                    if (decoded.isNullOrBlank()) {
+                        onTaskState(TaskVisualState.WARNING_FAIL)
+                        onPopup(GlassPopupState("XML Read Failed", "Could not decode $entryName", TaskVisualState.WARNING_FAIL))
+                        return@launch
+                    }
+                    when (mode) {
+                        "VIEW_IMAGE" -> {
+                            val bmp = withContext(Dispatchers.IO) {
+                                com.example.core.VectorDrawableTool.renderVectorToBitmap(decoded, 512)
+                            }
+                            onTaskState(if (bmp != null) TaskVisualState.IDLE else TaskVisualState.WARNING_FAIL)
+                            if (bmp != null) {
+                                _state.update {
+                                    it.copy(
+                                        vectorPreview = entryName to bmp,
+                                        vectorPreviewXml = entryName to decoded
+                                    )
+                                }
+                            } else {
+                                onPopup(GlassPopupState("Not a Vector XML", "This XML is not a renderable <vector> drawable.", TaskVisualState.WARNING_FAIL))
+                            }
+                        }
+                        "XML2SVG" -> exportVectorSvg(entryName, decoded, prefs.customWorkspaceDir)
+                        "XML2PNG" -> exportVectorPng(entryName, decoded, prefs.customWorkspaceDir)
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissVectorPreview() {
+        _state.update { it.copy(vectorPreview = null, vectorPreviewXml = null) }
+    }
+
+    fun exportCurrentVectorSvg() {
+        val (entryName, xml) = _state.value.vectorPreviewXml ?: return
+        exportVectorSvg(entryName, xml, getPrefs().customWorkspaceDir)
+    }
+
+    fun exportCurrentVectorPng() {
+        val (entryName, xml) = _state.value.vectorPreviewXml ?: return
+        exportVectorPng(entryName, xml, getPrefs().customWorkspaceDir)
+    }
+
+    private fun exportVectorSvg(entryName: String, xml: String, customWsDir: String) {
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val res = withContext(Dispatchers.IO) {
+                val outDir = WorkspaceStorageEngine.getSubfolder(customWsDir, "Extracted")
+                val outFile = File(outDir, File(entryName).nameWithoutExtension + ".svg")
+                com.example.core.VectorDrawableTool.exportVectorToSvg(xml, outFile.absolutePath)
+            }
+            val vs = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vs)
+            onPopup(GlassPopupState("Xml2Svg", res.message + if (res.success) "\n${res.outputPath}" else "", vs))
+            onRefreshPanes()
+        }
+    }
+
+    private fun exportVectorPng(entryName: String, xml: String, customWsDir: String) {
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val res = withContext(Dispatchers.IO) {
+                val outDir = WorkspaceStorageEngine.getSubfolder(customWsDir, "Extracted")
+                val outFile = File(outDir, File(entryName).nameWithoutExtension + ".png")
+                com.example.core.VectorDrawableTool.exportVectorToPng(xml, outFile.absolutePath, 512)
+            }
+            val vs = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vs)
+            onPopup(GlassPopupState("Xml2Png", res.message + if (res.success) "\n${res.outputPath}" else "", vs))
+            onRefreshPanes()
+        }
+    }
+
+    fun clearDexSearchResults() {
+        _state.update { st ->
+            st.copy(dexEditor = st.dexEditor?.copy(searchHits = emptyList(), searchQuery = ""))
+        }
+    }
+
+    fun addDexSearchHistory(query: String) {
+        if (query.isBlank()) return
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            val next = (listOf(query) + de.searchHistory.filterNot { it == query }).take(20)
+            st.copy(dexEditor = de.copy(searchHistory = next))
+        }
+    }
+
+    fun removeDexSearchHistory(query: String) {
+        _state.update { st ->
+            val de = st.dexEditor ?: return@update st
+            st.copy(dexEditor = de.copy(searchHistory = de.searchHistory.filterNot { it == query }))
+        }
+    }
+
+    fun setDexMultiDexPickerVisible(visible: Boolean) {
+        _state.update { st -> st.copy(dexEditor = st.dexEditor?.copy(showMultiDexPicker = visible)) }
+    }
+
+    fun applyMultiDexSelection(selected: Set<String>) {
+        val de = _state.value.dexEditor ?: return
+        if (selected.isEmpty()) return
+        val active = if (de.activeDexEntry in selected) de.activeDexEntry else selected.first()
+        _state.update { st ->
+            st.copy(dexEditor = de.copy(selectedDexEntries = selected, showMultiDexPicker = false))
+        }
+        if (active != de.activeDexEntry) {
+            switchDexEditorEntry(active)
         }
     }
 

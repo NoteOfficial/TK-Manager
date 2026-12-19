@@ -453,6 +453,17 @@ public final class ApkSignerEngine {
             SignScheme scheme,
             String keyProfileId
     ) {
+        return signApk(inputApkPath, outputApkPath, keystoreDirPath, scheme, keyProfileId, null);
+    }
+
+    public static SignResult signApk(
+            String inputApkPath,
+            String outputApkPath,
+            String keystoreDirPath,
+            SignScheme scheme,
+            String keyProfileId,
+            String customV1Filename
+    ) {
         File inFile = new File(inputApkPath);
         if (!inFile.exists() || !inFile.isFile()) {
             return new SignResult(false, "", scheme.label, keyProfileId, "", false, "Input APK not found: " + inputApkPath);
@@ -479,8 +490,15 @@ public final class ApkSignerEngine {
             } catch (Throwable ignored) {
             }
 
+            String signerName = km.displayName;
+            if (customV1Filename != null && !customV1Filename.trim().isEmpty()) {
+                String cleanV1 = customV1Filename.trim().replaceAll("[^A-Za-z0-9._-]", "_");
+                if (cleanV1.length() > 8) cleanV1 = cleanV1.substring(0, 8);
+                if (!cleanV1.isEmpty()) signerName = cleanV1.toUpperCase(Locale.US);
+            }
+
             ApkSigner.SignerConfig signerConfig = new ApkSigner.SignerConfig.Builder(
-                    km.displayName,
+                    signerName,
                     km.privateKey,
                     Collections.singletonList(km.certificate)
             ).build();
