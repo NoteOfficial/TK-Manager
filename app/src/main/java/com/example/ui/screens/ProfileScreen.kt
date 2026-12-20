@@ -75,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,8 +87,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -143,42 +145,10 @@ fun ProfileScreen(
     val context = LocalContext.current
     var selectedSection by remember { mutableIntStateOf(0) } // 0=History, 1=Theme, 2=Tutorial, 3=Customize
     var activeInfoDialog by remember { mutableStateOf<String?>(null) } // "ABOUT" | "DEV" | "SECURITY"
-    val logoVerified = remember(context) { ProfileIdentityGuard.verifyLogoIntegrity(context) }
-
-    val pulseTransition = rememberInfiniteTransition(label = "profile_neon_pulse")
-    val neonGlowPulse by pulseTransition.animateFloat(
-        initialValue = 0.62f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (extras.animationMode == AnimationMode.MINIMAL) 2200 else 1800,
-                easing = FastOutSlowInEasing
-            ),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "profile_glow_alpha"
-    )
-    val nameShift by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 600f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (extras.animationMode == AnimationMode.MINIMAL) 6000 else 3600,
-                easing = LinearEasing
-            ),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "profile_name_color_shift"
-    )
-    val animatedNameColors = remember(extras.primaryGlow, extras.secondaryGlow, extras.successGlow) {
-        listOf(
-            extras.primaryGlow,
-            Color(0xFFC3A6F2),
-            Color(0xFFF0A6C4),
-            extras.successGlow,
-            extras.secondaryGlow,
-            extras.primaryGlow
-        )
+    val logoVerified by produceState(initialValue = true, key1 = context) {
+        value = withContext(Dispatchers.IO) {
+            ProfileIdentityGuard.verifyLogoIntegrity(context)
+        }
     }
 
     val emailInteraction = remember { MutableInteractionSource() }
@@ -261,103 +231,11 @@ fun ProfileScreen(
                             .padding(top = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Locked Square Black & White TK OFFICIAL Logo with soft animated frame + Lock Seal
-                        Box(
-                            modifier = Modifier
-                                .size(116.dp)
-                                .testTag("profile_official_logo")
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(106.dp)
-                                    .align(Alignment.Center)
-                                    .shadow(
-                                        elevation = 14.dp,
-                                        shape = RoundedCornerShape(20.dp),
-                                        ambientColor = extras.primaryGlow.copy(alpha = 0.35f * neonGlowPulse),
-                                        spotColor = extras.secondaryGlow.copy(alpha = 0.4f * neonGlowPulse)
-                                    )
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            colors = listOf(
-                                                extras.primaryGlow.copy(alpha = neonGlowPulse),
-                                                extras.secondaryGlow.copy(alpha = 0.82f),
-                                                extras.successGlow.copy(alpha = 0.72f)
-                                            )
-                                        )
-                                    )
-                                    .padding(3.dp)
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.tk_official_logo),
-                                    contentDescription = ProfileIdentityGuard.LOCKED_DEV_NAME,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(17.dp))
-                                        .background(Color.Black)
-                                )
-                            }
-                            // Top-right padlock seal keeps bottom TK OFFICIAL lettering unobstructed
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .align(Alignment.TopEnd)
-                                    .shadow(6.dp, CircleShape)
-                                    .clip(CircleShape)
-                                    .background(if (logoVerified) extras.successGlow else extras.warningGlow)
-                                    .border(2.dp, extras.surfaceElevated, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Lock,
-                                    contentDescription = "Locked Logo",
-                                    tint = extras.background,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                        }
+                        ProfileLockedLogo(logoVerified = logoVerified)
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Smoothly animated soft color-shifting 3D stylized name
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = ProfileIdentityGuard.LOCKED_PROFILE_DISPLAY_NAME,
-                                fontSize = 18.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = extras.primaryGlow.copy(alpha = 0.30f * neonGlowPulse),
-                                textAlign = TextAlign.Center,
-                                style = TextStyle(
-                                    shadow = Shadow(
-                                        color = extras.primaryGlow.copy(alpha = 0.55f * neonGlowPulse),
-                                        offset = Offset(0f, 3f),
-                                        blurRadius = 16f
-                                    )
-                                ),
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
-                            Text(
-                                text = ProfileIdentityGuard.LOCKED_PROFILE_DISPLAY_NAME,
-                                fontSize = 18.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                textAlign = TextAlign.Center,
-                                style = TextStyle(
-                                    brush = Brush.linearGradient(
-                                        colors = animatedNameColors,
-                                        start = Offset(nameShift - 200f, 0f),
-                                        end = Offset(nameShift + 260f, 60f)
-                                    ),
-                                    shadow = Shadow(
-                                        color = extras.primaryGlow.copy(alpha = 0.45f * neonGlowPulse),
-                                        offset = Offset(0f, 0f),
-                                        blurRadius = 12f
-                                    )
-                                ),
-                                modifier = Modifier.testTag("profile_display_name")
-                            )
-                        }
+                        ProfileAnimatedName()
 
                         Spacer(modifier = Modifier.height(4.dp))
 
@@ -1253,4 +1131,119 @@ private fun ProfileInfoDialogHost(
         }
     }
 }
+
+@Composable
+private fun ProfileLockedLogo(logoVerified: Boolean) {
+    val extras = LocalNeonExtras.current
+    val outerShape = remember { RoundedCornerShape(20.dp) }
+    val innerShape = remember { RoundedCornerShape(17.dp) }
+    val frameBrush = remember(extras.primaryGlow, extras.secondaryGlow, extras.successGlow) {
+        Brush.linearGradient(
+            colors = listOf(
+                extras.primaryGlow.copy(alpha = 0.90f),
+                extras.secondaryGlow.copy(alpha = 0.82f),
+                extras.successGlow.copy(alpha = 0.72f)
+            )
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .size(116.dp)
+            .testTag("profile_official_logo")
+    ) {
+        Box(
+            modifier = Modifier
+                .size(106.dp)
+                .align(Alignment.Center)
+                .shadow(elevation = 6.dp, shape = outerShape)
+                .clip(outerShape)
+                .background(frameBrush)
+                .padding(3.dp)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.tk_official_logo),
+                contentDescription = ProfileIdentityGuard.LOCKED_DEV_NAME,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(innerShape)
+                    .background(Color.Black)
+            )
+        }
+        // Top-right padlock seal keeps bottom TK OFFICIAL lettering unobstructed
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .align(Alignment.TopEnd)
+                .shadow(4.dp, CircleShape)
+                .clip(CircleShape)
+                .background(if (logoVerified) extras.successGlow else extras.warningGlow)
+                .border(2.dp, extras.surfaceElevated, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Lock,
+                contentDescription = "Locked Logo",
+                tint = extras.background,
+                modifier = Modifier.size(13.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileAnimatedName() {
+    val extras = LocalNeonExtras.current
+    val nameTransition = rememberInfiniteTransition(label = "profile_name_shift_only")
+    val nameShift by nameTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 600f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = if (extras.animationMode == AnimationMode.MINIMAL) 6000 else 3600,
+                easing = LinearEasing
+            ),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "profile_name_color_shift"
+    )
+    val animatedNameColors = remember(extras.primaryGlow, extras.secondaryGlow, extras.successGlow) {
+        listOf(
+            extras.primaryGlow,
+            Color(0xFFC3A6F2),
+            Color(0xFFF0A6C4),
+            extras.successGlow,
+            extras.secondaryGlow,
+            extras.primaryGlow
+        )
+    }
+
+    // Isolated leaf so only this Text redraws — never the parent LazyColumn or cards
+    Box(contentAlignment = Alignment.Center) {
+        Text(
+            text = ProfileIdentityGuard.LOCKED_PROFILE_DISPLAY_NAME,
+            fontSize = 18.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = extras.primaryGlow.copy(alpha = 0.24f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+        Text(
+            text = ProfileIdentityGuard.LOCKED_PROFILE_DISPLAY_NAME,
+            fontSize = 18.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center,
+            style = TextStyle(
+                brush = Brush.linearGradient(
+                    colors = animatedNameColors,
+                    start = Offset(nameShift - 200f, 0f),
+                    end = Offset(nameShift + 260f, 60f)
+                )
+            ),
+            modifier = Modifier.testTag("profile_display_name")
+        )
+    }
+}
+
 

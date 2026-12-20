@@ -318,7 +318,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             refreshBothPanes()
             apkSplitSuite.refreshKeyProfiles()
-            loadInstalledApps()
         }
     }
 
@@ -1228,12 +1227,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Installed Apps ----
 
     fun loadInstalledApps() {
+        if (_uiState.value.isLoadingApps) return
         val ctx = getApplication<Application>()
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingApps = true) }
             val list = withContext(Dispatchers.IO) {
                 val pm = ctx.packageManager
-                val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                val apps = pm.getInstalledApplications(0)
                 apps.mapNotNull { info ->
                     runCatching {
                         val pkgInfo = pm.getPackageInfo(info.packageName, 0)
@@ -1252,7 +1252,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             splitCount = splits,
                             totalSizeBytes = size,
                             appInfo = info,
-                            icon = runCatching { pm.getApplicationIcon(info) }.getOrNull()
+                            // Loaded lazily per visible row inside AppPreviewIcon to save RAM & startup time
+                            icon = null
                         )
                     }.getOrNull()
                 }.sortedBy { it.label.lowercase(Locale.US) }

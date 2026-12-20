@@ -69,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -119,15 +120,20 @@ fun TkDrawerSheetContent(
 ) {
     val extras = LocalNeonExtras.current
     val context = LocalContext.current
-    val storageStats = remember(customWorkspaceDir) {
-        runCatching {
-            val ext = Environment.getExternalStorageDirectory() ?: WorkspaceStorageEngine.resolveWorkspaceRoot(customWorkspaceDir)
-            val sf = StatFs(ext.absolutePath)
-            val total = sf.totalBytes.coerceAtLeast(1L)
-            val free = sf.availableBytes.coerceAtLeast(0L)
-            val used = (total - free).coerceAtLeast(0L)
-            Triple(used, total, used.toFloat() / total.toFloat())
-        }.getOrDefault(Triple(0L, 1L, 0f))
+    val storageStats by produceState(
+        initialValue = Triple(0L, 1L, 0f),
+        key1 = customWorkspaceDir
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val ext = Environment.getExternalStorageDirectory() ?: WorkspaceStorageEngine.resolveWorkspaceRoot(customWorkspaceDir)
+                val sf = StatFs(ext.absolutePath)
+                val total = sf.totalBytes.coerceAtLeast(1L)
+                val free = sf.availableBytes.coerceAtLeast(0L)
+                val used = (total - free).coerceAtLeast(0L)
+                Triple(used, total, used.toFloat() / total.toFloat())
+            }.getOrDefault(Triple(0L, 1L, 0f))
+        }
     }
 
     Surface(

@@ -1589,7 +1589,7 @@ private fun VirtualApkPaneList(
                         .clickable {
                             when {
                                 entry.name == "AndroidManifest.xml" -> onOpenManifest()
-                                entry.name.matches(Regex("classes[0-9]*\\.dex")) -> onOpenDex(entry.name)
+                                CLASSES_DEX_REGEX.matches(entry.name) -> onOpenDex(entry.name)
                                 entry.name == "resources.arsc" -> onOpenArsc()
                                 entry.name.endsWith(".xml", true) -> onOpenXml(entry.name)
                                 else -> onOpenBuffer(entry.name)
@@ -1689,3 +1689,6 @@ private fun SheetActionRow(
         Text(label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+private val CLASSES_DEX_REGEX = Regex("^classes[0-9]*\\.dex$")
+

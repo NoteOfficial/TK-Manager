@@ -188,34 +188,6 @@ private fun SplitMergerPane(
     val stateGlow = extras.glowForState(visualState)
 
     val animateMotion = extras.animationMode != AnimationMode.MINIMAL
-    val infinite = rememberInfiniteTransition(label = "antisplit_3d_motion")
-    val floatOffset by infinite.animateFloat(
-        initialValue = -4f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "emblem_float"
-    )
-    val haloScale by infinite.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "halo_scale"
-    )
-    val spinnerAngle by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ring_spin"
-    )
 
     val smoothProgress by animateFloatAsState(
         targetValue = suiteState.mergeProgress.coerceIn(0f, 1f),
@@ -225,7 +197,8 @@ private fun SplitMergerPane(
 
     LaunchedEffect(logs.size) {
         if (logs.isNotEmpty()) {
-            logListState.animateScrollToItem(logs.lastIndex)
+            kotlinx.coroutines.delay(120L)
+            logListState.scrollToItem(logs.lastIndex)
         }
     }
 
@@ -249,27 +222,16 @@ private fun SplitMergerPane(
                 )
             )
     ) {
-        // Subtle ambient neon orb behind the hero area
-        Canvas(
+        // Subtle ambient neon orb isolated so animation runs only in the draw phase
+        AntiSplitAmbientHalo(
+            stateGlow = stateGlow,
+            isDark = extras.isDark,
+            animateMotion = animateMotion,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(220.dp)
                 .align(Alignment.TopCenter)
-        ) {
-            val scale = if (animateMotion) haloScale else 1f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        stateGlow.copy(alpha = if (extras.isDark) 0.22f else 0.14f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.5f, size.height * 0.42f),
-                    radius = size.minDimension * 0.72f * scale
-                ),
-                center = Offset(size.width * 0.5f, size.height * 0.42f),
-                radius = size.minDimension * 0.72f * scale
-            )
-        }
+        )
 
         Column(
             modifier = Modifier
@@ -284,56 +246,10 @@ private fun SplitMergerPane(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(top = 4.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(74.dp)
-                        .graphicsLayer {
-                            if (animateMotion) {
-                                translationY = floatOffset.dp.toPx()
-                            }
-                        }
-                ) {
-                    // Outer glowing bevel ring
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .shadow(
-                                elevation = if (extras.isDark) 18.dp else 10.dp,
-                                shape = RoundedCornerShape(22.dp),
-                                ambientColor = stateGlow.copy(alpha = 0.55f),
-                                spotColor = stateGlow.copy(alpha = 0.65f)
-                            )
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        extras.surfaceElevated,
-                                        extras.surface
-                                    )
-                                )
-                            )
-                            .border(
-                                width = 1.8.dp,
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        stateGlow,
-                                        extras.secondaryGlow,
-                                        extras.primaryGlow.copy(alpha = 0.6f)
-                                    )
-                                ),
-                                shape = RoundedCornerShape(22.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.apksplit_app_logo),
-                            contentDescription = "ApkSplit dev logo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
+                AntiSplitFloatingHeroLogo(
+                    stateGlow = stateGlow,
+                    animateMotion = animateMotion
+                )
 
                 // 3D layered title text
                 Box(contentAlignment = Alignment.Center) {
@@ -430,10 +346,8 @@ private fun SplitMergerPane(
                             .height(54.dp)
                             .mtPressScale(safInteraction, pressedScale = 0.96f)
                             .shadow(
-                                elevation = if (!suiteState.isRunning) 10.dp else 2.dp,
-                                shape = RoundedCornerShape(18.dp),
-                                ambientColor = extras.primaryGlow.copy(alpha = 0.5f),
-                                spotColor = extras.primaryGlow.copy(alpha = 0.55f)
+                                elevation = if (!suiteState.isRunning) 4.dp else 1.dp,
+                                shape = RoundedCornerShape(18.dp)
                             )
                             .clip(RoundedCornerShape(18.dp))
                             .background(
@@ -493,9 +407,8 @@ private fun SplitMergerPane(
                             .height(52.dp)
                             .mtPressScale(installedInteraction, pressedScale = 0.96f)
                             .shadow(
-                                elevation = 4.dp,
-                                shape = RoundedCornerShape(18.dp),
-                                ambientColor = extras.secondaryGlow.copy(alpha = 0.25f)
+                                elevation = 2.dp,
+                                shape = RoundedCornerShape(18.dp)
                             )
                             .clip(RoundedCornerShape(18.dp))
                             .background(
@@ -573,46 +486,11 @@ private fun SplitMergerPane(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // Spinning 3D neon progress ring
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.size(46.dp)
-                            ) {
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    val stroke = 4.dp.toPx()
-                                    drawArc(
-                                        color = extras.border.copy(alpha = 0.5f),
-                                        startAngle = 0f,
-                                        sweepAngle = 360f,
-                                        useCenter = false,
-                                        style = Stroke(width = stroke, cap = StrokeCap.Round),
-                                        topLeft = Offset(stroke / 2f, stroke / 2f),
-                                        size = Size(size.width - stroke, size.height - stroke)
-                                    )
-                                    drawArc(
-                                        brush = Brush.sweepGradient(
-                                            colors = listOf(
-                                                extras.primaryGlow,
-                                                extras.secondaryGlow,
-                                                extras.primaryGlow
-                                            )
-                                        ),
-                                        startAngle = if (animateMotion) spinnerAngle else -90f,
-                                        sweepAngle = (smoothProgress * 360f).coerceIn(48f, 320f),
-                                        useCenter = false,
-                                        style = Stroke(width = stroke, cap = StrokeCap.Round),
-                                        topLeft = Offset(stroke / 2f, stroke / 2f),
-                                        size = Size(size.width - stroke, size.height - stroke)
-                                    )
-                                }
-                                Text(
-                                    text = "${(smoothProgress * 100f).roundToInt()}%",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = extras.primaryGlow
-                                )
-                            }
+                            // Spinning 3D neon progress ring active only while merging
+                            AntiSplitProgressRing(
+                                smoothProgress = smoothProgress,
+                                animateMotion = animateMotion
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Processing AntiSplit Engine",
@@ -1029,10 +907,8 @@ private fun AntiSplitFab3D(
             .size(52.dp)
             .mtPressScale(interaction, pressedScale = 0.90f)
             .shadow(
-                elevation = if (highlighted) 14.dp else 7.dp,
-                shape = shape,
-                ambientColor = glowColor.copy(alpha = if (highlighted) 0.55f else 0.25f),
-                spotColor = glowColor.copy(alpha = if (highlighted) 0.65f else 0.3f)
+                elevation = if (highlighted) 5.dp else 2.dp,
+                shape = shape
             )
             .clip(shape)
             .background(
@@ -1068,3 +944,164 @@ private fun AntiSplitFab3D(
         )
     }
 }
+
+@Composable
+private fun AntiSplitAmbientHalo(
+    stateGlow: Color,
+    isDark: Boolean,
+    animateMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val scaleState = if (animateMotion) {
+        val transition = rememberInfiniteTransition(label = "antisplit_halo")
+        transition.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "halo_scale"
+        )
+    } else {
+        null
+    }
+    val glowAlpha = if (isDark) 0.22f else 0.14f
+    Canvas(modifier = modifier) {
+        val scale = scaleState?.value ?: 1f
+        val radius = size.minDimension * 0.72f * scale
+        val center = Offset(size.width * 0.5f, size.height * 0.42f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(stateGlow.copy(alpha = glowAlpha), Color.Transparent),
+                center = center,
+                radius = radius
+            ),
+            center = center,
+            radius = radius
+        )
+    }
+}
+
+@Composable
+private fun AntiSplitFloatingHeroLogo(
+    stateGlow: Color,
+    animateMotion: Boolean
+) {
+    val extras = LocalNeonExtras.current
+    val floatState = if (animateMotion) {
+        val transition = rememberInfiniteTransition(label = "antisplit_float")
+        transition.animateFloat(
+            initialValue = -4f,
+            targetValue = 4f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "emblem_float"
+        )
+    } else {
+        null
+    }
+    val shape = remember { RoundedCornerShape(22.dp) }
+    val bgBrush = remember(extras.surfaceElevated, extras.surface) {
+        Brush.linearGradient(colors = listOf(extras.surfaceElevated, extras.surface))
+    }
+    val borderBrush = remember(stateGlow, extras.secondaryGlow, extras.primaryGlow) {
+        Brush.linearGradient(
+            colors = listOf(
+                stateGlow,
+                extras.secondaryGlow,
+                extras.primaryGlow.copy(alpha = 0.6f)
+            )
+        )
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(74.dp)
+            .graphicsLayer {
+                translationY = (floatState?.value ?: 0f).dp.toPx()
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .shadow(elevation = 6.dp, shape = shape)
+                .clip(shape)
+                .background(bgBrush)
+                .border(width = 1.8.dp, brush = borderBrush, shape = shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.apksplit_app_logo),
+                contentDescription = "ApkSplit dev logo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun AntiSplitProgressRing(
+    smoothProgress: Float,
+    animateMotion: Boolean
+) {
+    val extras = LocalNeonExtras.current
+    val angleState = if (animateMotion) {
+        val transition = rememberInfiniteTransition(label = "antisplit_ring_spin")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "ring_spin"
+        )
+    } else {
+        null
+    }
+    val sweepBrush = remember(extras.primaryGlow, extras.secondaryGlow) {
+        Brush.sweepGradient(
+            colors = listOf(extras.primaryGlow, extras.secondaryGlow, extras.primaryGlow)
+        )
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(46.dp)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = 4.dp.toPx()
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            val topLeft = Offset(stroke / 2f, stroke / 2f)
+            drawArc(
+                color = extras.border.copy(alpha = 0.5f),
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                topLeft = topLeft,
+                size = arcSize
+            )
+            drawArc(
+                brush = sweepBrush,
+                startAngle = angleState?.value ?: -90f,
+                sweepAngle = (smoothProgress * 360f).coerceIn(48f, 320f),
+                useCenter = false,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                topLeft = topLeft,
+                size = arcSize
+            )
+        }
+        Text(
+            text = "${(smoothProgress * 100f).roundToInt()}%",
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = extras.primaryGlow
+        )
+    }
+}
+

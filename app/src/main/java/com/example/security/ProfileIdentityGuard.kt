@@ -42,8 +42,12 @@ object ProfileIdentityGuard {
         )
     )
 
+    @Volatile
+    private var cachedLogoVerified: Boolean? = null
+
     fun verifyLogoIntegrity(context: Context): Boolean {
-        return try {
+        cachedLogoVerified?.let { return it }
+        val result = try {
             val md = MessageDigest.getInstance("SHA-256")
             context.resources.openRawResource(R.raw.tk_official_logo).use { input ->
                 val buf = ByteArray(8192)
@@ -57,5 +61,7 @@ object ProfileIdentityGuard {
         } catch (_: Throwable) {
             false
         }
+        cachedLogoVerified = result
+        return result
     }
 }

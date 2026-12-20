@@ -213,15 +213,17 @@ fun AppPreviewIcon(
     modifier: Modifier = Modifier
 ) {
     val extras = LocalNeonExtras.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val bitmap by produceState<ImageBitmap?>(
         initialValue = AppIconBitmapCache.cache.get(packageName),
         key1 = packageName,
         key2 = drawable
     ) {
-        if (value != null || drawable == null) return@produceState
+        if (value != null) return@produceState
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
-                val bmp = drawable.toBitmap(width = 96, height = 96).asImageBitmap()
+                val resolved = drawable ?: context.packageManager.getApplicationIcon(packageName)
+                val bmp = resolved.toBitmap(width = 96, height = 96).asImageBitmap()
                 AppIconBitmapCache.cache.put(packageName, bmp)
                 bmp
             }.getOrNull()
@@ -271,22 +273,20 @@ fun Neon3DCard(
     val pulse = rememberPulseAlpha(taskState)
     val shape = RoundedCornerShape(cornerRadius)
 
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            glow.copy(alpha = (0.65f * pulse).coerceIn(0.2f, 0.95f)),
-            extras.border,
-            extras.secondaryGlow.copy(alpha = (0.45f * pulse).coerceIn(0.15f, 0.7f))
+    val borderBrush = remember(glow, pulse, extras.border, extras.secondaryGlow) {
+        Brush.linearGradient(
+            colors = listOf(
+                glow.copy(alpha = (0.60f * pulse).coerceIn(0.22f, 0.90f)),
+                extras.border,
+                extras.secondaryGlow.copy(alpha = (0.42f * pulse).coerceIn(0.15f, 0.65f))
+            )
         )
-    )
+    }
 
-    val cardInteraction = remember { MutableInteractionSource() }
     val cardModifier = modifier
-        .then(if (onClick != null) Modifier.mtPressScale(cardInteraction, pressedScale = 0.97f) else Modifier)
         .shadow(
-            elevation = if (extras.isDark) 10.dp else 6.dp,
-            shape = shape,
-            ambientColor = glow.copy(alpha = 0.35f),
-            spotColor = glow.copy(alpha = 0.45f)
+            elevation = if (extras.isDark) 3.dp else 2.dp,
+            shape = shape
         )
         .clip(shape)
         .background(
@@ -297,14 +297,17 @@ fun Neon3DCard(
                 )
             )
         )
-        .border(width = 1.2.dp, brush = borderBrush, shape = shape)
+        .border(width = 1.dp, brush = borderBrush, shape = shape)
         .then(
             if (onClick != null) {
-                Modifier.clickable(
-                    interactionSource = cardInteraction,
-                    indication = null,
-                    onClick = onClick
-                )
+                val cardInteraction = remember { MutableInteractionSource() }
+                Modifier
+                    .mtPressScale(cardInteraction, pressedScale = 0.97f)
+                    .clickable(
+                        interactionSource = cardInteraction,
+                        indication = null,
+                        onClick = onClick
+                    )
             } else Modifier
         )
 
@@ -776,10 +779,8 @@ fun Neon3DGlassDialog(
                     alpha = enterAlpha
                 }
                 .shadow(
-                    elevation = if (extras.isDark) 16.dp else 10.dp,
-                    shape = RoundedCornerShape(18.dp),
-                    ambientColor = glow.copy(alpha = 0.35f),
-                    spotColor = glow.copy(alpha = 0.45f)
+                    elevation = if (extras.isDark) 8.dp else 5.dp,
+                    shape = RoundedCornerShape(18.dp)
                 )
                 .clip(RoundedCornerShape(18.dp))
                 .background(
