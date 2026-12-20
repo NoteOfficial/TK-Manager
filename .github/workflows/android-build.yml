@@ -136,17 +136,21 @@ jobs:
             exit 1
           fi
           ls -lh release_artifacts
+          for apk in release_artifacts/*.apk; do
+            python3 -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); bad=z.testzip(); assert bad is None, f'Corrupt APK entry: {bad}'; print('Verified OK:', sys.argv[1])" "$apk"
+          done
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v6
         with:
           name: ApkSplit-dev-v1.1.0-APKs
           path: release_artifacts/*.apk
+          compression-level: 0
           if-no-files-found: error
           retention-days: 30
 
       - name: Run Core Unit Tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.CoreEnginesUnitTest" --tests "com.example.ExampleUnitTest" --stacktrace --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.CoreEnginesUnitTest" --tests "com.example.ExampleUnitTest" --tests "com.example.TkTurboEngineTest" --tests "com.example.ProfileIdentityAndSafetyTest" --stacktrace --no-daemon
 
       - name: Run Android Lint
         run: ./gradlew :app:lintDebug --stacktrace --no-daemon
