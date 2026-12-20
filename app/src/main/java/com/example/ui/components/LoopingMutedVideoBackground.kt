@@ -1,17 +1,18 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.view.Surface
 import android.view.TextureView
-import androidx.annotation.RawRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,28 +24,54 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+
+private val RUNTIME_MASK_KEY = byteArrayOf(
+    0x5A, 0xA7.toByte(), 0x3C, 0x91.toByte(),
+    0xD4.toByte(), 0x6E, 0x1F, 0x82.toByte(),
+    0x4B, 0xE3.toByte(), 0x29, 0x77,
+    0xC8.toByte(), 0x05, 0xB6.toByte(), 0x3D
+)
 
 /**
- * Hardware-accelerated, silent, seamlessly looping raw MP4 background video using TextureView.
- * Uses center-crop Matrix scaling so the video fills any container size without distortion or bars.
- * Automatically pauses/resumes with lifecycle and releases resources immediately when unmounted.
+ * Hardware-accelerated, silent, seamlessly looping background playback component.
+ * Reads an obfuscated binary asset into app-private no-backup internal storage (hidden from
+ * Gallery, file managers, and casual asset inspection) and renders via TextureView with exact
+ * center-crop Matrix scaling and full lifecycle pause/resume.
  */
 @Composable
 fun LoopingMutedVideoBackground(
-    @RawRes rawResId: Int,
+    assetPath: String = "cfg/rt_0x7a.bin",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var isVideoReady by remember(rawResId) { mutableStateOf(false) }
+    var decodedFilePath by remember(assetPath) { mutableStateOf<String?>(null) }
+    var isVideoReady by remember(assetPath) { mutableStateOf(false) }
+
     val videoAlpha by animateFloatAsState(
         targetValue = if (isVideoReady) 1f else 0f,
         animationSpec = tween(durationMillis = 280),
         label = "bg_video_fade_in"
     )
 
-    val playerHolder = remember(rawResId) { LoopingVideoHolder() }
+    val playerHolder = remember(assetPath) { LoopingVideoHolder() }
+
+    LaunchedEffect(assetPath) {
+        decodedFilePath = withContext(Dispatchers.IO) {
+            decodeHiddenAssetToPrivateCache(context.applicationContext, assetPath)
+        }
+    }
+
+    LaunchedEffect(decodedFilePath) {
+        val path = decodedFilePath ?: return@LaunchedEffect
+        playerHolder.onSourceReady(path)
+    }
 
     DisposableEffect(lifecycleOwner, playerHolder) {
         val observer = LifecycleEventObserver { _, event ->
@@ -82,9 +109,7 @@ fun LoopingMutedVideoBackground(
                             width: Int,
                             height: Int
                         ) {
-                            playerHolder.attachAndStart(
-                                context = context.applicationContext,
-                                rawResId = rawResId,
+                            playerHolder.onSurfaceReady(
                                 textureView = this@apply,
                                 surfaceTexture = surfaceTexture,
                                 viewWidth = width,
@@ -115,25 +140,109 @@ fun LoopingMutedVideoBackground(
     }
 }
 
+private fun decodeHiddenAssetToPrivateCache(context: Context, assetPath: String): String? {
+    return runCatching {
+        val cacheRoot = File(context.noBackupFilesDir, ".sys_cache")
+        if (!cacheRoot.exists()) cacheRoot.mkdirs()
+        val noMedia = File(cacheRoot, ".nomedia")
+        if (!noMedia.exists()) runCatching { noMedia.createNewFile() }
+
+        val target = File(cacheRoot, "rt_v1.dat")
+        val stamp = File(cacheRoot, "rt_v1.sz")
+
+        val expectedSize = context.assets.open(assetPath).use { input ->
+            // Fast check if already unpacked cleanly
+            val avail = input.available().toLong()
+            if (target.exists() && stamp.exists() &&
+                stamp.readText().trim().toLongOrNull() == target.length() &&
+                target.length() > 1024L &&
+                (avail <= 0L || target.length() >= avail * 9L / 10L)
+            ) {
+                return@runCatching target.absolutePath
+            }
+            val tmp = File(cacheRoot, "rt_v1.tmp")
+            var total = 0L
+            BufferedOutputStream(FileOutputStream(tmp), 64 * 1024).use { out ->
+                val buf = ByteArray(64 * 1024)
+                var offset = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    for (i in 0 until read) {
+                        buf[i] = (buf[i].toInt() xor RUNTIME_MASK_KEY[(offset + i) and 15].toInt()).toByte()
+                    }
+                    out.write(buf, 0, read)
+                    offset += read
+                    total += read
+                }
+                out.flush()
+            }
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            total
+        }
+        stamp.writeText(expectedSize.toString())
+        target.absolutePath
+    }.getOrNull()
+}
+
 private class LoopingVideoHolder {
     private var mediaPlayer: MediaPlayer? = null
     private var surface: Surface? = null
+    private var pendingTextureView: TextureView? = null
+    private var pendingSurfaceTexture: SurfaceTexture? = null
+    private var pendingWidth: Int = 0
+    private var pendingHeight: Int = 0
+    private var pendingOnFirstFrame: (() -> Unit)? = null
+    private var sourcePath: String? = null
+
     private var videoWidth: Int = 0
     private var videoHeight: Int = 0
     private var isPrepared: Boolean = false
     private var isReleased: Boolean = false
     var isResumed: Boolean = true
 
-    fun attachAndStart(
-        context: android.content.Context,
-        @RawRes rawResId: Int,
+    fun onSourceReady(path: String) {
+        sourcePath = path
+        val tv = pendingTextureView
+        val st = pendingSurfaceTexture
+        val cb = pendingOnFirstFrame
+        if (tv != null && st != null && cb != null && mediaPlayer == null) {
+            attachAndStart(tv, st, pendingWidth, pendingHeight, path, cb)
+        }
+    }
+
+    fun onSurfaceReady(
         textureView: TextureView,
         surfaceTexture: SurfaceTexture,
         viewWidth: Int,
         viewHeight: Int,
         onFirstFrame: () -> Unit
     ) {
-        release()
+        pendingTextureView = textureView
+        pendingSurfaceTexture = surfaceTexture
+        pendingWidth = viewWidth
+        pendingHeight = viewHeight
+        pendingOnFirstFrame = onFirstFrame
+
+        val path = sourcePath
+        if (path != null) {
+            attachAndStart(textureView, surfaceTexture, viewWidth, viewHeight, path, onFirstFrame)
+        }
+    }
+
+    private fun attachAndStart(
+        textureView: TextureView,
+        surfaceTexture: SurfaceTexture,
+        viewWidth: Int,
+        viewHeight: Int,
+        filePath: String,
+        onFirstFrame: () -> Unit
+    ) {
+        releasePlayerOnly()
         isReleased = false
         isPrepared = false
 
@@ -144,14 +253,7 @@ private class LoopingVideoHolder {
         mediaPlayer = mp
 
         try {
-            val afd = context.resources.openRawResourceFd(rawResId)
-            afd.use { descriptor ->
-                mp.setDataSource(
-                    descriptor.fileDescriptor,
-                    descriptor.startOffset,
-                    descriptor.length
-                )
-            }
+            mp.setDataSource(filePath)
             mp.setSurface(newSurface)
             mp.isLooping = true
             mp.setVolume(0f, 0f)
@@ -161,7 +263,13 @@ private class LoopingVideoHolder {
                 if (!isReleased && w > 0 && h > 0) {
                     videoWidth = w
                     videoHeight = h
-                    applyCenterCropTransform(textureView, w, h, textureView.width.coerceAtLeast(viewWidth), textureView.height.coerceAtLeast(viewHeight))
+                    applyCenterCropTransform(
+                        textureView,
+                        w,
+                        h,
+                        textureView.width.coerceAtLeast(viewWidth),
+                        textureView.height.coerceAtLeast(viewHeight)
+                    )
                 }
             }
 
@@ -193,7 +301,6 @@ private class LoopingVideoHolder {
                 if (isResumed) {
                     runCatching { player.start() }
                 }
-                // Fallback reveal in case OEM codec skips MEDIA_INFO_VIDEO_RENDERING_START
                 textureView.post {
                     if (!isReleased) onFirstFrame()
                 }
@@ -208,18 +315,16 @@ private class LoopingVideoHolder {
                 }
             }
 
-            mp.setOnErrorListener { _, _, _ ->
-                // Recover gracefully without crashing or disturbing UI
-                true
-            }
-
+            mp.setOnErrorListener { _, _, _ -> true }
             mp.prepareAsync()
         } catch (_: Throwable) {
-            release()
+            releasePlayerOnly()
         }
     }
 
     fun updateViewport(textureView: TextureView, width: Int, height: Int) {
+        pendingWidth = width
+        pendingHeight = height
         if (!isReleased && videoWidth > 0 && videoHeight > 0 && width > 0 && height > 0) {
             applyCenterCropTransform(textureView, videoWidth, videoHeight, width, height)
         }
@@ -244,7 +349,7 @@ private class LoopingVideoHolder {
         }
     }
 
-    fun release() {
+    private fun releasePlayerOnly() {
         isReleased = true
         isPrepared = false
         mediaPlayer?.let { mp ->
@@ -253,16 +358,19 @@ private class LoopingVideoHolder {
             runCatching { mp.setOnInfoListener(null) }
             runCatching { mp.setOnVideoSizeChangedListener(null) }
             runCatching { mp.setOnErrorListener(null) }
-            runCatching {
-                if (mp.isPlaying) mp.stop()
-            }
+            runCatching { if (mp.isPlaying) mp.stop() }
             runCatching { mp.release() }
         }
         mediaPlayer = null
-        surface?.let { s ->
-            runCatching { s.release() }
-        }
+        surface?.let { s -> runCatching { s.release() } }
         surface = null
+    }
+
+    fun release() {
+        releasePlayerOnly()
+        pendingTextureView = null
+        pendingSurfaceTexture = null
+        pendingOnFirstFrame = null
     }
 
     private fun applyCenterCropTransform(

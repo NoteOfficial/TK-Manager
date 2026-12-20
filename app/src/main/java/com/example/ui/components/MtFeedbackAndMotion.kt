@@ -180,26 +180,17 @@ fun MtLoadingProgressDialog(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(extras.primaryGlow.copy(alpha = 0.14f)),
+                        modifier = Modifier.size(50.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (state.progress != null && state.progress in 0f..1f) {
-                            CircularProgressIndicator(
-                                progress = { state.progress },
-                                color = extras.primaryGlow,
-                                trackColor = extras.border,
-                                strokeWidth = 3.2.dp,
-                                modifier = Modifier.size(30.dp)
+                            LiquidWaveFillLoader(
+                                progress = state.progress,
+                                size = 50.dp,
+                                showPercentage = true
                             )
                         } else {
-                            CircularProgressIndicator(
-                                color = extras.primaryGlow,
-                                strokeWidth = 3.2.dp,
-                                modifier = Modifier.size(28.dp)
-                            )
+                            ScallopedStarburstLoader(size = 46.dp)
                         }
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

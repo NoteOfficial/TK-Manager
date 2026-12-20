@@ -361,7 +361,7 @@ fun DexOpenWithDialog(
     )
     Neon3DGlassDialog(
         title = "Open DEX with...",
-        subtitle = "Choose inspection or editor engine",
+        subtitle = "Choose inspection or editor mode",
         onDismiss = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1403,7 +1403,7 @@ fun DexEditorPlusModal(
     if (showSignSettings) {
         Neon3DGlassDialog(
             title = "Signature Settings",
-            subtitle = "Applies on SAVE AND EXIT (apksig)",
+            subtitle = "Applies on SAVE AND EXIT",
             onDismiss = { showSignSettings = false }
         ) {
             Text("SIGNING SCHEME", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = extras.primaryGlow)

@@ -823,16 +823,16 @@ private fun ProfileInfoDialogHost(
                     val featureLines = listOf(
                         "• Dual-pane TK Manager (50/50 side-by-side browsing)",
                         "• Inline dual-pane APK VIEW (browse inside active pane)",
-                        "• Real Java AntiSplit Engine (.apks/.xapk/.apkm → universal APK)",
+                        "• Split Bundle Merger (.apks / .xapk / .apkm → universal APK)",
                         "• Installed Apps split merger & APK extractor",
                         "• Dex Editor Plus with MultiDex multi-select & merge",
                         "• Smali disassembly, syntax highlighting & compile back to DEX",
                         "• Cross-DEX Search & String Pool editor/replacer",
                         "• AXML / XML / AndroidManifest decompile & pretty formatter",
                         "• ARSC string pool viewer, filter & editor",
-                        "• Real apksig V1 / V2 / V3 APK signer (Default & TK OFFICIAL)",
-                        "• Global MT-style live loading dialog & notifications",
-                        "• 4 Themes (Dark, Light, Blue, Golden) + English & Bangla",
+                        "• V1 / V2 / V3 APK signer (Default & TK OFFICIAL)",
+                        "• Global live loading dialog & task notifications",
+                        "• 4 Themes (Dark, White, Blue, Violet) + English & Bangla",
                         "• Atomic Temp staging, .bak rollback backups & Root > System install"
                     )
                     Column(

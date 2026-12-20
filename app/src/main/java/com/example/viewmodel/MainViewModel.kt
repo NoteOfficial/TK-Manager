@@ -142,7 +142,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val workspaceRepo = WorkspaceRepository(AppDatabase.getInstance(application))
 
     val preferences: StateFlow<AppPreferences> = prefsRepo.preferencesFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            PreferencesRepository.readInitialPrefs(application)
+        )
 
     val historyRecords: StateFlow<List<HistoryRecord>> = workspaceRepo.historyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1417,10 +1421,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Preferences, Themes, Language, History ----
 
     fun setThemeMode(mode: ThemeMode) {
+        PreferencesRepository.saveBootCache(getApplication(), mode)
         viewModelScope.launch { prefsRepo.update { it.copy(themeMode = mode) } }
     }
 
     fun setLanguage(lang: AppLanguage) {
+        PreferencesRepository.saveBootCache(getApplication(), preferences.value.themeMode, lang)
         viewModelScope.launch { prefsRepo.update { it.copy(language = lang) } }
     }
 

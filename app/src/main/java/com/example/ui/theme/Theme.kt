@@ -181,6 +181,26 @@ fun ApkSplitTheme(
         )
     }
 
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) {
+        androidx.compose.runtime.SideEffect {
+            val ctx = view.context
+            val activity = ctx as? android.app.Activity
+            activity?.window?.let { window ->
+                val bgArgb = android.graphics.Color.argb(
+                    (extras.background.alpha * 255).toInt(),
+                    (extras.background.red * 255).toInt(),
+                    (extras.background.green * 255).toInt(),
+                    (extras.background.blue * 255).toInt()
+                )
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bgArgb))
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !extras.isDark
+                controller.isAppearanceLightNavigationBars = !extras.isDark
+            }
+        }
+    }
+
     CompositionLocalProvider(LocalNeonExtras provides extras) {
         MaterialTheme(
             colorScheme = colorScheme,

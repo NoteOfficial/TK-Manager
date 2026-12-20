@@ -129,6 +129,19 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val bootTheme = com.example.data.PreferencesRepository.readBootThemeMode(this)
+        val bootBg = when (bootTheme) {
+            com.example.data.ThemeMode.LIGHT -> android.graphics.Color.WHITE
+            com.example.data.ThemeMode.BLUE -> android.graphics.Color.parseColor("#060E1D")
+            com.example.data.ThemeMode.GOLDEN -> android.graphics.Color.parseColor("#070512")
+            com.example.data.ThemeMode.DARK -> android.graphics.Color.BLACK
+        }
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bootBg))
+        val isLightBoot = bootTheme == com.example.data.ThemeMode.LIGHT
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = isLightBoot
+            isAppearanceLightNavigationBars = isLightBoot
+        }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {

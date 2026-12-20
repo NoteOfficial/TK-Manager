@@ -162,6 +162,41 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.ANIM_MODE] = next.animationMode.name
             prefs[Keys.DUAL_PANE_RATIO] = next.dualPaneSplitRatio
             prefs[Keys.DUAL_PANE_ENABLED] = next.dualPaneEnabled
+            saveBootCache(context, next.themeMode, next.language)
+        }
+    }
+
+    companion object {
+        private const val BOOT_PREFS_NAME = "tk_boot_prefs"
+        private const val BOOT_KEY_THEME = "theme_mode"
+        private const val BOOT_KEY_LANG = "language"
+
+        fun readBootThemeMode(context: Context): ThemeMode {
+            val sp = context.getSharedPreferences(BOOT_PREFS_NAME, Context.MODE_PRIVATE)
+            val raw = sp.getString(BOOT_KEY_THEME, ThemeMode.DARK.name) ?: ThemeMode.DARK.name
+            return runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.DARK)
+        }
+
+        fun readBootLanguage(context: Context): AppLanguage {
+            val sp = context.getSharedPreferences(BOOT_PREFS_NAME, Context.MODE_PRIVATE)
+            val raw = sp.getString(BOOT_KEY_LANG, AppLanguage.ENGLISH.name) ?: AppLanguage.ENGLISH.name
+            return runCatching { AppLanguage.valueOf(raw) }.getOrDefault(AppLanguage.ENGLISH)
+        }
+
+        fun readInitialPrefs(context: Context): AppPreferences {
+            return AppPreferences(
+                themeMode = readBootThemeMode(context),
+                language = readBootLanguage(context)
+            )
+        }
+
+        fun saveBootCache(context: Context, themeMode: ThemeMode, language: AppLanguage? = null) {
+            val editor = context.getSharedPreferences(BOOT_PREFS_NAME, Context.MODE_PRIVATE).edit()
+            editor.putString(BOOT_KEY_THEME, themeMode.name)
+            if (language != null) {
+                editor.putString(BOOT_KEY_LANG, language.name)
+            }
+            editor.apply()
         }
     }
 }

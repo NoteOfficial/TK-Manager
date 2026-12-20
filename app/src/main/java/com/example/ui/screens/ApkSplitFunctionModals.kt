@@ -321,7 +321,7 @@ fun DexRedivisionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = extras.surface,
-        title = { Text("DEX Redivision (dexlib2)", color = extras.textPrimary) },
+        title = { Text("DEX Redivision", color = extras.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Rebalances classes across classes.dex, classes2.dex... respecting Android's 65,536-method DEX ceiling.", fontSize = 12.sp, color = extras.textMuted)
