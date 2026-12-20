@@ -137,16 +137,26 @@ jobs:
           fi
           ls -lh release_artifacts
           for apk in release_artifacts/*.apk; do
-            python3 -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); bad=z.testzip(); assert bad is None, f'Corrupt APK entry: {bad}'; print('Verified OK:', sys.argv[1])" "$apk"
+            python3 -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); bad=z.testzip(); assert bad is None, f'Corrupt APK entry: {bad}'; print('Verified OK (python zipfile):', sys.argv[1])" "$apk"
+            unzip -tq "$apk"
           done
+          (cd release_artifacts && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
-      - name: Upload APK Artifacts
-        uses: actions/upload-artifact@v6
+      - name: Upload Debug APK (Direct, No Zip)
+        uses: actions/upload-artifact@v7
         with:
-          name: ApkSplit-dev-v1.1.0-APKs
-          path: release_artifacts/*.apk
-          compression-level: 0
+          path: release_artifacts/ApkSplit-dev-v1.1.0-debug.apk
+          archive: false
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Release APK (Direct, No Zip)
+        if: ${{ hashFiles('release_artifacts/ApkSplit-dev-v1.1.0-release.apk') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: release_artifacts/ApkSplit-dev-v1.1.0-release.apk
+          archive: false
+          if-no-files-found: warn
           retention-days: 30
 
       - name: Run Core Unit Tests
@@ -165,8 +175,11 @@ jobs:
           body: |
             Automated APK build for **ApkSplit dev (v1.1.0)**.
             - APK Build: Succeeded (`ApkSplit-dev-v1.1.0-debug.apk`)
-            - Core Unit Tests & Android Lint: Passed
-          files: release_artifacts/*.apk
+            - Direct Download: Attached below without `.zip` wrapping
+            - Unit Tests & Android Lint: Passed
+          files: |
+            release_artifacts/*.apk
+            release_artifacts/SHA256SUMS.txt
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
