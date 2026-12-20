@@ -99,6 +99,7 @@ import com.example.core.ApkSignerEngine
 import com.example.data.AnimationMode
 import com.example.i18n.AppStrings
 import com.example.ui.components.AppPreviewIcon
+import com.example.ui.components.LoopingMutedVideoBackground
 import com.example.ui.components.Neon3DCard
 import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.ProceduralMiniLogo
@@ -234,12 +235,16 @@ private fun SplitMergerPane(
         )
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // Floating 3D Emblem + Glowing Title
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -521,118 +526,158 @@ private fun SplitMergerPane(
                 }
             }
 
-            // Live 3D Glass Console Card
-            AnimatedVisibility(
-                visible = logs.isNotEmpty(),
-                enter = fadeIn(tween(260)) + slideInVertically(tween(280)) { it / 6 },
-                exit = fadeOut(tween(180)),
+            }
+
+            // Lower background video canvas matching the AntiSplit overlay zone (below card to bottom bar)
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                    .background(extras.background)
+                    .testTag("antisplit_bg_video_container")
             ) {
-                Neon3DCard(
-                    taskState = visualState,
-                    cornerRadius = 18.dp,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Column(
+                LoopingMutedVideoBackground(
+                    rawResId = R.raw.antisplit_bg_video,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("antisplit_bg_video")
+                )
+
+                // Soft theme veil keeps video vibrant when idle and console text crisp when active
+                if (logs.isNotEmpty()) {
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Terminal,
-                                contentDescription = null,
-                                tint = stateGlow,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Live Engine Log",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = extras.textPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = stateGlow.copy(alpha = 0.14f)
-                            ) {
-                                Text(
-                                    text = "${logs.size} lines",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 10.sp,
-                                    color = stateGlow,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
+                            .background(extras.background.copy(alpha = if (extras.isDark) 0.62f else 0.72f))
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(extras.background.copy(alpha = if (extras.isDark) 0.08f else 0.10f))
+                    )
+                }
 
-                        Box(
+                // Subtle top & bottom feather gradients for seamless background integration
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(22.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(extras.background.copy(alpha = 0.72f), Color.Transparent)
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, extras.background.copy(alpha = 0.55f))
+                            )
+                        )
+                )
+
+                // Live 3D Glass Console Card floats cleanly over the looping background video
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = logs.isNotEmpty(),
+                    enter = fadeIn(tween(260)) + slideInVertically(tween(280)) { it / 6 },
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp, vertical = 10.dp)
+                ) {
+                    Neon3DCard(
+                        taskState = visualState,
+                        cornerRadius = 18.dp,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Column(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(extras.background.copy(alpha = if (extras.isDark) 0.65f else 0.78f))
-                                .border(0.8.dp, extras.border, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .fillMaxSize()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            LazyColumn(
-                                state = logListState,
+                            Row(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("antisplit_live_console"),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                items(logs.size) { index ->
-                                    val line = logs[index]
-                                    val lineColor = when {
-                                        line.startsWith("ERROR:") || line.contains("FAILED") -> extras.warningGlow
-                                        line.startsWith("WARN:") -> extras.secondaryGlow
-                                        line == "File saved successfully" || line.startsWith("Output:") -> extras.successGlow
-                                        else -> extras.textPrimary
-                                    }
+                                Icon(
+                                    imageVector = Icons.Filled.Terminal,
+                                    contentDescription = null,
+                                    tint = stateGlow,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Live Engine Log",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extras.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = stateGlow.copy(alpha = 0.14f)
+                                ) {
                                     Text(
-                                        text = line,
+                                        text = "${logs.size} lines",
                                         fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 12.sp,
-                                        lineHeight = 16.5.sp,
-                                        fontWeight = if (
-                                            line == "File saved successfully" ||
-                                            line.startsWith("Searching") ||
-                                            line.startsWith("Found modules:")
-                                        ) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = lineColor
+                                        fontSize = 10.sp,
+                                        color = stateGlow,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(extras.background.copy(alpha = if (extras.isDark) 0.72f else 0.84f))
+                                    .border(0.8.dp, extras.border, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                LazyColumn(
+                                    state = logListState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("antisplit_live_console"),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    items(logs.size) { index ->
+                                        val line = logs[index]
+                                        val lineColor = when {
+                                            line.startsWith("ERROR:") || line.contains("FAILED") -> extras.warningGlow
+                                            line.startsWith("WARN:") -> extras.secondaryGlow
+                                            line == "File saved successfully" || line.startsWith("Output:") -> extras.successGlow
+                                            else -> extras.textPrimary
+                                        }
+                                        Text(
+                                            text = line,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.5.sp,
+                                            fontWeight = if (
+                                                line == "File saved successfully" ||
+                                                line.startsWith("Searching") ||
+                                                line.startsWith("Found modules:")
+                                            ) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = lineColor
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            }
-
-            // Friendly empty spacer hint when console is empty
-            if (logs.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Pick an .apks / .xapk / .apkm bundle or an installed split app to merge into a standalone signed APK.",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = extras.textMuted,
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
         }
