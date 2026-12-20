@@ -199,16 +199,19 @@ public final class WorkspaceStorageEngine {
             );
         }
 
+        ensureNoMediaFile(root);
         for (String sub : REQUIRED_SUBFOLDERS) {
             File dir = new File(root, sub);
             if (dir.exists()) {
                 if (dir.isDirectory()) {
                     verified.add(sub);
+                    ensureNoMediaFile(dir);
                 } else {
                     failed.add(sub);
                 }
             } else if (dir.mkdirs()) {
                 verified.add(sub);
+                ensureNoMediaFile(dir);
             } else {
                 failed.add(sub);
             }
@@ -230,56 +233,22 @@ public final class WorkspaceStorageEngine {
         return new WorkspaceInitResult(ok, !hasPerm && !ok, root.getAbsolutePath(), verified, failed, free, total, msg);
     }
 
+    /**
+     * Places a .nomedia marker so Android MediaScanner / Gallery never indexes extracted APK images or videos.
+     */
+    public static void ensureNoMediaFile(File dir) {
+        if (dir == null || !dir.isDirectory()) return;
+        try {
+            File marker = new File(dir, ".nomedia");
+            if (!marker.exists()) {
+                marker.createNewFile();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static List<FileEntry> listDirectory(String dirPath, boolean showHidden) {
-        File dir = new File(dirPath);
-        if (!dir.exists() || !dir.isDirectory()) {
-            return Collections.emptyList();
-        }
-        File[] children = dir.listFiles();
-        if (children == null) {
-            return Collections.emptyList();
-        }
-        List<FileEntry> entries = new ArrayList<>(children.length);
-        for (File f : children) {
-            boolean hidden = f.isHidden() || f.getName().startsWith(".");
-            if (!showHidden && hidden && !f.getName().equals(".recycle")) {
-                continue;
-            }
-            String ext = "";
-            if (!f.isDirectory()) {
-                String n = f.getName();
-                int dot = n.lastIndexOf('.');
-                if (dot >= 0 && dot < n.length() - 1) {
-                    ext = n.substring(dot + 1).toLowerCase(Locale.US);
-                }
-            }
-            int count = 0;
-            if (f.isDirectory()) {
-                String[] sub = f.list();
-                count = sub != null ? sub.length : 0;
-            }
-            entries.add(new FileEntry(
-                    f.getName(),
-                    f.getAbsolutePath(),
-                    f.isDirectory(),
-                    f.isDirectory() ? 0L : f.length(),
-                    f.lastModified(),
-                    ext,
-                    hidden,
-                    f.canWrite(),
-                    count
-            ));
-        }
-        Collections.sort(entries, new Comparator<FileEntry>() {
-            @Override
-            public int compare(FileEntry a, FileEntry b) {
-                if (a.isDirectory != b.isDirectory) {
-                    return a.isDirectory ? -1 : 1;
-                }
-                return a.name.compareToIgnoreCase(b.name);
-            }
-        });
-        return entries;
+        return TkTurboEngine.readDirectoryFast(dirPath, showHidden, false);
     }
 
     public static List<FileEntry> listSafTree(Context context, Uri treeUri) {
@@ -380,6 +349,7 @@ public final class WorkspaceStorageEngine {
             return new OperationResult(false, target.getAbsolutePath(), "Already exists: " + target.getName(), 0, 0L);
         }
         if (target.mkdirs()) {
+            TkTurboEngine.invalidateDirectory(parentPath);
             return new OperationResult(true, target.getAbsolutePath(), "Created folder " + target.getName(), 1, 0L);
         }
         return new OperationResult(false, "", "Permission denied creating " + target.getAbsolutePath(), 0, 0L);
@@ -400,6 +370,7 @@ public final class WorkspaceStorageEngine {
                 return new OperationResult(false, target.getAbsolutePath(), "File already exists", 0, 0L);
             }
             if (target.createNewFile()) {
+                TkTurboEngine.invalidateDirectory(parentPath);
                 return new OperationResult(true, target.getAbsolutePath(), "Created file " + target.getName(), 1, 0L);
             }
             return new OperationResult(false, "", "Failed to create file", 0, 0L);
@@ -429,6 +400,7 @@ public final class WorkspaceStorageEngine {
             createBackupFile(src);
         }
         if (src.renameTo(dest)) {
+            TkTurboEngine.invalidateDirectory(parent.getPath());
             return new OperationResult(true, dest.getAbsolutePath(), "Renamed to " + dest.getName(), 1, dest.length());
         }
         return new OperationResult(false, "", "Rename failed for " + src.getName(), 0, 0L);
@@ -459,6 +431,7 @@ public final class WorkspaceStorageEngine {
             } else {
                 msg += " • Size verified ✓";
             }
+            TkTurboEngine.invalidateDirectory(targetDirPath);
             return new OperationResult(true, dest.getAbsolutePath(), msg, (int) stats[0], stats[1]);
         } catch (IOException e) {
             return new OperationResult(false, "", "Copy failed (rolled back .part): " + e.getMessage(), 0, 0L);
@@ -481,6 +454,8 @@ public final class WorkspaceStorageEngine {
             if (preserveTime) {
                 dest.setLastModified(origTime);
             }
+            TkTurboEngine.invalidateParentOf(sourcePath);
+            TkTurboEngine.invalidateDirectory(targetDirPath);
             return new OperationResult(true, dest.getAbsolutePath(), "Moved to " + dest.getName(), 1, size);
         }
         OperationResult copied = copyFileOrDirectory(sourcePath, targetDirPath, preserveTime, createBak);
@@ -488,6 +463,8 @@ public final class WorkspaceStorageEngine {
             return copied;
         }
         deleteRecursively(src);
+        TkTurboEngine.invalidateParentOf(sourcePath);
+        TkTurboEngine.invalidateDirectory(targetDirPath);
         return new OperationResult(true, copied.outputPath, "Moved " + copied.itemsAffected + " item(s)", copied.itemsAffected, copied.bytesAffected);
     }
 
@@ -533,6 +510,7 @@ public final class WorkspaceStorageEngine {
         long bytes = target.isFile() ? target.length() : computeDirectorySize(target);
         int count = deleteRecursively(target);
         if (count > 0) {
+            TkTurboEngine.invalidateParentOf(path);
             return new OperationResult(true, "", "Permanently deleted " + count + " item(s)", count, bytes);
         }
         return new OperationResult(false, "", "Failed to delete " + target.getName(), 0, 0L);
@@ -553,6 +531,7 @@ public final class WorkspaceStorageEngine {
             reclaimed += f.isFile() ? f.length() : computeDirectorySize(f);
             deleted += deleteRecursively(f);
         }
+        TkTurboEngine.invalidateDirectory(tempDir.getAbsolutePath());
         return new OperationResult(true, tempDir.getAbsolutePath(), "Cleaned " + deleted + " temp item(s)", deleted, reclaimed);
     }
 

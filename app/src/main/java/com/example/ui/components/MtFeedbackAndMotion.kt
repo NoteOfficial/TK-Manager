@@ -131,9 +131,14 @@ fun MtLoadingProgressDialog(
     var entered by remember { mutableStateOf(extras.animationMode == AnimationMode.MINIMAL) }
     LaunchedEffect(Unit) { entered = true }
     val enterScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.90f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f),
+        targetValue = if (entered) 1f else 0.87f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
         label = "mt_loading_scale"
+    )
+    val enterRotX by animateFloatAsState(
+        targetValue = if (entered) 0f else -9f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 320f),
+        label = "mt_loading_rotx"
     )
     val enterAlpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
@@ -156,6 +161,8 @@ fun MtLoadingProgressDialog(
                 .fillMaxWidth(0.86f)
                 .widthIn(max = 380.dp)
                 .graphicsLayer {
+                    cameraDistance = 14f * density
+                    rotationX = enterRotX
                     scaleX = enterScale
                     scaleY = enterScale
                     alpha = enterAlpha

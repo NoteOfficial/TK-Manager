@@ -69,11 +69,32 @@ import java.util.zip.ZipFile
  */
 object ApkIconLoader {
 
-    private val iconCache = object : LruCache<String, ImageBitmap>(220) {}
+    private val iconCache = object : LruCache<String, ImageBitmap>(280) {}
     private val failedKeys = HashSet<String>()
-    private val extractGate = Semaphore(2)
+    private val extractGate = Semaphore(4)
     private val dateFormatThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yy-MM-dd HH:mm", Locale.US)
+    }
+    private val md5ThreadLocal = object : ThreadLocal<MessageDigest>() {
+        override fun initialValue(): MessageDigest = MessageDigest.getInstance("MD5")
+    }
+    private val diskUsageCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
+    private const val DISK_CACHE_TTL_MS = 15_000L
+
+    fun getMemoryCachedApkIcon(filePath: String, fileSize: Long, lastMod: Long, isSplitBundle: Boolean): ImageBitmap? {
+        val prefix = if (isSplitBundle) "split" else "apk"
+        val key = "$prefix|$filePath|$fileSize|$lastMod"
+        return synchronized(iconCache) { iconCache.get(key) }
+    }
+
+    fun getMemoryCachedImageThumb(filePath: String, fileSize: Long, lastMod: Long, targetPx: Int = 96): ImageBitmap? {
+        val key = "img|$filePath|$fileSize|$lastMod|$targetPx"
+        return synchronized(iconCache) { iconCache.get(key) }
+    }
+
+    fun getMemoryCachedDiskUsage(path: String): String {
+        val cacheKey = if (path.startsWith("/storage/")) "/storage" else "/"
+        return diskUsageCache[cacheKey]?.second.orEmpty()
     }
 
     fun formatMtSize(bytes: Long): String {
@@ -95,7 +116,12 @@ object ApkIconLoader {
     }
 
     fun formatDiskUsage(path: String): String {
-        return runCatching {
+        val cacheKey = if (path.startsWith("/storage/")) "/storage" else "/"
+        val now = System.currentTimeMillis()
+        diskUsageCache[cacheKey]?.let { (ts, cached) ->
+            if (now - ts < DISK_CACHE_TTL_MS) return cached
+        }
+        val computed = runCatching {
             val target = File(path).let { if (it.exists()) it else File("/storage/emulated/0") }
             val stat = StatFs(target.absolutePath)
             val total = stat.totalBytes
@@ -103,13 +129,24 @@ object ApkIconLoader {
             val used = (total - avail).coerceAtLeast(0L)
             "${formatMtSize(used)}/${formatMtSize(total)}"
         }.getOrDefault("")
+        if (computed.isNotEmpty()) {
+            diskUsageCache[cacheKey] = now to computed
+        }
+        return computed
     }
 
     private fun thumbCacheFile(context: Context, key: String): File {
         val dir = File(context.cacheDir, "apk_thumbs")
         if (!dir.exists()) dir.mkdirs()
-        val digest = MessageDigest.getInstance("MD5").digest(key.toByteArray())
-        val hex = digest.joinToString("") { "%02x".format(it) }
+        val md = md5ThreadLocal.get() ?: MessageDigest.getInstance("MD5")
+        md.reset()
+        val digest = md.digest(key.toByteArray())
+        val hex = StringBuilder(digest.size * 2)
+        for (b in digest) {
+            val v = b.toInt() and 0xFF
+            hex.append("0123456789abcdef"[v ushr 4])
+            hex.append("0123456789abcdef"[v and 0x0F])
+        }
         return File(dir, "$hex.png")
     }
 
@@ -285,9 +322,10 @@ fun ApkFileBadgeIcon(
 ) {
     val context = LocalContext.current
     val loadedIcon by produceState<ImageBitmap?>(
-        initialValue = null,
+        initialValue = ApkIconLoader.getMemoryCachedApkIcon(filePath, fileSize, lastModified, isSplitBundle),
         key1 = "$isSplitBundle|$filePath|$fileSize|$lastModified"
     ) {
+        if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             if (isSplitBundle) {
                 ApkIconLoader.loadSplitBundleIconCached(context, filePath, fileSize, lastModified)
@@ -365,9 +403,10 @@ fun ImageThumbnailBadge(
     sizeDp: Dp
 ) {
     val thumb by produceState<ImageBitmap?>(
-        initialValue = null,
+        initialValue = ApkIconLoader.getMemoryCachedImageThumb(filePath, fileSize, lastModified, 96),
         key1 = "thumb|$filePath|$fileSize|$lastModified"
     ) {
+        if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             ApkIconLoader.loadImageThumbnailCached(filePath, fileSize, lastModified, 96)
         }

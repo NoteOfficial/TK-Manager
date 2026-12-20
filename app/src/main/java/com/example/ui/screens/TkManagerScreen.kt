@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -112,6 +113,7 @@ import com.example.ui.components.Neon3DCard
 import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.ProceduralBadge
 import com.example.ui.components.ZipArchiveBadgeIcon
+import com.example.ui.components.mtPressScale
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNeonExtras
 import com.example.ui.theme.TaskVisualState
@@ -242,7 +244,11 @@ fun TkManagerScreen(
 
     val folderCount = remember(activeEntries) { activeEntries.count { it.isDirectory } }
     val fileCount = remember(activeEntries) { activeEntries.size - folderCount }
-    val diskUsage by produceState(initialValue = "", key1 = activePath) {
+    val diskUsage by produceState(
+        initialValue = if (activePath.isNotEmpty()) ApkIconLoader.getMemoryCachedDiskUsage(activePath) else "",
+        key1 = activePath
+    ) {
+        if (activePath.isEmpty()) return@produceState
         value = withContext(Dispatchers.IO) { ApkIconLoader.formatDiskUsage(activePath) }
     }
 
@@ -890,7 +896,7 @@ fun TkManagerScreen(
     addTargetPickerSource?.let { (pane, entry) ->
         val otherEntries = if (pane == ActivePane.LEFT) uiState.rightEntries else uiState.leftEntries
         val archives = otherEntries.filter {
-            !it.isDirectory && it.extension.lowercase(Locale.US) in setOf("apk", "zip", "jar")
+            !it.isDirectory && it.extension.lowercase(Locale.US) in ARCHIVE_PICKER_EXTS
         }
         Neon3DGlassDialog(
             title = "Add → Target",
@@ -1310,7 +1316,11 @@ private fun FilePaneList(
                     }
                 }
             } else {
-                items(entries, key = { it.path }) { entry ->
+                items(
+                    items = entries,
+                    key = { it.path },
+                    contentType = { if (it.isDirectory) "dir" else it.extension.ifEmpty { "file" } }
+                ) { entry ->
                     val isSelected = entry.path in selectedPaths
                     val isHighlighted = highlightedPath != null && entry.path == highlightedPath
                     val rowBg = when {
@@ -1319,15 +1329,19 @@ private fun FilePaneList(
                         else -> Color.Transparent
                     }
 
+                    val rowInteraction = remember(entry.path) { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .mtPressScale(rowInteraction, pressedScale = 0.975f)
                             .background(rowBg)
                             .then(
                                 if (isHighlighted) Modifier.border(0.8.dp, extras.successGlow.copy(alpha = 0.7f))
                                 else Modifier
                             )
                             .combinedClickable(
+                                interactionSource = rowInteraction,
+                                indication = androidx.compose.foundation.LocalIndication.current,
                                 onClick = { onEntryClick(entry) },
                                 onLongClick = { onEntryLongClick(entry) }
                             )
@@ -1385,11 +1399,9 @@ private fun FilePaneList(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val dateText = ApkIconLoader.formatMtDate(entry.lastModified)
-                            val meta = if (entry.isDirectory) {
-                                dateText
-                            } else {
-                                "$dateText  ${ApkIconLoader.formatMtSize(entry.sizeBytes)}"
+                            val meta = remember(entry.lastModified, entry.sizeBytes, entry.isDirectory) {
+                                val dateText = ApkIconLoader.formatMtDate(entry.lastModified)
+                                if (entry.isDirectory) dateText else "$dateText  ${ApkIconLoader.formatMtSize(entry.sizeBytes)}"
                             }
                             Text(
                                 text = meta,
@@ -1628,7 +1640,7 @@ private fun FileTypeIconOrThumbnail(
     entry: WorkspaceStorageEngine.FileEntry,
     sizeDp: androidx.compose.ui.unit.Dp
 ) {
-    val ext = entry.extension.lowercase(Locale.US)
+    val ext = entry.extension
     when {
         ext == "apk" -> ApkFileBadgeIcon(
             filePath = entry.path,
@@ -1637,14 +1649,14 @@ private fun FileTypeIconOrThumbnail(
             isSplitBundle = false,
             sizeDp = sizeDp
         )
-        ext in setOf("apks", "xapk", "apkm") -> ApkFileBadgeIcon(
+        ext in SPLIT_BUNDLE_EXTS -> ApkFileBadgeIcon(
             filePath = entry.path,
             fileSize = entry.sizeBytes,
             lastModified = entry.lastModified,
             isSplitBundle = true,
             sizeDp = sizeDp
         )
-        ext in setOf("png", "jpg", "jpeg", "webp", "bmp", "gif") -> ImageThumbnailBadge(
+        ext in IMAGE_THUMB_EXTS -> ImageThumbnailBadge(
             filePath = entry.path,
             fileSize = entry.sizeBytes,
             lastModified = entry.lastModified,
@@ -1653,6 +1665,10 @@ private fun FileTypeIconOrThumbnail(
         else -> MtFileTypeBadge(fileName = entry.name, sizeDp = sizeDp)
     }
 }
+
+private val SPLIT_BUNDLE_EXTS = setOf("apks", "xapk", "apkm")
+private val IMAGE_THUMB_EXTS = setOf("png", "jpg", "jpeg", "webp", "bmp", "gif")
+private val ARCHIVE_PICKER_EXTS = setOf("apk", "zip", "jar")
 
 @Composable
 private fun SheetSectionHeader(title: String) {

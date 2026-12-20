@@ -46,23 +46,62 @@ public final class RootAndInstallerEngine {
         }
     }
 
+    private static volatile Boolean cachedRootAvailable = null;
+
+    private static final String[] SU_CANDIDATE_PATHS = new String[]{
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/vendor/bin/su",
+            "/su/bin/su",
+            "/data/adb/magisk/su",
+            "/data/adb/ksu/bin/su",
+            "/data/adb/ap/bin/su"
+    };
+
     private RootAndInstallerEngine() {}
 
     public static boolean isRootAvailable() {
+        return isRootAvailable(false);
+    }
+
+    public static boolean isRootAvailable(boolean forceRefresh) {
+        Boolean cached = cachedRootAvailable;
+        if (!forceRefresh && cached != null) {
+            return cached;
+        }
+        boolean foundBinary = false;
+        for (String path : SU_CANDIDATE_PATHS) {
+            if (new File(path).exists()) {
+                foundBinary = true;
+                break;
+            }
+        }
+        if (!foundBinary) {
+            cachedRootAvailable = Boolean.FALSE;
+            return false;
+        }
         Process p = null;
         try {
             p = new ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start();
-            boolean finished = waitForProcessWithTimeout(p, 2500L);
+            boolean finished = waitForProcessWithTimeout(p, 1500L);
             if (!finished) {
                 p.destroy();
+                cachedRootAvailable = Boolean.FALSE;
                 return false;
             }
-            if (p.exitValue() != 0) return false;
+            if (p.exitValue() != 0) {
+                cachedRootAvailable = Boolean.FALSE;
+                return false;
+            }
             try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
                 String line = br.readLine();
-                return line != null && line.contains("uid=0");
+                boolean ok = line != null && line.contains("uid=0");
+                cachedRootAvailable = ok;
+                return ok;
             }
         } catch (Throwable t) {
+            cachedRootAvailable = Boolean.FALSE;
             return false;
         } finally {
             if (p != null) {

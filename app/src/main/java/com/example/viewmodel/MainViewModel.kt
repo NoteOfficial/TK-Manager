@@ -30,12 +30,18 @@ import com.example.data.StorageAccessMode
 import com.example.data.ThemeMode
 import com.example.data.WorkspaceRepository
 import com.example.core.AppNotificationHelper
+import com.example.core.TkTurboEngine
+import com.example.ui.components.BrandAssetCache
 import com.example.ui.components.GlassPopupState
 import com.example.ui.components.InAppNotice
 import com.example.ui.components.InAppNoticeKind
 import com.example.ui.components.MtProgressState
 import com.example.ui.theme.TaskVisualState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -149,18 +155,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var noticeSeq = 0L
     private var bootstrapped = false
+    private val turboIoDispatcher = TkTurboEngine.ioExecutor().asCoroutineDispatcher()
+    private var progressDebounceJob: Job? = null
+    private var pendingProgressState: MtProgressState? = null
+    private var preloadAppsJob: Job? = null
+    private var leftNavJob: Job? = null
+    private var rightNavJob: Job? = null
+    private var persistPathsJob: Job? = null
+    private var pendingLeftPersistPath: String? = null
+    private var pendingRightPersistPath: String? = null
+
+    private fun scheduleDebouncedProgress(state: MtProgressState) {
+        pendingProgressState = state
+        // If already visible, update immediately with zero delay
+        if (_uiState.value.progressDialog != null) {
+            _uiState.update { it.copy(progressDialog = state) }
+            val pct = state.progress?.let { p -> (p * 100f).toInt().coerceIn(0, 100) }
+            AppNotificationHelper.showProgress(getApplication(), state.title, state.message, pct)
+            return
+        }
+        // Otherwise wait briefly so fast operations complete instantly with NO annoying flash
+        if (progressDebounceJob?.isActive == true) return
+        progressDebounceJob = viewModelScope.launch {
+            delay(260L)
+            val latest = pendingProgressState ?: return@launch
+            _uiState.update { it.copy(progressDialog = latest) }
+            val pct = latest.progress?.let { p -> (p * 100f).toInt().coerceIn(0, 100) }
+            AppNotificationHelper.showProgress(getApplication(), latest.title, latest.message, pct)
+        }
+    }
 
     fun showProgress(title: String, message: String, progress: Float? = null, processed: Int = 0, total: Int = 0) {
-        _uiState.update {
-            it.copy(progressDialog = MtProgressState(title, message, progress, processed, total))
-        }
-        val pct = progress?.let { p -> (p * 100f).toInt().coerceIn(0, 100) }
-        AppNotificationHelper.showProgress(getApplication(), title, message, pct)
+        scheduleDebouncedProgress(MtProgressState(title, message, progress, processed, total))
     }
 
     fun hideProgress() {
-        _uiState.update { it.copy(progressDialog = null) }
-        AppNotificationHelper.dismissProgress(getApplication())
+        pendingProgressState = null
+        progressDebounceJob?.cancel()
+        progressDebounceJob = null
+        if (_uiState.value.progressDialog != null) {
+            _uiState.update { it.copy(progressDialog = null) }
+            AppNotificationHelper.dismissProgress(getApplication())
+        }
     }
 
     fun postNotice(title: String, message: String, kind: InAppNoticeKind = InAppNoticeKind.INFO, sendSystem: Boolean = false) {
@@ -219,12 +255,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onRefreshPanes = { refreshBothPanes() },
         onShowScanReport = { report -> apkSplitSuite.showDiagnosticReport(report) },
         onProgress = { state ->
-            if (state == null) hideProgress()
-            else {
-                _uiState.update { it.copy(progressDialog = state) }
-                val pct = state.progress?.let { p -> (p * 100f).toInt().coerceIn(0, 100) }
-                AppNotificationHelper.showProgress(getApplication(), state.title, state.message, pct)
-            }
+            if (state == null) hideProgress() else scheduleDebouncedProgress(state)
         },
         onNotice = { title, message, kind -> postNotice(title, message, kind) },
         getActivePane = { _uiState.value.activePane }
@@ -280,14 +311,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun bootstrapEnvironment() {
         bootstrapped = true
+        val ctx = getApplication<Application>()
+        val quickPerm = WorkspaceStorageEngine.hasAllFilesPermission(ctx)
+        val defaultRoot = WorkspaceStorageEngine.resolveWorkspaceRoot("").absolutePath
+        val defaultApks = WorkspaceStorageEngine.getSubfolder("", "apks").absolutePath
+        val initialLeft = if (File(defaultRoot).exists()) defaultRoot else "/storage/emulated/0"
+        val initialRight = if (File(defaultApks).exists()) defaultApks else initialLeft
+
+        // Paint paths and permission state synchronously on frame 1 so the UI never looks blank
+        _uiState.update {
+            it.copy(
+                hasAllFilesAccess = quickPerm,
+                leftPath = it.leftPath.ifEmpty { initialLeft },
+                rightPath = it.rightPath.ifEmpty { initialRight }
+            )
+        }
+
+        // 1) Immediately list both front panes in parallel on TkTurboEngine I/O pool (ZERO waiting on su/StatFs/DataStore!)
+        viewModelScope.launch {
+            val (fastLeft, fastRight) = withContext(turboIoDispatcher) {
+                val lDef = async { TkTurboEngine.readDirectoryFast(initialLeft, true, false) }
+                val rDef = async { TkTurboEngine.readDirectoryFast(initialRight, true, false) }
+                lDef.await() to rDef.await()
+            }
+            _uiState.update {
+                if (it.leftEntries.isEmpty() && it.rightEntries.isEmpty()) {
+                    it.copy(leftEntries = fastLeft, rightEntries = fastRight)
+                } else {
+                    it
+                }
+            }
+            TkTurboEngine.prefetchDirectory(File(initialLeft).parent, true)
+            TkTurboEngine.prefetchDirectory(File(initialRight).parent, true)
+        }
+
+        // 1b) Pre-decode brand PNG logos off the main thread so switching tabs to ApkSplit/Profile is instant
+        viewModelScope.launch(turboIoDispatcher) {
+            BrandAssetCache.preloadDefaults(ctx)
+        }
+
+        // 2) Load saved prefs & ensure workspace folders exist in parallel without blocking initial list
         viewModelScope.launch {
             val prefs = prefsRepo.preferencesFlow.first()
-            val ctx = getApplication<Application>()
-            val (hasStorage, rootOk, initRes) = withContext(Dispatchers.IO) {
+            val (hasStorage, initRes) = withContext(Dispatchers.IO) {
                 val perm = WorkspaceStorageEngine.hasAllFilesPermission(ctx)
-                val root = RootAndInstallerEngine.isRootAvailable()
                 val res = WorkspaceStorageEngine.initializeWorkspace(ctx, prefs.customWorkspaceDir)
-                Triple(perm, root, res)
+                perm to res
             }
 
             val rootPath = initRes.rootPath
@@ -305,29 +374,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 rootPath
             }
 
+            val (leftEntries, rightEntries) = withContext(Dispatchers.IO) {
+                val lDef = async { WorkspaceStorageEngine.listDirectory(leftStart, _uiState.value.showHiddenFiles) }
+                val rDef = async { WorkspaceStorageEngine.listDirectory(rightStart, _uiState.value.showHiddenFiles) }
+                lDef.await() to rDef.await()
+            }
+
             _uiState.update {
                 it.copy(
                     hasAllFilesAccess = hasStorage,
-                    rootAvailable = rootOk,
                     workspaceInitResult = initRes,
                     leftPath = leftStart,
                     rightPath = rightStart,
+                    leftEntries = leftEntries,
+                    rightEntries = rightEntries,
                     taskState = if (initRes.success) TaskVisualState.IDLE else TaskVisualState.WARNING_FAIL,
                     statusBannerText = initRes.message
                 )
             }
-            refreshBothPanes()
             apkSplitSuite.refreshKeyProfiles()
+        }
+
+        // 3) Check root independently so slow su binaries never hold up folders (triggers root prompt on rooted devices)
+        viewModelScope.launch(Dispatchers.IO) {
+            val rootOk = RootAndInstallerEngine.isRootAvailable(true)
+            _uiState.update { it.copy(rootAvailable = rootOk) }
+        }
+
+        // 4) Low-priority warm preload of installed apps after front folders are settled (zero spinner on tap)
+        if (preloadAppsJob == null && _uiState.value.installedApps.isEmpty()) {
+            preloadAppsJob = viewModelScope.launch {
+                delay(450L)
+                if (_uiState.value.installedApps.isEmpty() && !_uiState.value.isLoadingApps) {
+                    loadInstalledApps()
+                }
+            }
         }
     }
 
-    fun refreshPermissionAndWorkspace() {
+    fun refreshPermissionAndWorkspace(showPopup: Boolean = false) {
         viewModelScope.launch {
             val prefs = preferences.value
             val ctx = getApplication<Application>()
             val (hasStorage, rootOk, initRes) = withContext(Dispatchers.IO) {
                 val perm = WorkspaceStorageEngine.hasAllFilesPermission(ctx)
-                val root = RootAndInstallerEngine.isRootAvailable()
+                val root = RootAndInstallerEngine.isRootAvailable(false)
                 val res = WorkspaceStorageEngine.initializeWorkspace(ctx, prefs.customWorkspaceDir)
                 Triple(perm, root, res)
             }
@@ -336,17 +427,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     hasAllFilesAccess = hasStorage,
                     rootAvailable = rootOk,
                     workspaceInitResult = initRes,
-                    taskState = if (initRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
-                    glassPopup = GlassPopupState(
-                        title = "Workspace Initializer",
-                        message = initRes.message,
-                        taskState = if (initRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
-                        details = listOf(
-                            "Root: ${initRes.rootPath}",
-                            "Verified folders: ${initRes.verifiedFolders.size}/11",
-                            if (initRes.failedFolders.isNotEmpty()) "Failed: ${initRes.failedFolders.joinToString()}" else "All 11 folders active"
+                    taskState = if (initRes.success) TaskVisualState.IDLE else TaskVisualState.WARNING_FAIL,
+                    statusBannerText = initRes.message,
+                    glassPopup = if (showPopup || !initRes.success) {
+                        GlassPopupState(
+                            title = "Workspace Initializer",
+                            message = initRes.message,
+                            taskState = if (initRes.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL,
+                            details = listOf(
+                                "Root: ${initRes.rootPath}",
+                                "Verified folders: ${initRes.verifiedFolders.size}/11",
+                                if (initRes.failedFolders.isNotEmpty()) "Failed: ${initRes.failedFolders.joinToString()}" else "All 11 folders active • .nomedia active"
+                            )
                         )
-                    )
+                    } else {
+                        it.glassPopup
+                    }
                 )
             }
             refreshBothPanes()
@@ -366,32 +462,72 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigatePane(pane: ActivePane, path: String, highlightPath: String? = null) {
-        viewModelScope.launch {
-            val entries = withContext(Dispatchers.IO) {
-                WorkspaceStorageEngine.listDirectory(path, _uiState.value.showHiddenFiles)
+        val showHidden = _uiState.value.showHiddenFiles
+        // Instant 0ms path switch + cached directory display if already visited/prefetched
+        val cached = TkTurboEngine.getCachedDirectory(path, showHidden)
+        _uiState.update {
+            if (pane == ActivePane.LEFT) {
+                it.copy(
+                    leftPath = path,
+                    leftEntries = cached ?: it.leftEntries,
+                    leftSelectedPaths = emptySet(),
+                    highlightedFilePath = highlightPath,
+                    activePane = ActivePane.LEFT
+                )
+            } else {
+                it.copy(
+                    rightPath = path,
+                    rightEntries = cached ?: it.rightEntries,
+                    rightSelectedPaths = emptySet(),
+                    highlightedFilePath = highlightPath,
+                    activePane = ActivePane.RIGHT
+                )
             }
-            _uiState.update {
-                if (pane == ActivePane.LEFT) {
-                    it.copy(
-                        leftPath = path,
-                        leftEntries = entries,
-                        leftSelectedPaths = emptySet(),
-                        highlightedFilePath = highlightPath,
-                        activePane = ActivePane.LEFT
-                    )
-                } else {
-                    it.copy(
-                        rightPath = path,
-                        rightEntries = entries,
-                        rightSelectedPaths = emptySet(),
-                        highlightedFilePath = highlightPath,
-                        activePane = ActivePane.RIGHT
-                    )
-                }
+        }
+
+        // Cancel stale rapid-tap job for this pane and validate/refresh via TkTurboEngine
+        val job = viewModelScope.launch {
+            val entries = withContext(turboIoDispatcher) {
+                TkTurboEngine.readDirectoryFast(path, showHidden, false)
             }
-            if (preferences.value.rememberLastPaths) {
-                prefsRepo.update { p ->
-                    if (pane == ActivePane.LEFT) p.copy(lastLeftPath = path) else p.copy(lastRightPath = path)
+            _uiState.update { st ->
+                val activeMatches = if (pane == ActivePane.LEFT) st.leftPath == path else st.rightPath == path
+                if (!activeMatches) return@update st
+                val currentList = if (pane == ActivePane.LEFT) st.leftEntries else st.rightEntries
+                if (currentList === entries) return@update st
+                if (pane == ActivePane.LEFT) st.copy(leftEntries = entries) else st.copy(rightEntries = entries)
+            }
+            // Prefetch parent folder so Back / '..' is instantaneous
+            File(path).parent?.let { parent ->
+                TkTurboEngine.prefetchDirectory(parent, showHidden)
+            }
+        }
+        if (pane == ActivePane.LEFT) {
+            leftNavJob?.cancel()
+            leftNavJob = job
+            pendingLeftPersistPath = path
+        } else {
+            rightNavJob?.cancel()
+            rightNavJob = job
+            pendingRightPersistPath = path
+        }
+
+        // Debounce DataStore path writes so rapid folder browsing doesn't trigger full-app recompositions
+        if (preferences.value.rememberLastPaths) {
+            persistPathsJob?.cancel()
+            persistPathsJob = viewModelScope.launch {
+                delay(800L)
+                val l = pendingLeftPersistPath
+                val r = pendingRightPersistPath
+                val cur = preferences.value
+                val changed = (l != null && l != cur.lastLeftPath) || (r != null && r != cur.lastRightPath)
+                if (changed) {
+                    prefsRepo.update { p ->
+                        p.copy(
+                            lastLeftPath = l ?: p.lastLeftPath,
+                            lastRightPath = r ?: p.lastRightPath
+                        )
+                    }
                 }
             }
         }
@@ -406,9 +542,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshBothPanes() {
         viewModelScope.launch {
             val state = _uiState.value
-            val (left, right) = withContext(Dispatchers.IO) {
-                WorkspaceStorageEngine.listDirectory(state.leftPath, state.showHiddenFiles) to
-                    WorkspaceStorageEngine.listDirectory(state.rightPath, state.showHiddenFiles)
+            val (left, right) = withContext(turboIoDispatcher) {
+                val lDef = async { TkTurboEngine.readDirectoryFast(state.leftPath, state.showHiddenFiles, true) }
+                val rDef = async { TkTurboEngine.readDirectoryFast(state.rightPath, state.showHiddenFiles, true) }
+                lDef.await() to rDef.await()
             }
             _uiState.update {
                 it.copy(leftEntries = left, rightEntries = right)

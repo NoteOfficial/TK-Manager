@@ -797,7 +797,7 @@ private fun SplitMergerPane(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (uiState.isLoadingApps) {
+                if (uiState.isLoadingApps && uiState.installedApps.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1033,12 +1033,15 @@ private fun AntiSplitFloatingHeroLogo(
                 .border(width = 1.8.dp, brush = borderBrush, shape = shape),
             contentAlignment = Alignment.Center
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.apksplit_app_logo),
-                contentDescription = "ApkSplit dev logo",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            val cachedLogo = com.example.ui.components.rememberCachedLogo(R.drawable.apksplit_app_logo, 256)
+            if (cachedLogo != null) {
+                Image(
+                    bitmap = cachedLogo,
+                    contentDescription = "ApkSplit dev logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }

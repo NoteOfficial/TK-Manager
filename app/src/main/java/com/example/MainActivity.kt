@@ -14,6 +14,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -56,9 +58,14 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -149,10 +156,35 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
 
+    var promptedFilePermThisSession by rememberSaveable { mutableStateOf(false) }
+
     val legacyStorageLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        viewModel.refreshPermissionAndWorkspace()
+        viewModel.refreshPermissionAndWorkspace(showPopup = false)
+    }
+
+    val requestStartupFilePermission: () -> Unit = {
+        if (!promptedFilePermThisSession && !com.example.core.WorkspaceStorageEngine.hasAllFilesPermission(context)) {
+            promptedFilePermThisSession = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val appIntent = Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+                val fallbackIntent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                if (runCatching { context.startActivity(appIntent) }.isFailure) {
+                    runCatching { context.startActivity(fallbackIntent) }
+                }
+            } else {
+                legacyStorageLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    )
+                )
+            }
+        }
     }
 
     val safTreeLauncher = rememberLauncherForActivityResult(
@@ -162,7 +194,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
             viewModel.updatePreferences { it.copy(safTreeUri = uri.toString()) }
-            viewModel.refreshPermissionAndWorkspace()
+            viewModel.refreshPermissionAndWorkspace(showPopup = false)
         }
     }
 
@@ -176,21 +208,22 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { }
+    ) {
+        requestStartupFilePermission()
+    }
 
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (!com.example.core.AppNotificationHelper.hasNotificationPermission(context)) {
-                runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !com.example.core.AppNotificationHelper.hasNotificationPermission(context)
+        ) {
+            val launched = runCatching {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }.isSuccess
+            if (!launched) {
+                requestStartupFilePermission()
             }
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            legacyStorageLauncher.launch(
-                arrayOf(
-                    Manifest.permission.READ_EXTERNAL_STORAGE,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE
-                )
-            )
+        } else {
+            requestStartupFilePermission()
         }
     }
 
@@ -314,21 +347,41 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                AnimatedContent(
-                    targetState = uiState.selectedBottomTab,
-                    transitionSpec = {
-                        if (extras.animationMode == AnimationMode.MINIMAL) {
-                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                        } else {
-                            val dir = if (targetState > initialState) 1 else -1
-                            (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 14 * dir }) togetherWith
-                                (fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { -it / 14 * dir })
+                // Keep TK Manager alive in memory (0ms instant switch back, scroll/history preserved)
+                // while skipping measure/layout/draw completely when another tab is active.
+                val isTkActive = uiState.selectedBottomTab == 0
+                val isMinimalAnim = extras.animationMode == AnimationMode.MINIMAL
+                val tkProgress by animateFloatAsState(
+                    targetValue = if (isTkActive) 1f else 0f,
+                    animationSpec = if (isMinimalAnim) tween(0) else spring(dampingRatio = 0.82f, stiffness = 420f),
+                    label = "tk_tab_3d"
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layout { measurable, constraints ->
+                            if (isTkActive) {
+                                val placeable = measurable.measure(constraints)
+                                layout(placeable.width, placeable.height) {
+                                    placeable.place(0, 0)
+                                }
+                            } else {
+                                layout(0, 0) {}
+                            }
                         }
-                    },
-                    label = "bottom_tab_transition"
-                ) { activeTab ->
-                    when (activeTab) {
-                    0 -> TkManagerScreen(
+                        .graphicsLayer {
+                            if (!isMinimalAnim) {
+                                val p = tkProgress.coerceIn(0f, 1f)
+                                cameraDistance = 14f * density
+                                alpha = 0.35f + 0.65f * p
+                                val s = 0.965f + 0.035f * p
+                                scaleX = s
+                                scaleY = s
+                                rotationY = (1f - p) * -4.5f
+                            }
+                        }
+                ) {
+                    TkManagerScreen(
                         uiState = uiState,
                         prefs = prefs,
                         bookmarks = bookmarks,
@@ -350,7 +403,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                             }
                         },
                         onOpenSafFolderPicker = { safTreeLauncher.launch(null) },
-                        onInitWorkspace = { viewModel.refreshPermissionAndWorkspace() },
+                        onInitWorkspace = { viewModel.refreshPermissionAndWorkspace(showPopup = false) },
                         onCleanTemp = { viewModel.cleanTempDirectory() },
                         onSetActivePane = viewModel::setActivePane,
                         onNavigatePane = viewModel::navigatePane,
@@ -415,50 +468,55 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         onVirtualApkOpenXml = { apkPath, entry -> viewModel.tkTools.promptXmlOpenWith(apkPath, entry) },
                         onVirtualApkOpenBuffer = { apkPath, entry -> viewModel.tkTools.openApkEntryInBufferEditor(apkPath, entry) }
                     )
+                }
 
-                    1 -> ApkSplitScreen(
-                        uiState = uiState,
-                        suiteState = suiteState,
-                        suiteController = viewModel.apkSplitSuite,
-                        strings = strings,
-                        onSelectSegment = viewModel::selectApkSplitSegment,
-                        onImportViaSaf = { safDocumentLauncher.launch(arrayOf("*/*")) },
-                        onJumpToWorkspacePicker = { viewModel.selectBottomTab(0) },
-                        onToggleSplitId = viewModel::toggleSplitItem,
-                        onUpdateOutputName = viewModel::updateMergeOutputName,
-                        onToggleAutoSign = viewModel::toggleAutoSignMerged,
-                        onRunSplitMerge = viewModel::runSplitMerge,
-                        onInstallApk = viewModel::requestInstallPackages,
-                        onInspectApk = viewModel::inspectApk,
-                        onSignApk = viewModel::signApkFile,
-                        onOpenApkEntry = viewModel::openApkEntryInEditor,
-                        onLoadInstalledAppSplits = { appItem ->
-                            val paths = listOfNotNull(appItem.appInfo.sourceDir) + appItem.appInfo.splitSourceDirs.orEmpty()
-                            viewModel.runDirectAntiSplit(
-                                paths,
-                                outputBaseName = "${appItem.label}_${appItem.versionName}",
-                                switchToTab = true
-                            )
-                        },
-                        onUpdateAppSearch = viewModel::updateAppSearchQuery,
-                        onToggleSystemApps = viewModel::toggleIncludeSystemApps,
-                        onRefreshApps = viewModel::loadInstalledApps,
-                        onExportApp = viewModel::exportInstalledApp
-                    )
-
-                    else -> ProfileScreen(
-                        prefs = prefs,
-                        history = history,
-                        logoPreviewState = uiState.logoSlotPreviewState,
-                        strings = strings,
-                        onOpenPreferences = { viewModel.setPreferencesOpen(true) },
-                        onCycleLogoState = viewModel::cycleLogoPreviewState,
-                        onSelectTheme = viewModel::setThemeMode,
-                        onSelectLanguage = viewModel::setLanguage,
-                        onUpdatePrefs = viewModel::updatePreferences,
-                        onDeleteHistoryItem = viewModel::deleteHistoryItem,
-                        onClearHistory = viewModel::clearAllHistory
-                    )
+                if (uiState.selectedBottomTab == 1) {
+                    Smooth3DTabEnter(tabKey = 1, isMinimal = isMinimalAnim) {
+                        ApkSplitScreen(
+                            uiState = uiState,
+                            suiteState = suiteState,
+                            suiteController = viewModel.apkSplitSuite,
+                            strings = strings,
+                            onSelectSegment = viewModel::selectApkSplitSegment,
+                            onImportViaSaf = { safDocumentLauncher.launch(arrayOf("*/*")) },
+                            onJumpToWorkspacePicker = { viewModel.selectBottomTab(0) },
+                            onToggleSplitId = viewModel::toggleSplitItem,
+                            onUpdateOutputName = viewModel::updateMergeOutputName,
+                            onToggleAutoSign = viewModel::toggleAutoSignMerged,
+                            onRunSplitMerge = viewModel::runSplitMerge,
+                            onInstallApk = viewModel::requestInstallPackages,
+                            onInspectApk = viewModel::inspectApk,
+                            onSignApk = viewModel::signApkFile,
+                            onOpenApkEntry = viewModel::openApkEntryInEditor,
+                            onLoadInstalledAppSplits = { appItem ->
+                                val paths = listOfNotNull(appItem.appInfo.sourceDir) + appItem.appInfo.splitSourceDirs.orEmpty()
+                                viewModel.runDirectAntiSplit(
+                                    paths,
+                                    outputBaseName = "${appItem.label}_${appItem.versionName}",
+                                    switchToTab = true
+                                )
+                            },
+                            onUpdateAppSearch = viewModel::updateAppSearchQuery,
+                            onToggleSystemApps = viewModel::toggleIncludeSystemApps,
+                            onRefreshApps = viewModel::loadInstalledApps,
+                            onExportApp = viewModel::exportInstalledApp
+                        )
+                    }
+                } else if (uiState.selectedBottomTab == 2) {
+                    Smooth3DTabEnter(tabKey = 2, isMinimal = isMinimalAnim) {
+                        ProfileScreen(
+                            prefs = prefs,
+                            history = history,
+                            logoPreviewState = uiState.logoSlotPreviewState,
+                            strings = strings,
+                            onOpenPreferences = { viewModel.setPreferencesOpen(true) },
+                            onCycleLogoState = viewModel::cycleLogoPreviewState,
+                            onSelectTheme = viewModel::setThemeMode,
+                            onSelectLanguage = viewModel::setLanguage,
+                            onUpdatePrefs = viewModel::updatePreferences,
+                            onDeleteHistoryItem = viewModel::deleteHistoryItem,
+                            onClearHistory = viewModel::clearAllHistory
+                        )
                     }
                 }
             }
@@ -958,3 +1016,37 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
         }
     }
 }
+
+@Composable
+private fun Smooth3DTabEnter(
+    tabKey: Int,
+    isMinimal: Boolean,
+    content: @Composable () -> Unit
+) {
+    var entered by remember(tabKey) { mutableStateOf(isMinimal) }
+    LaunchedEffect(tabKey, isMinimal) { entered = true }
+    val progress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = if (isMinimal) tween(0) else spring(dampingRatio = 0.8f, stiffness = 380f),
+        label = "tab_enter_3d_$tabKey"
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                if (!isMinimal) {
+                    val p = progress.coerceIn(0f, 1f)
+                    cameraDistance = 14f * density
+                    alpha = 0.25f + 0.75f * p
+                    val scale = 0.955f + 0.045f * p
+                    scaleX = scale
+                    scaleY = scale
+                    rotationY = (1f - p) * 6f
+                    translationY = (1f - p) * 18f * density
+                }
+            }
+    ) {
+        content()
+    }
+}
+

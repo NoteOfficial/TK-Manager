@@ -444,12 +444,15 @@ fun ProceduralMiniLogo(
                 shape = RoundedCornerShape(8.dp)
             )
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.apksplit_app_logo),
-            contentDescription = "ApkSplit dev logo",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        val cachedLogo = rememberCachedLogo(R.drawable.apksplit_app_logo, 128)
+        if (cachedLogo != null) {
+            Image(
+                bitmap = cachedLogo,
+                contentDescription = "ApkSplit dev logo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
@@ -592,9 +595,19 @@ fun Neon3DGlassPopup(
     var entered by remember { mutableStateOf(extras.animationMode == AnimationMode.MINIMAL) }
     LaunchedEffect(Unit) { entered = true }
     val enterScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.90f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f),
+        targetValue = if (entered) 1f else 0.86f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
         label = "popup_enter_scale"
+    )
+    val enterRotX by animateFloatAsState(
+        targetValue = if (entered) 0f else -12f,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = 320f),
+        label = "popup_enter_rotx"
+    )
+    val enterSlideY by animateFloatAsState(
+        targetValue = if (entered) 0f else 28f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 340f),
+        label = "popup_enter_slidey"
     )
     val enterAlpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
@@ -610,6 +623,9 @@ fun Neon3DGlassPopup(
             modifier = Modifier
                 .fillMaxWidth(0.9f)
                 .graphicsLayer {
+                    cameraDistance = 14f * density
+                    rotationX = enterRotX
+                    translationY = enterSlideY
                     scaleX = enterScale
                     scaleY = enterScale
                     alpha = enterAlpha
@@ -756,9 +772,19 @@ fun Neon3DGlassDialog(
     var entered by remember { mutableStateOf(extras.animationMode == AnimationMode.MINIMAL) }
     LaunchedEffect(Unit) { entered = true }
     val enterScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.91f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 370f),
+        targetValue = if (entered) 1f else 0.87f,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = 360f),
         label = "dialog_enter_scale"
+    )
+    val enterRotX by animateFloatAsState(
+        targetValue = if (entered) 0f else -10f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 320f),
+        label = "dialog_enter_rotx"
+    )
+    val enterSlideY by animateFloatAsState(
+        targetValue = if (entered) 0f else 24f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 340f),
+        label = "dialog_enter_slidey"
     )
     val enterAlpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
@@ -774,6 +800,9 @@ fun Neon3DGlassDialog(
             modifier = Modifier
                 .fillMaxWidth(widthFraction)
                 .graphicsLayer {
+                    cameraDistance = 14f * density
+                    rotationX = enterRotX
+                    translationY = enterSlideY
                     scaleX = enterScale
                     scaleY = enterScale
                     alpha = enterAlpha
@@ -857,6 +886,24 @@ fun ScanReportGlassPopup(
     val glow = extras.glowForState(taskState)
     val context = androidx.compose.ui.platform.LocalContext.current
 
+    var entered by remember { mutableStateOf(extras.animationMode == AnimationMode.MINIMAL) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.86f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+        label = "scan_enter_scale"
+    )
+    val enterRotX by animateFloatAsState(
+        targetValue = if (entered) 0f else -12f,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = 320f),
+        label = "scan_enter_rotx"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = if (extras.animationMode == AnimationMode.MINIMAL) 0 else 190),
+        label = "scan_enter_alpha"
+    )
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -864,6 +911,13 @@ fun ScanReportGlassPopup(
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
+                .graphicsLayer {
+                    cameraDistance = 14f * density
+                    rotationX = enterRotX
+                    scaleX = enterScale
+                    scaleY = enterScale
+                    alpha = enterAlpha
+                }
                 .clip(RoundedCornerShape(20.dp))
                 .background(
                     Brush.verticalGradient(

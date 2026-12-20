@@ -1161,15 +1161,18 @@ private fun ProfileLockedLogo(logoVerified: Boolean) {
                 .background(frameBrush)
                 .padding(3.dp)
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.tk_official_logo),
-                contentDescription = ProfileIdentityGuard.LOCKED_DEV_NAME,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(innerShape)
-                    .background(Color.Black)
-            )
+            val cachedLogo = com.example.ui.components.rememberCachedLogo(R.drawable.tk_official_logo, 256)
+            if (cachedLogo != null) {
+                Image(
+                    bitmap = cachedLogo,
+                    contentDescription = ProfileIdentityGuard.LOCKED_DEV_NAME,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(innerShape)
+                        .background(Color.Black)
+                )
+            }
         }
         // Top-right padlock seal keeps bottom TK OFFICIAL lettering unobstructed
         Box(
