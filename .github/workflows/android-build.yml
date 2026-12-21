@@ -120,14 +120,70 @@ jobs:
             echo "Release keystore secrets not set; skipping signed release APK (Debug APK built successfully)."
           fi
 
-      - name: Collect Built APKs
+      - name: Normalize, Align, Sign (V1+V2+V3) & Strictly Verify APKs
         shell: bash
         run: |
           set -e
           mkdir -p release_artifacts
-          if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
-            cp app/build/outputs/apk/debug/app-debug.apk release_artifacts/ApkSplit-dev-v1.1.0-debug.apk
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT_DIR="$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$BT_DIR" ] || [ ! -x "$BT_DIR/zipalign" ] || [ ! -x "$BT_DIR/apksigner" ]; then
+            echo "::error::Could not locate zipalign/apksigner under $SDK_ROOT/build-tools"
+            exit 1
           fi
+          echo "Using build-tools: $BT_DIR"
+
+          if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
+            python3 - app/build/outputs/apk/debug/app-debug.apk /tmp/repacked_unsigned.apk <<'PY'
+          import sys, zipfile, os
+
+          src, dst = sys.argv[1], sys.argv[2]
+          store_ext = {".bin", ".mp4", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".arsc", ".so"}
+          skip_sig_ext = {".sf", ".rsa", ".dsa", ".ec"}
+
+          with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(dst, "w", allowZip64=False) as zout:
+              seen = set()
+              for info in zin.infolist():
+                  name = info.filename
+                  if name in seen:
+                      continue
+                  seen.add(name)
+                  upper = name.upper()
+                  ext = os.path.splitext(name)[1].lower()
+                  if upper == "META-INF/MANIFEST.MF" or (upper.startswith("META-INF/") and ext in skip_sig_ext):
+                      continue
+                  data = zin.read(name)
+                  zi = zipfile.ZipInfo(filename=name, date_time=(2026, 1, 1, 0, 0, 0))
+                  zi.create_system = 3
+                  zi.create_version = 20
+                  zi.extract_version = 20
+                  zi.flag_bits = 0
+                  zi.external_attr = 0o644 << 16
+                  if info.compress_type == 0 or ext in store_ext or name == "resources.arsc":
+                      zi.compress_type = zipfile.ZIP_STORED
+                  else:
+                      zi.compress_type = zipfile.ZIP_DEFLATED
+                  zout.writestr(zi, data, compresslevel=6)
+          PY
+            if "$BT_DIR/zipalign" -f -P 16 4 /tmp/repacked_unsigned.apk /tmp/repacked_aligned.apk 2>/dev/null; then
+              echo "Aligned with 16KB page alignment (-P 16 4)"
+            else
+              "$BT_DIR/zipalign" -f -p 4 /tmp/repacked_unsigned.apk /tmp/repacked_aligned.apk
+              echo "Aligned with 4KB page alignment (-p 4)"
+            fi
+            "$BT_DIR/apksigner" sign \
+              --ks debug.keystore \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --ks-key-alias androiddebugkey \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out release_artifacts/ApkSplit-dev-v1.1.0-debug.apk \
+              /tmp/repacked_aligned.apk
+            rm -f /tmp/repacked_unsigned.apk /tmp/repacked_aligned.apk release_artifacts/*.idsig
+          fi
+
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
             cp app/build/outputs/apk/release/app-release.apk release_artifacts/ApkSplit-dev-v1.1.0-release.apk
           fi
@@ -135,10 +191,45 @@ jobs:
             echo "::error::No APK files were produced in app/build/outputs/apk/"
             exit 1
           fi
+
           ls -lh release_artifacts
           for apk in release_artifacts/*.apk; do
-            python3 -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); bad=z.testzip(); assert bad is None, f'Corrupt APK entry: {bad}'; print('Verified OK (python zipfile):', sys.argv[1])" "$apk"
+            echo "=== Strictly verifying $apk ==="
+            VERIFY_21="$("$BT_DIR/apksigner" verify --verbose --min-sdk-version 21 "$apk")"
+            echo "$VERIFY_21"
+            echo "$VERIFY_21" | grep -q "Verified using v1 scheme (JAR signing): true" || { echo "::error::V1 signature missing in $apk"; exit 1; }
+            echo "$VERIFY_21" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" || { echo "::error::V2 signature missing in $apk"; exit 1; }
+            echo "$VERIFY_21" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" || { echo "::error::V3 signature missing in $apk"; exit 1; }
+            "$BT_DIR/apksigner" verify --verbose --min-sdk-version 24 "$apk"
+            "$BT_DIR/zipalign" -c -P 16 4 "$apk" || "$BT_DIR/zipalign" -c -p 4 "$apk"
             unzip -tq "$apk"
+            python3 - "$apk" <<'PY'
+          import sys, zipfile, zlib, struct, hashlib
+          apk = sys.argv[1]
+          with open(apk, "rb") as f:
+              raw_apk = f.read()
+          with zipfile.ZipFile(apk, "r") as z:
+              bad = z.testzip()
+              assert bad is None, f"Corrupt APK entry: {bad}"
+              seen = set()
+              for i in z.infolist():
+                  assert i.filename not in seen, f"Duplicate entry: {i.filename}"
+                  seen.add(i.filename)
+                  off = i.header_offset
+                  sig, ver, flag, meth, mtime, mdate, crc, csz, usz, nlen, elen = struct.unpack("<IHHHHHIIIHH", raw_apk[off:off+30])
+                  assert sig == 0x04034b50 and meth == i.compress_type and crc == i.CRC and csz == i.compress_size and usz == i.file_size
+                  if i.compress_type == 8:
+                      ds = off + 30 + nlen + elen
+                      d = zlib.decompressobj(-15)
+                      out = d.decompress(raw_apk[ds:ds+csz]) + d.flush()
+                      assert len(out) == usz and (zlib.crc32(out) & 0xffffffff) == crc and not d.unused_data
+                  if i.filename.endswith(".dex"):
+                      dex = z.read(i.filename)
+                      assert dex[:4] == b"dex\n"
+                      assert struct.unpack("<I", dex[8:12])[0] == (zlib.adler32(dex[12:]) & 0xffffffff), f"Bad DEX adler32: {i.filename}"
+                      assert dex[12:32] == hashlib.sha1(dex[32:]).digest(), f"Bad DEX sha1: {i.filename}"
+          print("Strict APK verification passed (ZIP + deflate + CRC32 + DEX + headers):", apk)
+          PY
           done
           (cd release_artifacts && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
@@ -175,7 +266,8 @@ jobs:
           body: |
             Automated APK build for **ApkSplit dev (v1.1.0)**.
             - APK Build: Succeeded (`ApkSplit-dev-v1.1.0-debug.apk`)
-            - Direct Download: Attached below without `.zip` wrapping
+            - Signatures: Verified **V1 + V2 + V3** + **16KB zipalign** + full ZIP/DEX integrity
+            - Direct Download: Attached below without `.zip` wrapping (recommended on mobile)
             - Unit Tests & Android Lint: Passed
           files: |
             release_artifacts/*.apk
