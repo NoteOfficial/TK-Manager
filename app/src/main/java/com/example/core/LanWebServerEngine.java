@@ -273,7 +273,7 @@ public final class LanWebServerEngine {
                 out.write(headers.getBytes(StandardCharsets.US_ASCII));
                 if (!"HEAD".equals(method)) {
                     try (BufferedInputStream fis = new BufferedInputStream(new FileInputStream(target))) {
-                        byte[] buf = new byte[16384];
+                        byte[] buf = new byte[65536];
                         int r;
                         while ((r = fis.read(buf)) != -1) out.write(buf, 0, r);
                     }

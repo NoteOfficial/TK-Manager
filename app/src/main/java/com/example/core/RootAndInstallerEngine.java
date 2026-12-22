@@ -23,6 +23,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -81,32 +83,14 @@ public final class RootAndInstallerEngine {
             cachedRootAvailable = Boolean.FALSE;
             return false;
         }
-        Process p = null;
         try {
-            p = new ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start();
-            boolean finished = waitForProcessWithTimeout(p, 1500L);
-            if (!finished) {
-                p.destroy();
-                cachedRootAvailable = Boolean.FALSE;
-                return false;
-            }
-            if (p.exitValue() != 0) {
-                cachedRootAvailable = Boolean.FALSE;
-                return false;
-            }
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line = br.readLine();
-                boolean ok = line != null && line.contains("uid=0");
-                cachedRootAvailable = ok;
-                return ok;
-            }
+            ProcessResult res = runSuCommand("id", 1500L);
+            boolean ok = res.exitCode == 0 && res.output != null && res.output.contains("uid=0");
+            cachedRootAvailable = ok;
+            return ok;
         } catch (Throwable t) {
             cachedRootAvailable = Boolean.FALSE;
             return false;
-        } finally {
-            if (p != null) {
-                try { p.destroy(); } catch (Throwable ignored) {}
-            }
         }
     }
 
@@ -120,8 +104,10 @@ public final class RootAndInstallerEngine {
             return new InstallOutcome(false, "NONE", "No APK path provided for installation");
         }
 
+        cleanupStaleTempExtractDirs(context.getCacheDir());
         List<File> filesToInstall = new ArrayList<>();
         File tempExtractDir = null;
+        boolean keepTempForFileProvider = false;
         try {
             for (String path : apkPaths) {
                 File f = new File(path);
@@ -135,6 +121,7 @@ public final class RootAndInstallerEngine {
                         tempExtractDir.mkdirs();
                     }
                     String canonicalExtractRoot = tempExtractDir.getCanonicalPath() + File.separator;
+                    byte[] buf = new byte[65536];
                     try (ZipFile zf = new ZipFile(f)) {
                         var en = zf.entries();
                         while (en.hasMoreElements()) {
@@ -148,9 +135,8 @@ public final class RootAndInstallerEngine {
                                 if (!outApk.getCanonicalPath().startsWith(canonicalExtractRoot)) {
                                     throw new SecurityException("Blocked unsafe zip entry path: " + e.getName());
                                 }
-                                try (InputStream is = new BufferedInputStream(zf.getInputStream(e));
-                                     OutputStream os = new BufferedOutputStream(new FileOutputStream(outApk))) {
-                                    byte[] buf = new byte[16384];
+                                try (InputStream is = new BufferedInputStream(zf.getInputStream(e), 65536);
+                                     OutputStream os = new BufferedOutputStream(new FileOutputStream(outApk), 65536)) {
                                     int r;
                                     while ((r = is.read(buf)) != -1) os.write(buf, 0, r);
                                 }
@@ -188,8 +174,13 @@ public final class RootAndInstallerEngine {
             if (filesToInstall.size() == 1) {
                 try {
                     PackageInstaller installer = context.getPackageManager().getPackageInstaller();
-                    return installViaPackageInstallerSession(context, installer, filesToInstall);
+                    InstallOutcome res = installViaPackageInstallerSession(context, installer, filesToInstall);
+                    if ("FILE_PROVIDER".equals(res.methodUsed)) {
+                        keepTempForFileProvider = true;
+                    }
+                    return res;
                 } catch (Throwable t) {
+                    keepTempForFileProvider = true;
                     return launchFileProviderInstaller(context, filesToInstall.get(0));
                 }
             } else {
@@ -198,6 +189,22 @@ public final class RootAndInstallerEngine {
             }
         } catch (Exception e) {
             return new InstallOutcome(false, "NONE", "Installation error: " + e.getMessage());
+        } finally {
+            if (tempExtractDir != null && !keepTempForFileProvider) {
+                WorkspaceStorageEngine.deleteRecursively(tempExtractDir);
+            }
+        }
+    }
+
+    private static void cleanupStaleTempExtractDirs(File cacheDir) {
+        if (cacheDir == null || !cacheDir.isDirectory()) return;
+        File[] children = cacheDir.listFiles();
+        if (children == null) return;
+        long cutoff = System.currentTimeMillis() - 10L * 60L * 1000L;
+        for (File c : children) {
+            if (c.isDirectory() && c.getName().startsWith("split_install_") && c.lastModified() < cutoff) {
+                WorkspaceStorageEngine.deleteRecursively(c);
+            }
         }
     }
 
@@ -257,17 +264,22 @@ public final class RootAndInstallerEngine {
         try {
             PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
                     PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            long totalBytes = 0L;
+            for (File f : apkFiles) totalBytes += f.length();
+            if (totalBytes > 0L) {
+                params.setSize(totalBytes);
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
             }
             int sessionId = packageInstaller.createSession(params);
             session = packageInstaller.openSession(sessionId);
 
+            byte[] buf = new byte[65536];
             for (int i = 0; i < apkFiles.size(); i++) {
                 File f = apkFiles.get(i);
-                try (InputStream is = new BufferedInputStream(new FileInputStream(f));
+                try (InputStream is = new BufferedInputStream(new FileInputStream(f), 65536);
                      OutputStream os = session.openWrite("apk_" + i + "_" + f.getName(), 0, f.length())) {
-                    byte[] buf = new byte[16384];
                     int r;
                     while ((r = is.read(buf)) != -1) {
                         os.write(buf, 0, r);
@@ -333,9 +345,9 @@ public final class RootAndInstallerEngine {
         String[] splitDirs = appInfo.splitSourceDirs;
         if (splitDirs == null || splitDirs.length == 0) {
             File target = WorkspaceStorageEngine.uniqueTargetFile(new File(outDir, safeLabel + ".apk"));
-            try (InputStream is = new BufferedInputStream(new FileInputStream(baseApk));
-                 OutputStream os = new BufferedOutputStream(new FileOutputStream(target))) {
-                byte[] buf = new byte[16384];
+            try (InputStream is = new BufferedInputStream(new FileInputStream(baseApk), 65536);
+                 OutputStream os = new BufferedOutputStream(new FileOutputStream(target), 65536)) {
+                byte[] buf = new byte[65536];
                 int r;
                 long total = 0L;
                 while ((r = is.read(buf)) != -1) {
@@ -356,16 +368,29 @@ public final class RootAndInstallerEngine {
                 File sf = new File(s);
                 if (sf.exists()) allSplits.add(sf);
             }
-            try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(bundleOut)))) {
-                zos.setLevel(1);
-                byte[] buf = new byte[16384];
+            try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(bundleOut), 65536))) {
+                byte[] buf = new byte[65536];
+                CRC32 crc = new CRC32();
                 for (int i = 0; i < allSplits.size(); i++) {
                     File f = allSplits.get(i);
                     String entryName = (i == 0) ? "base.apk" : f.getName();
+                    crc.reset();
+                    long fileSize = 0L;
+                    try (InputStream crcIn = new BufferedInputStream(new FileInputStream(f), 65536)) {
+                        int r;
+                        while ((r = crcIn.read(buf)) != -1) {
+                            crc.update(buf, 0, r);
+                            fileSize += r;
+                        }
+                    }
                     ZipEntry entry = new ZipEntry(entryName);
-                    entry.setMethod(ZipEntry.DEFLATED);
+                    entry.setMethod(ZipEntry.STORED);
+                    entry.setSize(fileSize);
+                    entry.setCompressedSize(fileSize);
+                    entry.setCrc(crc.getValue());
+                    entry.setTime(f.lastModified());
                     zos.putNextEntry(entry);
-                    try (InputStream is = new BufferedInputStream(new FileInputStream(f))) {
+                    try (InputStream is = new BufferedInputStream(new FileInputStream(f), 65536)) {
                         int r;
                         while ((r = is.read(buf)) != -1) zos.write(buf, 0, r);
                     }
@@ -390,24 +415,51 @@ public final class RootAndInstallerEngine {
     }
 
     private static ProcessResult runSuCommand(String cmd, long timeoutMs) throws Exception {
-        Process p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                sb.append(line).append('\n');
+        final Process p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
+        final StringBuilder sb = new StringBuilder();
+        Thread reader = new Thread(() -> {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    sb.append(line).append('\n');
+                }
+            } catch (Throwable ignored) {
             }
-        }
+        }, "su-stdout-drain");
+        reader.setDaemon(true);
+        reader.start();
+
         boolean done = waitForProcessWithTimeout(p, timeoutMs);
         if (!done) {
-            p.destroy();
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    p.destroyForcibly();
+                } else {
+                    p.destroy();
+                }
+            } catch (Throwable ignored) {
+            }
             return new ProcessResult(-1, "Command timed out");
+        }
+        try {
+            reader.join(500L);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
         }
         return new ProcessResult(p.exitValue(), sb.toString());
     }
 
     private static boolean waitForProcessWithTimeout(Process process, long timeoutMs) {
-        long deadline = System.currentTimeMillis() + Math.max(100L, timeoutMs);
+        long safeMs = Math.max(100L, timeoutMs);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                return process.waitFor(safeMs, TimeUnit.MILLISECONDS);
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        long deadline = System.currentTimeMillis() + safeMs;
         while (true) {
             try {
                 process.exitValue();
@@ -417,7 +469,7 @@ public final class RootAndInstallerEngine {
                     return false;
                 }
                 try {
-                    Thread.sleep(25L);
+                    Thread.sleep(20L);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                     return false;

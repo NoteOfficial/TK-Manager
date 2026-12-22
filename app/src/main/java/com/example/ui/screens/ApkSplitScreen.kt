@@ -232,26 +232,8 @@ private fun SplitMergerPane(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        extras.background,
-                        extras.primaryGlow.copy(alpha = if (extras.isDark) 0.06f else 0.04f),
-                        extras.background
-                    )
-                )
-            )
+            .background(extras.background)
     ) {
-        // Subtle ambient neon orb isolated so animation runs only in the draw phase
-        AntiSplitAmbientHalo(
-            stateGlow = stateGlow,
-            isDark = extras.isDark,
-            animateMotion = animateMotion,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-                .align(Alignment.TopCenter)
-        )
 
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -275,37 +257,15 @@ private fun SplitMergerPane(
                     animateMotion = animateMotion
                 )
 
-                // 3D layered title text
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "AntiSplit",
-                        style = TextStyle(
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.2.sp,
-                            color = stateGlow.copy(alpha = if (extras.isDark) 0.5f else 0.25f)
-                        ),
-                        modifier = Modifier.graphicsLayer {
-                            translationX = 1.5.dp.toPx()
-                            translationY = 2.dp.toPx()
-                        }
+                Text(
+                    text = "AntiSplit",
+                    style = TextStyle(
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp,
+                        color = extras.textPrimary
                     )
-                    Text(
-                        text = "AntiSplit",
-                        style = TextStyle(
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.2.sp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    extras.primaryGlow,
-                                    extras.textPrimary,
-                                    extras.secondaryGlow
-                                )
-                            )
-                        )
-                    )
-                }
+                )
 
                 // Compact live status pill
                 Surface(
@@ -352,10 +312,9 @@ private fun SplitMergerPane(
                 }
             }
 
-            // 3D Glass Beveled Action Card
             Neon3DCard(
                 taskState = visualState,
-                cornerRadius = 24.dp
+                cornerRadius = 6.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -367,31 +326,11 @@ private fun SplitMergerPane(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
-                            .mtPressScale(safInteraction, pressedScale = 0.96f)
-                            .shadow(
-                                elevation = if (!suiteState.isRunning) 4.dp else 1.dp,
-                                shape = RoundedCornerShape(18.dp)
-                            )
-                            .clip(RoundedCornerShape(18.dp))
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .background(
-                                Brush.horizontalGradient(
-                                    colors = if (!suiteState.isRunning) {
-                                        listOf(extras.primaryGlow, extras.secondaryGlow)
-                                    } else {
-                                        listOf(
-                                            extras.primaryGlow.copy(alpha = 0.4f),
-                                            extras.secondaryGlow.copy(alpha = 0.4f)
-                                        )
-                                    }
-                                )
-                            )
-                            .border(
-                                width = 1.dp,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(Color.White.copy(alpha = 0.45f), Color.Transparent)
-                                ),
-                                shape = RoundedCornerShape(18.dp)
+                                if (!suiteState.isRunning) extras.primaryGlow
+                                else extras.primaryGlow.copy(alpha = 0.45f)
                             )
                             .clickable(
                                 enabled = !suiteState.isRunning,
@@ -410,13 +349,13 @@ private fun SplitMergerPane(
                             Icon(
                                 imageVector = Icons.Filled.FolderOpen,
                                 contentDescription = null,
-                                tint = extras.background,
+                                tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
                                 text = "Select split APK to Merge/AntiSplit",
-                                color = extras.background,
-                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -428,31 +367,13 @@ private fun SplitMergerPane(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
-                            .mtPressScale(installedInteraction, pressedScale = 0.96f)
-                            .shadow(
-                                elevation = 2.dp,
-                                shape = RoundedCornerShape(18.dp)
-                            )
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        extras.surfaceElevated,
-                                        extras.background.copy(alpha = 0.72f)
-                                    )
-                                )
-                            )
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (extras.isDark) Color(0xFF424242) else extras.surface)
                             .border(
-                                width = 1.2.dp,
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        extras.primaryGlow.copy(alpha = 0.65f),
-                                        extras.border,
-                                        extras.secondaryGlow.copy(alpha = 0.55f)
-                                    )
-                                ),
-                                shape = RoundedCornerShape(18.dp)
+                                width = 0.8.dp,
+                                color = extras.border,
+                                shape = RoundedCornerShape(6.dp)
                             )
                             .clickable(
                                 enabled = !suiteState.isRunning,
@@ -480,7 +401,7 @@ private fun SplitMergerPane(
                             Text(
                                 text = "Select from Installed Apps",
                                 color = if (!suiteState.isRunning) extras.textPrimary else extras.textMuted,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1191,59 +1112,23 @@ private fun AntiSplitFloatingHeroLogo(
     animateMotion: Boolean
 ) {
     val extras = LocalNeonExtras.current
-    val floatState = if (animateMotion) {
-        val transition = rememberInfiniteTransition(label = "antisplit_float")
-        transition.animateFloat(
-            initialValue = -4f,
-            targetValue = 4f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "emblem_float"
-        )
-    } else {
-        null
-    }
-    val shape = remember { RoundedCornerShape(22.dp) }
-    val bgBrush = remember(extras.surfaceElevated, extras.surface) {
-        Brush.linearGradient(colors = listOf(extras.surfaceElevated, extras.surface))
-    }
-    val borderBrush = remember(stateGlow, extras.secondaryGlow, extras.primaryGlow) {
-        Brush.linearGradient(
-            colors = listOf(
-                stateGlow,
-                extras.secondaryGlow,
-                extras.primaryGlow.copy(alpha = 0.6f)
-            )
-        )
-    }
+    val shape = remember { RoundedCornerShape(14.dp) }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(74.dp)
-            .graphicsLayer {
-                translationY = (floatState?.value ?: 0f).dp.toPx()
-            }
+            .size(68.dp)
+            .clip(shape)
+            .background(extras.surfaceElevated)
+            .border(width = 1.dp, color = extras.border, shape = shape)
     ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .shadow(elevation = 6.dp, shape = shape)
-                .clip(shape)
-                .background(bgBrush)
-                .border(width = 1.8.dp, brush = borderBrush, shape = shape),
-            contentAlignment = Alignment.Center
-        ) {
-            val cachedLogo = com.example.ui.components.rememberCachedLogo(R.drawable.apksplit_app_logo, 256)
-            if (cachedLogo != null) {
-                Image(
-                    bitmap = cachedLogo,
-                    contentDescription = "ApkSplit dev logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+        val cachedLogo = com.example.ui.components.rememberCachedLogo(R.drawable.apksplit_app_logo, 256)
+        if (cachedLogo != null) {
+            Image(
+                bitmap = cachedLogo,
+                contentDescription = "ApkSplit dev logo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }

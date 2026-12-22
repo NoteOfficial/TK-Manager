@@ -180,18 +180,22 @@ public final class ZipArchiveEngine {
             if (entry == null) {
                 throw new IOException("Entry not found: " + entryName);
             }
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            try (InputStream is = new BufferedInputStream(zf.getInputStream(entry))) {
-                byte[] buf = new byte[8192];
-                int total = 0;
-                int r;
-                while (total < maxBytes && (r = is.read(buf, 0, Math.min(buf.length, maxBytes - total))) != -1) {
-                    baos.write(buf, 0, r);
-                    total += r;
-                }
-            }
-            return baos.toByteArray();
+            return readEntryBytes(zf, entry, maxBytes);
         }
+    }
+
+    private static byte[] readEntryBytes(ZipFile zf, ZipEntry entry, int maxBytes) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (InputStream is = new BufferedInputStream(zf.getInputStream(entry), 65536)) {
+            byte[] buf = new byte[65536];
+            int total = 0;
+            int r;
+            while (total < maxBytes && (r = is.read(buf, 0, Math.min(buf.length, maxBytes - total))) != -1) {
+                baos.write(buf, 0, r);
+                total += r;
+            }
+        }
+        return baos.toByteArray();
     }
 
     public static WorkspaceStorageEngine.OperationResult extractArchive(
@@ -211,15 +215,16 @@ public final class ZipArchiveEngine {
             int total = zf.size();
             int count = 0;
             long bytes = 0L;
-            String canonicalRoot = destDir.getCanonicalPath() + File.separator;
+            String canonicalDestDir = destDir.getCanonicalPath();
+            String canonicalRoot = canonicalDestDir + File.separator;
             Enumeration<? extends ZipEntry> en = zf.entries();
-            byte[] buf = new byte[16384];
+            byte[] buf = new byte[65536];
             while (en.hasMoreElements()) {
                 ZipEntry entry = en.nextElement();
                 File outFile = new File(destDir, entry.getName());
                 // Prevent Zip Slip traversal
                 String canonicalOut = outFile.getCanonicalPath();
-                if (!canonicalOut.startsWith(canonicalRoot) && !canonicalOut.equals(destDir.getCanonicalPath())) {
+                if (!canonicalOut.startsWith(canonicalRoot) && !canonicalOut.equals(canonicalDestDir)) {
                     throw new SecurityException("Blocked unsafe zip entry path: " + entry.getName());
                 }
                 if (entry.isDirectory()) {
@@ -228,8 +233,8 @@ public final class ZipArchiveEngine {
                     if (outFile.getParentFile() != null && !outFile.getParentFile().exists()) {
                         outFile.getParentFile().mkdirs();
                     }
-                    try (InputStream is = new BufferedInputStream(zf.getInputStream(entry));
-                         OutputStream os = new BufferedOutputStream(new FileOutputStream(outFile))) {
+                    try (InputStream is = new BufferedInputStream(zf.getInputStream(entry), 65536);
+                         OutputStream os = new BufferedOutputStream(new FileOutputStream(outFile), 65536)) {
                         int r;
                         while ((r = is.read(buf)) != -1) {
                             os.write(buf, 0, r);
@@ -376,7 +381,7 @@ public final class ZipArchiveEngine {
                 WorkspaceStorageEngine.createBackupFile(archiveFile);
             }
             java.util.Set<String> handled = new java.util.HashSet<>();
-            byte[] buf = new byte[32768];
+            byte[] buf = new byte[65536];
             try (ZipFile zf = new ZipFile(archiveFile);
                  ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(tempOut), 65536))) {
                 zos.setLevel(effectiveLevel);
@@ -426,8 +431,16 @@ public final class ZipArchiveEngine {
                 return new WorkspaceStorageEngine.OperationResult(false, "", "Could not replace target archive (file locked)", 0, 0L);
             }
             if (!tempOut.renameTo(archiveFile)) {
-                if (backupFile.exists()) backupFile.renameTo(archiveFile);
-                return new WorkspaceStorageEngine.OperationResult(false, "", "Atomic finalize failed; restored backup", 0, 0L);
+                boolean restored = false;
+                if (backupFile.exists()) {
+                    restored = backupFile.renameTo(archiveFile);
+                }
+                if (tempOut.exists()) tempOut.delete();
+                return new WorkspaceStorageEngine.OperationResult(
+                        false, "",
+                        restored ? "Atomic finalize failed; restored backup" : "Atomic finalize failed",
+                        0, 0L
+                );
             }
             if (deleteSourceAfter) {
                 for (String p : sourcePaths) {
@@ -499,16 +512,29 @@ public final class ZipArchiveEngine {
         }
         boolean keepStore = (apkMode && "resources.arsc".equals(existing.getName()))
                 || existing.getMethod() == ZipEntry.STORED;
-        if (keepStore && existing.getSize() >= 0 && existing.getSize() <= 64L * 1024 * 1024) {
+        if (keepStore && existing.getSize() >= 0L && existing.getCrc() >= 0L) {
+            ZipEntry out = new ZipEntry(existing.getName());
+            if (existing.getTime() > 0) out.setTime(existing.getTime());
+            out.setMethod(ZipEntry.STORED);
+            out.setSize(existing.getSize());
+            out.setCompressedSize(existing.getSize());
+            out.setCrc(existing.getCrc());
+            zos.putNextEntry(out);
+            try (InputStream is = new BufferedInputStream(zf.getInputStream(existing), 65536)) {
+                int r;
+                while ((r = is.read(buf)) != -1) zos.write(buf, 0, r);
+            }
+            zos.closeEntry();
+        } else if (keepStore && existing.getSize() >= 0 && existing.getSize() <= 64L * 1024 * 1024) {
             byte[] data;
-            try (InputStream is = new BufferedInputStream(zf.getInputStream(existing))) {
+            try (InputStream is = new BufferedInputStream(zf.getInputStream(existing), 65536)) {
                 ByteArrayOutputStream baos = new ByteArrayOutputStream((int) Math.max(256, existing.getSize()));
                 int r;
                 while ((r = is.read(buf)) != -1) baos.write(buf, 0, r);
                 data = baos.toByteArray();
             }
             ZipEntry out = new ZipEntry(existing.getName());
-            out.setTime(existing.getTime());
+            if (existing.getTime() > 0) out.setTime(existing.getTime());
             out.setMethod(ZipEntry.STORED);
             out.setSize(data.length);
             out.setCompressedSize(data.length);
@@ -520,10 +546,10 @@ public final class ZipArchiveEngine {
             zos.closeEntry();
         } else {
             ZipEntry out = new ZipEntry(existing.getName());
-            out.setTime(existing.getTime());
+            if (existing.getTime() > 0) out.setTime(existing.getTime());
             out.setMethod(ZipEntry.DEFLATED);
             zos.putNextEntry(out);
-            try (InputStream is = new BufferedInputStream(zf.getInputStream(existing))) {
+            try (InputStream is = new BufferedInputStream(zf.getInputStream(existing), 65536)) {
                 int r;
                 while ((r = is.read(buf)) != -1) zos.write(buf, 0, r);
             }
@@ -569,8 +595,8 @@ public final class ZipArchiveEngine {
             } else {
                 entry.setMethod(ZipEntry.DEFLATED);
                 zos.putNextEntry(entry);
-                byte[] buf = new byte[16384];
-                try (InputStream is = new BufferedInputStream(new FileInputStream(file))) {
+                byte[] buf = new byte[65536];
+                try (InputStream is = new BufferedInputStream(new FileInputStream(file), 65536)) {
                     int r;
                     while ((r = is.read(buf)) != -1) {
                         zos.write(buf, 0, r);
@@ -615,20 +641,23 @@ public final class ZipArchiveEngine {
             AxmlParser.ParsedManifest manifest = null;
             ZipEntry manifestEntry = zf.getEntry("AndroidManifest.xml");
             if (manifestEntry != null) {
-                byte[] bytes = readArchiveEntryBytes(apkPath, "AndroidManifest.xml", 4 * 1024 * 1024);
+                byte[] bytes = readEntryBytes(zf, manifestEntry, 4 * 1024 * 1024);
                 manifest = AxmlParser.parse(bytes);
             }
 
             DexInspector.DexSummary primaryDex = null;
             if (!dexFiles.isEmpty()) {
-                byte[] dexBytes = readArchiveEntryBytes(apkPath, dexFiles.get(0), 24 * 1024 * 1024);
-                primaryDex = DexInspector.inspect(dexBytes, 250);
+                ZipEntry dexEntry = zf.getEntry(dexFiles.get(0));
+                if (dexEntry != null) {
+                    byte[] dexBytes = readEntryBytes(zf, dexEntry, 24 * 1024 * 1024);
+                    primaryDex = DexInspector.inspect(dexBytes, 250);
+                }
             }
 
             ArscParser.ArscInfo arscInfo = null;
             ZipEntry arscEntry = zf.getEntry("resources.arsc");
             if (arscEntry != null) {
-                byte[] arscBytes = readArchiveEntryBytes(apkPath, "resources.arsc", 16 * 1024 * 1024);
+                byte[] arscBytes = readEntryBytes(zf, arscEntry, 16 * 1024 * 1024);
                 arscInfo = ArscParser.parse(arscBytes, 150);
             }
 
@@ -682,7 +711,7 @@ public final class ZipArchiveEngine {
             AxmlParser.ParsedManifest manifest = null;
             ZipEntry manifestEntry = zf.getEntry("AndroidManifest.xml");
             if (manifestEntry != null) {
-                byte[] bytes = readArchiveEntryBytes(apkPath, "AndroidManifest.xml", 4 * 1024 * 1024);
+                byte[] bytes = readEntryBytes(zf, manifestEntry, 4 * 1024 * 1024);
                 manifest = AxmlParser.parse(bytes);
             }
 

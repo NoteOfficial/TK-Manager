@@ -15,10 +15,12 @@ import com.example.core.ArscParser
 import com.example.core.AtomicBuildPipeline
 import com.example.core.AxmlParser
 import com.example.core.DexInspector
+import com.example.core.FileSearchEngine
 import com.example.core.InstallResultReceiver
 import com.example.core.RootAndInstallerEngine
 import com.example.core.WorkspaceStorageEngine
 import com.example.core.ZipArchiveEngine
+import java.util.concurrent.atomic.AtomicBoolean
 import com.example.data.AnimationMode
 import com.example.data.AppDatabase
 import com.example.data.AppLanguage
@@ -91,6 +93,15 @@ data class PendingTransferConfirmation(
     val lockedDestDir: String
 )
 
+enum class FileSortMode(val label: String) {
+    NAME_ASC("Name (A–Z)"),
+    NAME_DESC("Name (Z–A)"),
+    DATE_DESC("Date (Newest)"),
+    DATE_ASC("Date (Oldest)"),
+    SIZE_DESC("Size (Largest)"),
+    SIZE_ASC("Size (Smallest)")
+}
+
 data class MainUiState(
     val selectedBottomTab: Int = 0, // 0=TK Manager, 1=ApkSplit, 2=Profile
     val apkSplitSegment: Int = 0,   // 0=Merger, 1=Functions, 2=Inspector, 3=Apps
@@ -109,6 +120,12 @@ data class MainUiState(
     val rightSelectedPaths: Set<String> = emptySet(),
     val highlightedFilePath: String? = null,
     val showHiddenFiles: Boolean = true,
+    val sortMode: FileSortMode = FileSortMode.NAME_ASC,
+    // Recursive File Search Engine state
+    val searchResults: List<FileSearchEngine.SearchResult> = emptyList(),
+    val isSearching: Boolean = false,
+    val searchScannedCount: Int = 0,
+    val searchTruncated: Boolean = false,
     // ApkSplit Merger
     val splitInputPaths: List<String> = emptyList(),
     val bundleAnalysis: ApkSplitMerger.BundleAnalysis? = null,
@@ -168,6 +185,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var persistPathsJob: Job? = null
     private var pendingLeftPersistPath: String? = null
     private var pendingRightPersistPath: String? = null
+    private var searchJob: Job? = null
+    private var searchCancelFlag: AtomicBoolean? = null
 
     private fun scheduleDebouncedProgress(state: MtProgressState) {
         pendingProgressState = state
@@ -318,11 +337,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         val quickPerm = WorkspaceStorageEngine.hasAllFilesPermission(ctx)
         val defaultRoot = WorkspaceStorageEngine.resolveWorkspaceRoot("").absolutePath
-        val defaultApks = WorkspaceStorageEngine.getSubfolder("", "apks").absolutePath
-        val initialLeft = if (File(defaultRoot).exists()) defaultRoot else "/storage/emulated/0"
-        val initialRight = if (File(defaultApks).exists()) defaultApks else initialLeft
+        val rawStorageRoot = android.os.Environment.getExternalStorageDirectory()?.absolutePath ?: "/storage/emulated/0"
+        val storageRoot = if (File(rawStorageRoot).exists()) rawStorageRoot else defaultRoot
+        val initialLeft = storageRoot
+        val initialRight = storageRoot
 
-        // Paint paths and permission state synchronously on frame 1 so the UI never looks blank
+        // Paint paths and permission state synchronously on frame 1 so the UI opens storage root immediately like MT Manager
         _uiState.update {
             it.copy(
                 hasAllFilesAccess = quickPerm,
@@ -365,22 +385,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val rootPath = initRes.rootPath
             val defaultRight = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "apks").absolutePath
-            val leftStart = if (prefs.rememberLastPaths && prefs.lastLeftPath.isNotEmpty() && File(prefs.lastLeftPath).exists()) {
-                prefs.lastLeftPath
-            } else {
-                rootPath
-            }
-            val rightStart = if (prefs.rememberLastPaths && prefs.lastRightPath.isNotEmpty() && File(prefs.lastRightPath).exists()) {
-                prefs.lastRightPath
-            } else if (File(defaultRight).exists()) {
-                defaultRight
-            } else {
-                rootPath
-            }
+            val effectiveStorageRoot = if (File(rawStorageRoot).exists()) rawStorageRoot else rootPath
+            val configuredHome = prefs.homePath.takeIf { it.isNotEmpty() && File(it).exists() }
+            val defaultStart = configuredHome ?: effectiveStorageRoot
+            val useSavedLeft = prefs.rememberLastPaths &&
+                prefs.lastLeftPath.isNotEmpty() &&
+                prefs.lastLeftPath != rootPath &&
+                File(prefs.lastLeftPath).exists()
+            val useSavedRight = prefs.rememberLastPaths &&
+                prefs.lastRightPath.isNotEmpty() &&
+                prefs.lastRightPath != rootPath &&
+                prefs.lastRightPath != defaultRight &&
+                File(prefs.lastRightPath).exists()
+            val leftStart = if (useSavedLeft) prefs.lastLeftPath else defaultStart
+            val rightStart = if (useSavedRight) prefs.lastRightPath else defaultStart
 
+            val savedShowHidden = prefs.showHiddenFiles
+            val savedSortMode = FileSortMode.entries.find { it.name == prefs.sortModeName } ?: FileSortMode.NAME_ASC
             val (leftEntries, rightEntries) = withContext(Dispatchers.IO) {
-                val lDef = async { WorkspaceStorageEngine.listDirectory(leftStart, _uiState.value.showHiddenFiles) }
-                val rDef = async { WorkspaceStorageEngine.listDirectory(rightStart, _uiState.value.showHiddenFiles) }
+                val lDef = async { WorkspaceStorageEngine.listDirectory(leftStart, savedShowHidden) }
+                val rDef = async { WorkspaceStorageEngine.listDirectory(rightStart, savedShowHidden) }
                 lDef.await() to rDef.await()
             }
 
@@ -392,6 +416,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     rightPath = rightStart,
                     leftEntries = leftEntries,
                     rightEntries = rightEntries,
+                    showHiddenFiles = savedShowHidden,
+                    sortMode = savedSortMode,
                     taskState = if (initRes.success) TaskVisualState.IDLE else TaskVisualState.WARNING_FAIL,
                     statusBannerText = initRes.message
                 )
@@ -554,6 +580,136 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(leftEntries = left, rightEntries = right)
             }
+        }
+    }
+
+    fun setShowHiddenFiles(show: Boolean) {
+        if (_uiState.value.showHiddenFiles == show) return
+        _uiState.update { it.copy(showHiddenFiles = show) }
+        viewModelScope.launch {
+            prefsRepo.update { it.copy(showHiddenFiles = show) }
+        }
+        refreshBothPanes()
+        postNotice(
+            title = "Hidden files",
+            message = if (show) "Showing hidden files" else "Hidden files are now hidden",
+            kind = InAppNoticeKind.INFO
+        )
+    }
+
+    fun setSortMode(mode: FileSortMode) {
+        _uiState.update { it.copy(sortMode = mode) }
+        viewModelScope.launch {
+            prefsRepo.update { it.copy(sortModeName = mode.name) }
+        }
+    }
+
+    fun setDrawerSectionVisible(isLocal: Boolean, visible: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.update {
+                if (isLocal) it.copy(showLocalSection = visible)
+                else it.copy(showToolsSection = visible)
+            }
+        }
+    }
+
+    fun swapWindows() {
+        _uiState.update { st ->
+            st.copy(
+                leftPath = st.rightPath,
+                rightPath = st.leftPath,
+                leftEntries = st.rightEntries,
+                rightEntries = st.leftEntries,
+                leftSelectedPaths = st.rightSelectedPaths,
+                rightSelectedPaths = st.leftSelectedPaths
+            )
+        }
+        tkTools.swapVirtualApkPanes()
+        val st = _uiState.value
+        if (preferences.value.rememberLastPaths) {
+            viewModelScope.launch {
+                prefsRepo.update { it.copy(lastLeftPath = st.leftPath, lastRightPath = st.rightPath) }
+            }
+        }
+        postNotice("Windows swapped", "Left and right panes exchanged", InAppNoticeKind.INFO)
+    }
+
+    fun setHomePath(path: String) {
+        if (path.isBlank()) return
+        viewModelScope.launch {
+            prefsRepo.update { it.copy(homePath = path) }
+        }
+        postNotice("Home directory set", path, InAppNoticeKind.SUCCESS)
+    }
+
+    fun runRecursiveSearch(
+        rootPath: String,
+        query: String,
+        includeSubfolders: Boolean,
+        searchContent: Boolean
+    ) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || rootPath.isBlank()) {
+            clearSearchResults()
+            return
+        }
+        cancelRecursiveSearch()
+        val cancelFlag = AtomicBoolean(false)
+        searchCancelFlag = cancelFlag
+        val showHidden = _uiState.value.showHiddenFiles
+        _uiState.update {
+            it.copy(
+                isSearching = true,
+                searchResults = emptyList(),
+                searchScannedCount = 0,
+                searchTruncated = false
+            )
+        }
+        searchJob = viewModelScope.launch {
+            val report = withContext(turboIoDispatcher) {
+                FileSearchEngine.search(
+                    rootPath,
+                    trimmed,
+                    includeSubfolders,
+                    searchContent,
+                    showHidden,
+                    false,
+                    FileSearchEngine.DEFAULT_MAX_RESULTS,
+                    FileSearchEngine.DEFAULT_MAX_DEPTH,
+                    cancelFlag
+                )
+            }
+            if (!cancelFlag.get()) {
+                _uiState.update {
+                    it.copy(
+                        isSearching = false,
+                        searchResults = report.results,
+                        searchScannedCount = report.scannedCount,
+                        searchTruncated = report.truncated
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelRecursiveSearch() {
+        searchCancelFlag?.set(true)
+        searchCancelFlag = null
+        searchJob?.cancel()
+        searchJob = null
+        if (_uiState.value.isSearching) {
+            _uiState.update { it.copy(isSearching = false) }
+        }
+    }
+
+    fun clearSearchResults() {
+        cancelRecursiveSearch()
+        _uiState.update {
+            it.copy(
+                searchResults = emptyList(),
+                searchScannedCount = 0,
+                searchTruncated = false
+            )
         }
     }
 
@@ -1422,7 +1578,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setThemeMode(mode: ThemeMode) {
         PreferencesRepository.saveBootCache(getApplication(), mode)
-        viewModelScope.launch { prefsRepo.update { it.copy(themeMode = mode) } }
+        viewModelScope.launch { prefsRepo.update { it.copy(themeMode = mode, followSystemTheme = false) } }
+    }
+
+    fun toggleDarkLightTheme(currentlyDark: Boolean) {
+        val next = if (currentlyDark) ThemeMode.LIGHT else ThemeMode.DARK
+        PreferencesRepository.saveBootCache(getApplication(), next)
+        viewModelScope.launch { prefsRepo.update { it.copy(themeMode = next, followSystemTheme = false) } }
+    }
+
+    fun toggleFollowSystemTheme() {
+        viewModelScope.launch {
+            prefsRepo.update { it.copy(followSystemTheme = !it.followSystemTheme) }
+        }
+    }
+
+    fun addCustomLocalPath(rawPath: String) {
+        val cleaned = rawPath.trim()
+        if (cleaned.isEmpty()) return
+        val dir = File(cleaned)
+        if (!dir.exists() || !dir.isDirectory) {
+            postNotice("Folder not found", cleaned, InAppNoticeKind.WARNING)
+            return
+        }
+        viewModelScope.launch {
+            prefsRepo.update { cur ->
+                val list = cur.customLocalPaths.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+                if (dir.absolutePath !in list) list.add(dir.absolutePath)
+                cur.copy(customLocalPaths = list.joinToString("\n"))
+            }
+        }
+        postNotice("Local folder pinned", dir.name.ifEmpty { dir.absolutePath }, InAppNoticeKind.SUCCESS)
+    }
+
+    fun removeCustomLocalPath(path: String) {
+        viewModelScope.launch {
+            prefsRepo.update { cur ->
+                val list = cur.customLocalPaths.split('\n').map { it.trim() }.filter { it.isNotEmpty() && it != path }
+                cur.copy(customLocalPaths = list.joinToString("\n"))
+            }
+        }
     }
 
     fun setLanguage(lang: AppLanguage) {
@@ -1551,6 +1746,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        cancelRecursiveSearch()
         tkTools.release()
     }
 }

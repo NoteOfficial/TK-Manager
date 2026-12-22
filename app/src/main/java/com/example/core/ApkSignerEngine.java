@@ -31,12 +31,16 @@ import java.security.spec.X509EncodedKeySpec;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * APK Signing & Verification Engine powered by Google apksig (V1, V2, V3)
@@ -163,6 +167,22 @@ public final class ApkSignerEngine {
             {"tk_official", "TK OFFICIAL", "CN=TK OFFICIAL, O=TK Official Dev, C=BD"}
     };
 
+    private static final ConcurrentHashMap<String, CachedKeyMaterial> KEY_CACHE = new ConcurrentHashMap<>();
+
+    private static final class CachedKeyMaterial {
+        final long privMod;
+        final long certMod;
+        final long metaMod;
+        final KeyMaterial material;
+
+        CachedKeyMaterial(long privMod, long certMod, long metaMod, KeyMaterial material) {
+            this.privMod = privMod;
+            this.certMod = certMod;
+            this.metaMod = metaMod;
+            this.material = material;
+        }
+    }
+
     private ApkSignerEngine() {}
 
     public static List<KeyProfile> listKeyProfiles(String keystoreDirPath) {
@@ -170,6 +190,7 @@ public final class ApkSignerEngine {
         if (!dir.exists()) dir.mkdirs();
 
         List<KeyProfile> list = new ArrayList<>();
+        Set<String> seenIds = new HashSet<>();
         for (String[] spec : BUILTIN_KEYS) {
             String id = spec[0];
             String display = spec[1];
@@ -181,6 +202,44 @@ public final class ApkSignerEngine {
                 fp = computeCertSha256(der);
             }
             list.add(new KeyProfile(id, display, dn, true, pk8.exists() && der.exists(), fp));
+            seenIds.add(id);
+        }
+
+        File[] files = dir.listFiles();
+        if (files != null) {
+            List<KeyProfile> customProfiles = new ArrayList<>();
+            for (File f : files) {
+                if (!f.isFile()) continue;
+                String name = f.getName();
+                String id = null;
+                if (name.endsWith(".meta")) {
+                    id = name.substring(0, name.length() - 5);
+                } else if (name.endsWith(".pk8")) {
+                    id = name.substring(0, name.length() - 4);
+                }
+                if (id == null || id.isEmpty() || seenIds.contains(id)) continue;
+                File pk8 = new File(dir, id + ".pk8");
+                File der = new File(dir, id + ".der");
+                if (!pk8.exists() || !der.exists()) continue;
+
+                seenIds.add(id);
+                String display = id;
+                String dn = "CN=" + id + ", O=ApkSplit Custom, C=BD";
+                File metaFile = new File(dir, id + ".meta");
+                if (metaFile.exists()) {
+                    try (FileInputStream fis = new FileInputStream(metaFile)) {
+                        Properties p = new Properties();
+                        p.load(fis);
+                        display = p.getProperty("displayName", display);
+                        dn = p.getProperty("dn", dn);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                String fp = computeCertSha256(der);
+                customProfiles.add(new KeyProfile(id, display, dn, false, true, fp));
+            }
+            customProfiles.sort(Comparator.comparing(kp -> kp.displayName.toLowerCase(Locale.US)));
+            list.addAll(customProfiles);
         }
         return list;
     }
@@ -308,10 +367,23 @@ public final class ApkSignerEngine {
         boolean a = new File(dir, profileId + ".pk8").delete();
         boolean b = new File(dir, profileId + ".der").delete();
         boolean c = new File(dir, profileId + ".meta").delete();
+        invalidateKeyCache(dir, profileId);
         if (a || b || c) {
             return new WorkspaceStorageEngine.OperationResult(true, "", "Removed key profile " + profileId, 1, 0L);
         }
         return new WorkspaceStorageEngine.OperationResult(false, "", "Profile files not found", 0, 0L);
+    }
+
+    private static String keyCacheKey(File dir, String profileId) {
+        try {
+            return dir.getCanonicalPath() + "::" + profileId;
+        } catch (IOException e) {
+            return dir.getAbsolutePath() + "::" + profileId;
+        }
+    }
+
+    private static void invalidateKeyCache(File dir, String profileId) {
+        KEY_CACHE.remove(keyCacheKey(dir, profileId));
     }
 
     public static SignatureInfo inspectSignature(String apkPath) {
@@ -443,6 +515,7 @@ public final class ApkSignerEngine {
         if (!inFile.exists() || !inFile.isFile()) {
             return new SignResult(false, "", scheme.label, keyProfileId, "", false, "Input APK not found: " + inputApkPath);
         }
+        File tmpOut = null;
         try {
             File ksDir = new File(keystoreDirPath);
             String resolvedId = (keyProfileId == null || keyProfileId.trim().isEmpty()) ? "default" : keyProfileId.trim();
@@ -452,7 +525,7 @@ public final class ApkSignerEngine {
             if (outFile.getParentFile() != null && !outFile.getParentFile().exists()) {
                 outFile.getParentFile().mkdirs();
             }
-            File tmpOut = new File(outFile.getParentFile(), outFile.getName() + ".signing.tmp");
+            tmpOut = new File(outFile.getParentFile(), outFile.getName() + ".signing.tmp");
             if (tmpOut.exists()) tmpOut.delete();
 
             int minSdk = 21;
@@ -491,12 +564,23 @@ public final class ApkSignerEngine {
 
             builder.build().sign();
 
-            ApkVerifier.Result verifyRes = new ApkVerifier.Builder(tmpOut).build().verify();
+            ApkVerifier.Result verifyRes = new ApkVerifier.Builder(tmpOut)
+                    .setMinCheckedPlatformVersion(Math.max(14, minSdk))
+                    .build()
+                    .verify();
             boolean verified = verifyRes.isVerified();
 
             if (outFile.exists()) outFile.delete();
             if (!tmpOut.renameTo(outFile)) {
-                throw new IOException("Failed to finalize signed APK file");
+                try (InputStream is = new java.io.BufferedInputStream(new FileInputStream(tmpOut), 65536);
+                     java.io.OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(outFile), 65536)) {
+                    byte[] buf = new byte[65536];
+                    int r;
+                    while ((r = is.read(buf)) != -1) {
+                        os.write(buf, 0, r);
+                    }
+                    os.flush();
+                }
             }
 
             MessageDigest mdSha256 = MessageDigest.getInstance("SHA-256");
@@ -506,6 +590,10 @@ public final class ApkSignerEngine {
             return new SignResult(true, outFile.getAbsolutePath(), scheme.label, km.displayName, fp, verified, msg);
         } catch (Throwable e) {
             return new SignResult(false, "", scheme.label, keyProfileId, "", false, "Signing failed: " + e.getMessage());
+        } finally {
+            if (tmpOut != null && tmpOut.exists()) {
+                tmpOut.delete();
+            }
         }
     }
 
@@ -590,7 +678,39 @@ public final class ApkSignerEngine {
             }
         }
         File metaFile = new File(keystoreDir, profileId + ".meta");
-        if (metaFile.exists()) {
+        File privFile = new File(keystoreDir, profileId + ".pk8");
+        File certFile = new File(keystoreDir, profileId + ".der");
+        String cacheKey = keyCacheKey(keystoreDir, profileId);
+
+        if (privFile.exists() && certFile.exists()) {
+            long privMod = privFile.lastModified();
+            long certMod = certFile.lastModified();
+            long metaMod = metaFile.exists() ? metaFile.lastModified() : 0L;
+            CachedKeyMaterial cached = KEY_CACHE.get(cacheKey);
+            if (cached != null && cached.privMod == privMod && cached.certMod == certMod && cached.metaMod == metaMod) {
+                return cached.material;
+            }
+            if (metaFile.exists()) {
+                try (FileInputStream fis = new FileInputStream(metaFile)) {
+                    Properties p = new Properties();
+                    p.load(fis);
+                    displayName = p.getProperty("displayName", displayName);
+                    dn = p.getProperty("dn", dn);
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                byte[] privBytes = WorkspaceStorageEngine.readFileBytes(privFile.getAbsolutePath(), 32768);
+                byte[] certBytes = WorkspaceStorageEngine.readFileBytes(certFile.getAbsolutePath(), 32768);
+                PrivateKey pk = decodePrivateKey(privBytes);
+                CertificateFactory cf = CertificateFactory.getInstance("X.509");
+                X509Certificate cert = (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(certBytes));
+                KeyMaterial km = new KeyMaterial(displayName, pk, cert);
+                KEY_CACHE.put(cacheKey, new CachedKeyMaterial(privMod, certMod, metaMod, km));
+                return km;
+            } catch (Throwable ignored) {
+            }
+        } else if (metaFile.exists()) {
             try (FileInputStream fis = new FileInputStream(metaFile)) {
                 Properties p = new Properties();
                 p.load(fis);
@@ -600,22 +720,15 @@ public final class ApkSignerEngine {
             }
         }
 
-        File privFile = new File(keystoreDir, profileId + ".pk8");
-        File certFile = new File(keystoreDir, profileId + ".der");
-        if (privFile.exists() && certFile.exists()) {
-            try {
-                byte[] privBytes = WorkspaceStorageEngine.readFileBytes(privFile.getAbsolutePath(), 32768);
-                byte[] certBytes = WorkspaceStorageEngine.readFileBytes(certFile.getAbsolutePath(), 32768);
-                PrivateKey pk = decodePrivateKey(privBytes);
-                CertificateFactory cf = CertificateFactory.getInstance("X.509");
-                X509Certificate cert = (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(certBytes));
-                return new KeyMaterial(displayName, pk, cert);
-            } catch (Throwable ignored) {
-            }
-        }
-
         KeyMaterial km = generateAndSaveKey(keystoreDir, profileId, dn, 25);
-        return new KeyMaterial(displayName, km.privateKey, km.certificate);
+        KeyMaterial named = new KeyMaterial(displayName, km.privateKey, km.certificate);
+        KEY_CACHE.put(cacheKey, new CachedKeyMaterial(
+                privFile.lastModified(),
+                certFile.lastModified(),
+                metaFile.exists() ? metaFile.lastModified() : 0L,
+                named
+        ));
+        return named;
     }
 
     private static PrivateKey decodePrivateKey(byte[] privBytes) throws Exception {
@@ -684,9 +797,14 @@ public final class ApkSignerEngine {
             String[] kv = p.trim().split("=", 2);
             if (kv.length != 2) continue;
             byte[] oidBytes;
-            if ("CN".equalsIgnoreCase(kv[0])) oidBytes = oid(2, 5, 4, 3);
-            else if ("O".equalsIgnoreCase(kv[0])) oidBytes = oid(2, 5, 4, 10);
-            else oidBytes = oid(2, 5, 4, 6);
+            String key = kv[0].trim();
+            if ("CN".equalsIgnoreCase(key)) oidBytes = oid(2, 5, 4, 3);
+            else if ("O".equalsIgnoreCase(key)) oidBytes = oid(2, 5, 4, 10);
+            else if ("OU".equalsIgnoreCase(key)) oidBytes = oid(2, 5, 4, 11);
+            else if ("L".equalsIgnoreCase(key)) oidBytes = oid(2, 5, 4, 7);
+            else if ("ST".equalsIgnoreCase(key)) oidBytes = oid(2, 5, 4, 8);
+            else if ("C".equalsIgnoreCase(key)) oidBytes = oid(2, 5, 4, 6);
+            else continue;
             byte[] attr = derSeq(derObjId(oidBytes), derUtf8String(kv[1].trim()));
             rdns.add(derSet(attr));
         }

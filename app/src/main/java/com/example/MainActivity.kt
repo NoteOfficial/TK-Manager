@@ -24,20 +24,26 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Build
@@ -46,14 +52,18 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -132,9 +142,9 @@ class MainActivity : ComponentActivity() {
         val bootTheme = com.example.data.PreferencesRepository.readBootThemeMode(this)
         val bootBg = when (bootTheme) {
             com.example.data.ThemeMode.LIGHT -> android.graphics.Color.WHITE
-            com.example.data.ThemeMode.BLUE -> android.graphics.Color.parseColor("#060E1D")
-            com.example.data.ThemeMode.GOLDEN -> android.graphics.Color.parseColor("#070512")
-            com.example.data.ThemeMode.DARK -> android.graphics.Color.BLACK
+            com.example.data.ThemeMode.BLUE -> android.graphics.Color.parseColor("#1D2430")
+            com.example.data.ThemeMode.GOLDEN -> android.graphics.Color.parseColor("#2A2A2A")
+            com.example.data.ThemeMode.DARK -> android.graphics.Color.parseColor("#212121")
         }
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bootBg))
         val isLightBoot = bootTheme == com.example.data.ThemeMode.LIGHT
@@ -170,6 +180,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
     val drawerScope = rememberCoroutineScope()
 
     var promptedFilePermThisSession by rememberSaveable { mutableStateOf(false) }
+    var showTerminalDialog by remember { mutableStateOf(false) }
 
     val legacyStorageLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -240,8 +251,15 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
         }
     }
 
+    val sysDarkTheme = androidx.compose.foundation.isSystemInDarkTheme()
+    val effectiveThemeMode = if (prefs.followSystemTheme) {
+        if (sysDarkTheme) com.example.data.ThemeMode.DARK else com.example.data.ThemeMode.LIGHT
+    } else {
+        prefs.themeMode
+    }
+
     ApkSplitTheme(
-        themeMode = prefs.themeMode,
+        themeMode = effectiveThemeMode,
         highlightIntensity = prefs.highlightIntensity,
         uiScale = prefs.uiScale,
         animationSmoothness = prefs.animationSmoothness,
@@ -263,19 +281,38 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 TkDrawerSheetContent(
                     customWorkspaceDir = prefs.customWorkspaceDir,
                     openBufferCount = tkToolsState.openBuffers.size,
+                    followSystemTheme = prefs.followSystemTheme,
+                    customLocalPaths = prefs.customLocalPaths,
+                    showLocalSection = prefs.showLocalSection,
+                    showToolsSection = prefs.showToolsSection,
                     onNavigateRoot = { viewModel.navigatePane(uiState.activePane, "/") },
                     onNavigateStorage = {
                         val storagePath = Environment.getExternalStorageDirectory()?.absolutePath ?: "/storage/emulated/0"
                         viewModel.navigatePane(uiState.activePane, storagePath)
                     },
+                    onNavigatePath = { path -> viewModel.navigatePane(uiState.activePane, path) },
                     onOpenTool = { tool -> viewModel.tkTools.openSidebarTool(tool) },
                     onRestoreTextEditor = {
                         if (tkToolsState.openBuffers.isNotEmpty()) {
                             viewModel.tkTools.restoreEditor()
                         } else {
-                            viewModel.selectBottomTab(0)
+                            val activeDir = if (uiState.activePane == ActivePane.LEFT) uiState.leftPath else uiState.rightPath
+                            viewModel.tkTools.openNewScratchBuffer(activeDir)
                         }
                     },
+                    onOpenTerminal = { showTerminalDialog = true },
+                    onOpenRecycleBin = {
+                        val recycleDir = com.example.core.WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, ".recycle").absolutePath
+                        viewModel.navigatePane(uiState.activePane, recycleDir)
+                    },
+                    onToggleDarkLight = { isDark -> viewModel.toggleDarkLightTheme(isDark) },
+                    onToggleFollowSystemTheme = { viewModel.toggleFollowSystemTheme() },
+                    onToggleLocalSection = { visible -> viewModel.setDrawerSectionVisible(isLocal = true, visible = visible) },
+                    onToggleToolsSection = { visible -> viewModel.setDrawerSectionVisible(isLocal = false, visible = visible) },
+                    onAddLocalPath = { path -> viewModel.addCustomLocalPath(path) },
+                    onRemoveLocalPath = { path -> viewModel.removeCustomLocalPath(path) },
+                    onCleanTemp = { viewModel.cleanTempDirectory() },
+                    onOpenPreferences = { viewModel.setPreferencesOpen(true) },
                     onCloseDrawer = { drawerScope.launch { drawerState.close() } }
                 )
             }
@@ -299,17 +336,23 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 }
             },
             bottomBar = {
-                NavigationBar(
-                    containerColor = extras.surface,
-                    windowInsets = WindowInsets.navigationBars
-                ) {
-                    val navColors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = extras.primaryGlow,
-                        selectedTextColor = extras.primaryGlow,
-                        indicatorColor = extras.primaryGlow.copy(alpha = 0.16f),
-                        unselectedIconColor = extras.textMuted,
-                        unselectedTextColor = extras.textMuted
-                    )
+                val navBg = if (extras.isDark) androidx.compose.ui.graphics.Color(0xFF212121) else extras.surface
+                val navDivider = if (extras.isDark) androidx.compose.ui.graphics.Color(0xFF3A3A3A) else extras.border
+                val navIndicator = if (extras.isDark) androidx.compose.ui.graphics.Color(0xFF2D2D2D) else extras.primaryGlow.copy(alpha = 0.14f)
+                Column {
+                    HorizontalDivider(color = navDivider, thickness = 0.8.dp)
+                    NavigationBar(
+                        containerColor = navBg,
+                        tonalElevation = 0.dp,
+                        windowInsets = WindowInsets.navigationBars
+                    ) {
+                        val navColors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = extras.primaryGlow,
+                            selectedTextColor = extras.primaryGlow,
+                            indicatorColor = navIndicator,
+                            unselectedIconColor = extras.textMuted,
+                            unselectedTextColor = extras.textMuted
+                        )
 
                     NavigationBarItem(
                         selected = uiState.selectedBottomTab == 0,
@@ -352,6 +395,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         colors = navColors,
                         modifier = Modifier.testTag("bottom_tab_profile")
                     )
+                    }
                 }
             }
         ) { innerPadding ->
@@ -479,7 +523,20 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         onVirtualApkOpenDex = { apkPath, dexEntry -> viewModel.tkTools.promptDexOpenWith(apkPath, dexEntry, null) },
                         onVirtualApkOpenArsc = { apkPath -> viewModel.tkTools.promptArscOpenWith(apkPath, null) },
                         onVirtualApkOpenXml = { apkPath, entry -> viewModel.tkTools.promptXmlOpenWith(apkPath, entry) },
-                        onVirtualApkOpenBuffer = { apkPath, entry -> viewModel.tkTools.openApkEntryInBufferEditor(apkPath, entry) }
+                        onVirtualApkOpenBuffer = { apkPath, entry -> viewModel.tkTools.openApkEntryInBufferEditor(apkPath, entry) },
+                        onToggleHiddenFiles = { show -> viewModel.setShowHiddenFiles(show) },
+                        onSetSortMode = { mode -> viewModel.setSortMode(mode) },
+                        onSwapWindows = { viewModel.swapWindows() },
+                        onSetHomePath = { path -> viewModel.setHomePath(path) },
+                        onOpenTerminal = { showTerminalDialog = true },
+                        onOpenPreferences = { viewModel.setPreferencesOpen(true) },
+                        onExitApp = { (context as? android.app.Activity)?.finish() },
+                        onRunRecursiveSearch = { root, q, sub, content ->
+                            viewModel.runRecursiveSearch(root, q, sub, content)
+                        },
+                        onCancelSearch = { viewModel.cancelRecursiveSearch() },
+                        onClearSearchResults = { viewModel.clearSearchResults() },
+                        onLocateSearchResult = { path -> viewModel.locatePathInTkManager(path) }
                     )
                 }
 
@@ -662,6 +719,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
         }
 
         if (tkToolsState.isEditorVisible && tkToolsState.openBuffers.isNotEmpty()) {
+            val activeDir = if (uiState.activePane == ActivePane.LEFT) uiState.leftPath else uiState.rightPath
             MultiBufferTextEditorOverlay(
                 buffers = tkToolsState.openBuffers,
                 activeIndex = tkToolsState.activeBufferIndex,
@@ -672,7 +730,15 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 onUpdateOptions = { wrap, ro, sm -> viewModel.tkTools.updateActiveBufferOptions(wrap, ro, sm) },
                 onSave = { viewModel.tkTools.saveActiveBuffer() },
                 onOpenBulkReplace = { viewModel.tkTools.openBulkReplace(BulkReplaceTarget.TEXT_BUFFER) },
-                onOpenPreferences = { viewModel.setPreferencesOpen(true) }
+                onOpenPreferences = { viewModel.setPreferencesOpen(true) },
+                onNewBuffer = { viewModel.tkTools.openNewScratchBuffer(activeDir) },
+                onReloadBuffer = { viewModel.tkTools.reloadActiveBuffer() },
+                onSaveAs = { dest -> viewModel.tkTools.saveActiveBufferAs(dest) },
+                onExportPlainText = { dest -> viewModel.tkTools.exportBufferPlainText(dest) },
+                onCloseAllBuffers = { viewModel.tkTools.closeAllBuffers() },
+                onCloseOtherBuffers = { keepIdx -> viewModel.tkTools.closeOtherBuffers(keepIdx) },
+                onSaveAllBuffers = { viewModel.tkTools.saveAllDirtyBuffers() },
+                onPinBookmark = { targetPath -> viewModel.addBookmark(targetPath) }
             )
         }
 
@@ -1016,6 +1082,17 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
             MtLoadingProgressDialog(state = pState)
         }
 
+        if (showTerminalDialog) {
+            val cwd = if (uiState.activePane == com.example.viewmodel.ActivePane.LEFT) uiState.leftPath else uiState.rightPath
+            val storageRoot = Environment.getExternalStorageDirectory()?.absolutePath ?: "/storage/emulated/0"
+            MtTerminalDialog(
+                initialWorkingDir = cwd.ifEmpty { storageRoot },
+                defaultHomeDir = storageRoot,
+                isRootAvailable = uiState.rootAvailable,
+                onDismiss = { showTerminalDialog = false }
+            )
+        }
+
         // Floating animated in-app notification banner queue
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -1026,6 +1103,233 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 onDismiss = viewModel::dismissNotice,
                 modifier = Modifier.statusBarsPadding()
             )
+        }
+    }
+}
+
+@Composable
+private fun MtTerminalDialog(
+    initialWorkingDir: String,
+    defaultHomeDir: String,
+    isRootAvailable: Boolean,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val session = remember(initialWorkingDir, defaultHomeDir) {
+        com.example.core.TerminalSessionEngine(initialWorkingDir, defaultHomeDir)
+    }
+    var currentCwd by remember { mutableStateOf(session.currentDir) }
+    var useRootMode by remember { mutableStateOf(false) }
+    var cmdInput by remember { mutableStateOf("") }
+    var running by remember { mutableStateOf(false) }
+    val history = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var historyIdx by remember { mutableStateOf(-1) }
+    var logText by remember {
+        mutableStateOf(
+            "ApkSplit dev Shell • cwd: ${session.currentDir}\n" +
+                if (isRootAvailable) "Root available (toggle 'sh'/'su' below)\n" else "Standard sh shell\n"
+        )
+    }
+
+    fun executeCommand(rawCmd: String) {
+        val cmd = rawCmd.trim()
+        if (cmd.isEmpty() || running) return
+        if (history.isEmpty() || history.last() != cmd) {
+            history.add(cmd)
+        }
+        historyIdx = -1
+        cmdInput = ""
+        running = true
+        val prompt = if (isRootAvailable && useRootMode) "#" else "$"
+        logText += "\n$currentCwd $prompt $cmd\n"
+        scope.launch {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                session.execute(cmd, useRootMode, isRootAvailable)
+            }
+            currentCwd = res.cwd
+            if (res.output.isNotEmpty()) logText += "${res.output}\n"
+            if (res.exitCode != 0) logText += "[exit ${res.exitCode}]\n"
+            running = false
+        }
+    }
+
+    val quickCmds = listOf("ls -la", "pwd", "id", "df -h", "cd ..")
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = androidx.compose.ui.graphics.Color(0xFF181818),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.76f)
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Terminal Simulator",
+                            color = androidx.compose.ui.graphics.Color(0xFFEEEEEE),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                        Text(
+                            text = currentCwd,
+                            color = androidx.compose.ui.graphics.Color(0xFF1B96F3),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isRootAvailable) {
+                            Surface(
+                                color = if (useRootMode) androidx.compose.ui.graphics.Color(0xFFD32F2F) else androidx.compose.ui.graphics.Color(0xFF2D2D2D),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable { useRootMode = !useRootMode }
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (useRootMode) "su" else "sh",
+                                        color = androidx.compose.ui.graphics.Color.White,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(onClick = { logText = "cwd: $currentCwd\n" }) {
+                            Text("Clear", color = androidx.compose.ui.graphics.Color(0xFF9E9E9E))
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Close Terminal",
+                                tint = androidx.compose.ui.graphics.Color(0xFFEEEEEE)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(
+                            androidx.compose.ui.graphics.Color(0xFF101010),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .padding(10.dp)
+                ) {
+                    val scroll = rememberScrollState()
+                    LaunchedEffect(logText) { scroll.animateScrollTo(scroll.maxValue) }
+                    Text(
+                        text = logText,
+                        color = androidx.compose.ui.graphics.Color(0xFF8BE9A8),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 16.5.sp,
+                        modifier = Modifier.fillMaxSize().verticalScroll(scroll)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    quickCmds.forEach { qc ->
+                        Surface(
+                            color = androidx.compose.ui.graphics.Color(0xFF282828),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable(enabled = !running) { executeCommand(qc) }
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = qc,
+                                    color = androidx.compose.ui.graphics.Color(0xFFDFDFDF),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        color = androidx.compose.ui.graphics.Color(0xFF282828),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable(enabled = history.isNotEmpty()) {
+                                val nextIdx = if (historyIdx == -1) history.lastIndex else (historyIdx - 1).coerceAtLeast(0)
+                                historyIdx = nextIdx
+                                cmdInput = history[nextIdx]
+                            }
+                            .padding(horizontal = 14.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("↑", color = androidx.compose.ui.graphics.Color(0xFFEEEEEE), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Surface(
+                        color = androidx.compose.ui.graphics.Color(0xFF282828),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable(enabled = history.isNotEmpty() && historyIdx >= 0) {
+                                val nextIdx = historyIdx + 1
+                                if (nextIdx >= history.size) {
+                                    historyIdx = -1
+                                    cmdInput = ""
+                                } else {
+                                    historyIdx = nextIdx
+                                    cmdInput = history[nextIdx]
+                                }
+                            }
+                            .padding(horizontal = 14.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("↓", color = androidx.compose.ui.graphics.Color(0xFFEEEEEE), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = cmdInput,
+                        onValueChange = { cmdInput = it },
+                        placeholder = { Text("ls -la", fontFamily = JetBrainsMonoFontFamily) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        enabled = !running && cmdInput.isNotBlank(),
+                        onClick = { executeCommand(cmdInput) },
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        Text(if (running) "..." else "Run")
+                    }
+                }
+            }
         }
     }
 }

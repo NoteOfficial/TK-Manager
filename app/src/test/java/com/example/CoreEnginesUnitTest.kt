@@ -116,6 +116,18 @@ class CoreEnginesUnitTest {
 
         val updatedProfiles = ApkSignerEngine.listKeyProfiles(keystoreDir.absolutePath)
         assertEquals(listOf("Default", "TK OFFICIAL"), updatedProfiles.map { it.displayName })
+
+        val customRes = ApkSignerEngine.createCustomKeyProfile(
+            keystoreDir.absolutePath, "MyCustomKey", "Mr TK", "TK Lab", "BD", 10
+        )
+        assertTrue(customRes.message, customRes.success)
+        val withCustom = ApkSignerEngine.listKeyProfiles(keystoreDir.absolutePath)
+        val created = withCustom.find { it.displayName == "MyCustomKey" }
+        assertNotNull("Custom key profile must be returned by listKeyProfiles()", created)
+        assertFalse(created!!.builtIn)
+        assertTrue(created.hasFiles && created.sha256Fingerprint.isNotEmpty())
+        assertTrue(ApkSignerEngine.deleteCustomKeyProfile(keystoreDir.absolutePath, created.id).success)
+        assertFalse(ApkSignerEngine.listKeyProfiles(keystoreDir.absolutePath).any { it.id == created.id })
     }
 
     @Test
@@ -548,6 +560,10 @@ class CoreEnginesUnitTest {
                 false
             ).success
         )
+        val parentDir = tempFolder.newFolder("nest_parent")
+        val childDir = File(parentDir, "nest_child").apply { mkdirs() }
+        assertFalse(WorkspaceStorageEngine.copyFileOrDirectory(parentDir.absolutePath, childDir.absolutePath, false, false).success)
+        assertFalse(WorkspaceStorageEngine.moveFileOrDirectory(parentDir.absolutePath, childDir.absolutePath, false, false).success)
         assertTrue(targetFile.exists())
     }
 

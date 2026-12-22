@@ -4,6 +4,7 @@ import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FilterOutputStream;
 import java.io.IOException;
@@ -20,6 +21,7 @@ import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -457,17 +459,15 @@ public final class ApkSplitMerger {
 
             // Step 3: Detect res/xml/splits*.xml paths to remove when split metadata was stripped
             if (cleanSplitAttributes && !splitXmlResIds.isEmpty()) {
-                for (int resId : splitXmlResIds) {
-                    // Check base APK entries for res/xml/splits*.xml
-                    try (ZipFile baseZip = new ZipFile(resolvedApkFiles.get(0))) {
-                        Enumeration<? extends ZipEntry> en = baseZip.entries();
-                        while (en.hasMoreElements()) {
-                            ZipEntry e = en.nextElement();
-                            String enName = e.getName();
-                            if (enName.startsWith("res/xml/splits") && enName.endsWith(".xml")) {
-                                splitXmlNamesToDrop.add(enName);
-                                logLine(logs, console, (resId & 0xFFFFFFFFL) + " " + enName, 0.46f);
-                            }
+                try (ZipFile baseZip = new ZipFile(resolvedApkFiles.get(0))) {
+                    Enumeration<? extends ZipEntry> en = baseZip.entries();
+                    while (en.hasMoreElements()) {
+                        ZipEntry e = en.nextElement();
+                        String enName = e.getName();
+                        if (enName.startsWith("res/xml/splits") && enName.endsWith(".xml")) {
+                            splitXmlNamesToDrop.add(enName);
+                            int resId = splitXmlResIds.get(0);
+                            logLine(logs, console, (resId & 0xFFFFFFFFL) + " " + enName, 0.46f);
                         }
                     }
                 }
@@ -483,7 +483,7 @@ public final class ApkSplitMerger {
             logLine(logs, console, "Saving...", 0.50f);
 
             try (CountingOutputStream counter = new CountingOutputStream(
-                    new BufferedOutputStream(new FileOutputStream(rawMerged), 65536));
+                    new BufferedOutputStream(new FileOutputStream(rawMerged), 131072));
                  ZipOutputStream zos = new ZipOutputStream(counter)) {
                 zos.setLevel(deflateLevel);
 
@@ -545,9 +545,8 @@ public final class ApkSplitMerger {
                             boolean keepStored = shouldKeepStored(targetName, entry.getMethod(), allowCompressNativeLibs);
 
                             if (keepStored) {
-                                byte[] payload = readEntryBytes(zf, entry);
-                                int align = targetName.endsWith(".so") ? 4 : 4;
-                                writeAlignedStoredBytes(zos, counter, targetName, payload, entry.getTime(), align);
+                                int align = targetName.endsWith(".so") ? 16384 : 4;
+                                writeAlignedStoredFromZip(zos, counter, zf, entry, targetName, tempDir, align, streamBuf);
                             } else {
                                 ZipEntry outEntry = new ZipEntry(targetName);
                                 if (entry.getTime() > 0) outEntry.setTime(entry.getTime());
@@ -596,10 +595,18 @@ public final class ApkSplitMerger {
             } else {
                 if (finalOut.exists()) finalOut.delete();
                 if (!rawMerged.renameTo(finalOut)) {
-                    WorkspaceStorageEngine.OperationResult cp = WorkspaceStorageEngine.copyFileOrDirectory(
-                            rawMerged.getAbsolutePath(), finalOut.getParent(), true, false);
-                    if (!cp.success) throw new IOException(cp.message);
-                    new File(cp.outputPath).renameTo(finalOut);
+                    File siblingTmp = new File(finalOut.getParentFile(), finalOut.getName() + ".commit.tmp");
+                    if (siblingTmp.exists()) siblingTmp.delete();
+                    try (InputStream is = new BufferedInputStream(new FileInputStream(rawMerged), 65536);
+                         OutputStream os = new BufferedOutputStream(new FileOutputStream(siblingTmp), 65536)) {
+                        copyStream(is, os);
+                        os.flush();
+                    }
+                    if (finalOut.exists()) finalOut.delete();
+                    if (!siblingTmp.renameTo(finalOut)) {
+                        siblingTmp.delete();
+                        throw new IOException("Failed to commit merged APK to " + finalOut.getAbsolutePath());
+                    }
                 }
             }
 
@@ -694,6 +701,81 @@ public final class ApkSplitMerger {
         zos.closeEntry();
     }
 
+    private static void writeAlignedStoredFromZip(
+            ZipOutputStream zos,
+            CountingOutputStream counter,
+            ZipFile zf,
+            ZipEntry srcEntry,
+            String targetName,
+            File tempDir,
+            int alignment,
+            byte[] streamBuf
+    ) throws IOException {
+        long size = srcEntry.getSize();
+        long crcVal = srcEntry.getCrc();
+        File tmpFile = null;
+        try {
+            if (size < 0L || crcVal < 0L) {
+                tmpFile = new File(tempDir, "stored_" + System.nanoTime() + ".tmp");
+                CRC32 crc = new CRC32();
+                size = 0L;
+                try (InputStream is = new BufferedInputStream(zf.getInputStream(srcEntry), 65536);
+                     OutputStream os = new BufferedOutputStream(new FileOutputStream(tmpFile), 65536)) {
+                    int r;
+                    while ((r = is.read(streamBuf)) != -1) {
+                        crc.update(streamBuf, 0, r);
+                        os.write(streamBuf, 0, r);
+                        size += r;
+                    }
+                    os.flush();
+                }
+                crcVal = crc.getValue();
+            }
+
+            ZipEntry e = new ZipEntry(targetName);
+            if (srcEntry.getTime() > 0) e.setTime(srcEntry.getTime());
+            e.setMethod(ZipEntry.STORED);
+            e.setSize(size);
+            e.setCompressedSize(size);
+            e.setCrc(crcVal);
+
+            byte[] nameBytes = targetName.getBytes(StandardCharsets.UTF_8);
+            long basePos = counter.getCount() + 30L + nameBytes.length;
+            int mod = (int) (basePos % alignment);
+            if (mod != 0) {
+                int dataLen = (alignment - ((mod + 4) % alignment)) % alignment;
+                byte[] extra = new byte[4 + dataLen];
+                extra[0] = (byte) (ZIP_ALIGN_EXTRA_ID & 0xFF);
+                extra[1] = (byte) ((ZIP_ALIGN_EXTRA_ID >>> 8) & 0xFF);
+                extra[2] = (byte) (dataLen & 0xFF);
+                extra[3] = (byte) ((dataLen >>> 8) & 0xFF);
+                e.setExtra(extra);
+            }
+
+            zos.putNextEntry(e);
+            if (tmpFile != null) {
+                try (InputStream is = new BufferedInputStream(new FileInputStream(tmpFile), 65536)) {
+                    int r;
+                    while ((r = is.read(streamBuf)) != -1) {
+                        zos.write(streamBuf, 0, r);
+                    }
+                }
+            } else {
+                try (InputStream is = new BufferedInputStream(zf.getInputStream(srcEntry), 65536)) {
+                    int r;
+                    while ((r = is.read(streamBuf)) != -1) {
+                        zos.write(streamBuf, 0, r);
+                    }
+                }
+            }
+            zos.closeEntry();
+        } finally {
+            if (tmpFile != null && tmpFile.exists()) {
+                tmpFile.delete();
+            }
+        }
+    }
+
     private static final class CountingOutputStream extends FilterOutputStream {
         private long count = 0L;
 
@@ -728,8 +810,8 @@ public final class ApkSplitMerger {
 
     private static byte[] readEntryBytes(ZipFile zf, ZipEntry entry) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        try (InputStream is = new BufferedInputStream(zf.getInputStream(entry), 32768)) {
-            byte[] buf = new byte[32768];
+        try (InputStream is = new BufferedInputStream(zf.getInputStream(entry), 65536)) {
+            byte[] buf = new byte[65536];
             int r;
             while ((r = is.read(buf)) != -1) baos.write(buf, 0, r);
         }
@@ -744,10 +826,25 @@ public final class ApkSplitMerger {
     }
 
     private static AxmlParser.ParsedManifest readManifestFromNestedApk(ZipFile container, ZipEntry apkEntry, File tempDir) {
+        try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(container.getInputStream(apkEntry), 65536))) {
+            ZipEntry inner;
+            while ((inner = zis.getNextEntry()) != null) {
+                if ("AndroidManifest.xml".equals(inner.getName())) {
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[65536];
+                    int r;
+                    while ((r = zis.read(buf)) != -1) {
+                        baos.write(buf, 0, r);
+                    }
+                    return AxmlParser.parse(baos.toByteArray());
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         File innerTmp = new File(tempDir, "inspect_" + System.nanoTime() + ".apk");
         try {
-            try (InputStream is = new BufferedInputStream(container.getInputStream(apkEntry), 32768);
-                 OutputStream os = new BufferedOutputStream(new FileOutputStream(innerTmp), 32768)) {
+            try (InputStream is = new BufferedInputStream(container.getInputStream(apkEntry), 65536);
+                 OutputStream os = new BufferedOutputStream(new FileOutputStream(innerTmp), 65536)) {
                 copyStream(is, os);
             }
             return readManifestFromApk(innerTmp);

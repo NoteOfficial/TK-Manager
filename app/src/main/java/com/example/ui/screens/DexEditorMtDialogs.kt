@@ -21,13 +21,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SubdirectoryArrowRight
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -51,10 +56,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,6 +103,69 @@ private sealed class DexTreeRow {
 }
 
 @Composable
+internal fun DexFolderTile(sizeDp: Dp = 30.dp) {
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF454545)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Folder,
+            contentDescription = null,
+            tint = Color(0xFFEAEAEA),
+            modifier = Modifier.size(sizeDp * 0.62f)
+        )
+    }
+}
+
+@Composable
+internal fun DexFlatCheckbox(
+    checked: Boolean,
+    onToggle: () -> Unit,
+    label: String,
+    labelColor: Color = Color(0xFFEBEBEB)
+) {
+    Row(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onToggle)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (checked) Color(0xFF2196F3) else Color.Transparent)
+                .border(
+                    width = 1.6.dp,
+                    color = if (checked) Color(0xFF2196F3) else Color(0xFFB0B0B0),
+                    shape = RoundedCornerShape(2.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (checked) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = labelColor
+        )
+    }
+}
+
+@Composable
 internal fun DexExplorerPackageTree(
     classes: List<SmaliDexEngine.DexClassInfo>,
     filterQuery: String,
@@ -103,7 +173,6 @@ internal fun DexExplorerPackageTree(
     classOriginMap: Map<String, String> = emptyMap(),
     showOriginBadge: Boolean = false
 ) {
-    val extras = LocalNeonExtras.current
     val expandedPrefixes = remember { mutableStateMapOf<String, Boolean>() }
     var expandEpoch by remember { mutableIntStateOf(0) }
 
@@ -149,7 +218,11 @@ internal fun DexExplorerPackageTree(
         }
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF303030))
+    ) {
         items(
             rows,
             key = {
@@ -165,34 +238,31 @@ internal fun DexExplorerPackageTree(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(48.dp)
                             .clickable {
                                 expandedPrefixes[row.fullPrefix] = !isExp
                                 expandEpoch++
                             }
-                            .padding(start = (10 + row.depth * 16).dp, end = 14.dp),
+                            .padding(start = (6 + row.depth * 18).dp, end = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = if (isExp) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = if (isExp) "Collapse" else "Expand",
-                            tint = extras.textMuted,
+                            tint = Color(0xFFA0A0A0),
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
+                        DexFolderTile(sizeDp = 30.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = row.name,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = extras.textPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color(0xFFEBEBEB),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "${row.count}",
-                            fontSize = 10.5.sp,
-                            color = extras.textMuted
                         )
                     }
                 }
@@ -205,41 +275,146 @@ internal fun DexExplorerPackageTree(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(48.dp)
                             .clickable { onOpenClass(row.cls.descriptor) }
-                            .padding(start = (12 + row.depth * 16).dp, end = 14.dp),
+                            .padding(start = (28 + row.depth * 18).dp, end = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 22.dp)
-                        Spacer(modifier = Modifier.width(10.dp))
+                        DexCircleBadge("C", Color(0xFF1E88E5), sizeDp = 28.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = row.cls.simpleName,
-                            fontSize = 13.5.sp,
-                            color = extras.textPrimary,
+                            fontSize = 14.5.sp,
+                            color = Color(0xFFEBEBEB),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
                         if (showOriginBadge && shortTag != null) {
                             Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = extras.primaryGlow.copy(alpha = 0.14f)
-                            ) {
-                                Text(
-                                    text = shortTag,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = extras.primaryGlow,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                )
-                            }
+                            Text(
+                                text = shortTag,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF64B5F6)
+                            )
                         }
                     }
                 }
             }
-            HorizontalDivider(color = extras.border.copy(alpha = 0.22f), thickness = 0.5.dp)
+        }
+    }
+}
+
+@Composable
+internal fun DexSearchResultsTree(
+    hits: List<SmaliDexEngine.SearchHit>,
+    originMap: Map<String, String>,
+    isMultiDexActive: Boolean,
+    onOpenClass: (String) -> Unit
+) {
+    val grouped = remember(hits) {
+        val map = linkedMapOf<String, MutableList<SmaliDexEngine.SearchHit>>()
+        for (h in hits) {
+            val desc = h.classDescriptor
+            val pkg = if (desc.startsWith("L") && desc.contains("/")) {
+                desc.removePrefix("L").substringBeforeLast('/').replace('/', '.')
+            } else {
+                h.location.ifBlank { "(default)" }
+            }
+            map.getOrPut(pkg) { mutableListOf() }.add(h)
+        }
+        map.entries.toList()
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF303030))
+    ) {
+        grouped.forEach { (pkgName, pkgHits) ->
+            item(key = "sr_pkg_$pkgName") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SubdirectoryArrowRight,
+                        contentDescription = null,
+                        tint = Color(0xFF9A9A9A),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    DexFolderTile(sizeDp = 30.dp)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = pkgName,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFEBEBEB),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            items(pkgHits.distinctBy { it.classDescriptor + "|" + it.preview }, key = { "sr_${pkgName}_${it.classDescriptor}_${it.preview.hashCode()}" }) { hit ->
+                val simpleName = if (hit.classDescriptor.isNotEmpty()) {
+                    hit.classDescriptor.substringAfterLast('/').removeSuffix(";")
+                } else {
+                    hit.location
+                }
+                val originDex = originMap[hit.classDescriptor]
+                val hitTag = originDex?.let {
+                    val n = it.removePrefix("classes").removeSuffix(".dex")
+                    if (n.isEmpty()) "d1" else "d$n"
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .clickable { if (hit.classDescriptor.isNotEmpty()) onOpenClass(hit.classDescriptor) }
+                        .padding(start = 36.dp, end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DexCircleBadge("C", Color(0xFF1E88E5), sizeDp = 28.dp)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = simpleName,
+                                fontSize = 14.5.sp,
+                                color = Color(0xFFEBEBEB),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (isMultiDexActive && hitTag != null) {
+                                Text(
+                                    text = hitTag,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF64B5F6),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        if (hit.preview.isNotBlank() && hit.preview != simpleName) {
+                            Text(
+                                text = hit.preview,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                color = Color(0xFF9A9A9A),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -302,13 +477,13 @@ internal fun DexNavigationPopupDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth(0.90f)
                 .heightIn(max = 560.dp)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -394,7 +569,7 @@ internal fun DexNavigationPopupDialog(
                     }
                 }
 
-                HorizontalDivider(color = extras.border.copy(alpha = 0.35f))
+                HorizontalDivider(color = Color(0xFF555555), thickness = 0.8.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -402,14 +577,14 @@ internal fun DexNavigationPopupDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = { onDismiss(); onSwitchTab() }) {
-                        Text("SWITCH", color = extras.primaryGlow, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Text("SWITCH", color = Color(0xFF2196F3), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     TextButton(onClick = { onDismiss(); onOpenPreferences() }) {
-                        Text("PREFERENCES", color = extras.primaryGlow, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Text("PREFERENCES", color = Color(0xFF2196F3), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     }
                     TextButton(onClick = onDismiss) {
-                        Text("CLOSE", color = extras.primaryGlow, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Text("CLOSE", color = Color(0xFF2196F3), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     }
                 }
             }
@@ -478,30 +653,29 @@ internal fun DexMemberActionMenuDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.84f)
         ) {
             Column(modifier = Modifier.padding(vertical = 10.dp)) {
                 Text(
                     "Menu",
-                    fontSize = 18.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = extras.textPrimary,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                 )
                 Text(
                     symbol.title,
-                    fontSize = 11.5.sp,
-                    color = extras.primaryGlow,
+                    fontSize = 12.sp,
+                    color = Color(0xFF2196F3),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)
                 )
-                HorizontalDivider(color = extras.border.copy(alpha = 0.35f), modifier = Modifier.padding(vertical = 4.dp))
+                HorizontalDivider(color = Color(0xFF555555), thickness = 0.8.dp, modifier = Modifier.padding(vertical = 4.dp))
                 actions.forEach { (label, action) ->
                     Row(
                         modifier = Modifier
@@ -514,7 +688,7 @@ internal fun DexMemberActionMenuDialog(
                             .padding(horizontal = 20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(label, fontSize = 14.sp, color = extras.textPrimary)
+                        Text(label, fontSize = 14.5.sp, color = Color(0xFFEBEBEB))
                     }
                 }
             }
@@ -534,7 +708,6 @@ internal fun DexMtSearchDialog(
     onSearch: (query: String, scope: SmaliDexEngine.SearchScope, matchCase: Boolean, regex: Boolean, exact: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val extras = LocalNeonExtras.current
     var findQuery by remember { mutableStateOf(initialQuery) }
     var path by remember { mutableStateOf("/") }
     var excludeList by remember { mutableStateOf(false) }
@@ -545,6 +718,9 @@ internal fun DexMtSearchDialog(
     var exactMatch by remember { mutableStateOf(initialExact) }
     var showHistoryMenu by remember { mutableStateOf(false) }
     var showTypeMenu by remember { mutableStateOf(false) }
+    val favorites = remember { mutableStateOf(listOf("https://", "MainActivity", "CONTROL_URL")) }
+    var showFavoritesOnly by remember { mutableStateOf(false) }
+    val accentBlue = Color(0xFF2196F3)
 
     val scopeLabels = mapOf(
         SmaliDexEngine.SearchScope.SMALI to "Smali",
@@ -558,114 +734,236 @@ internal fun DexMtSearchDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
             modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+                .fillMaxWidth(0.88f)
+                .testTag("dex_mt_search_dialog")
         ) {
             Column(
                 modifier = Modifier
-                    .padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp)
+                    .padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Search", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
+                Text("Search", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
 
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = findQuery,
-                        onValueChange = { findQuery = it },
-                        label = { Text("Text to find") },
-                        singleLine = true,
-                        trailingIcon = {
-                            if (history.isNotEmpty()) {
-                                IconButton(onClick = { showHistoryMenu = true }) {
-                                    Icon(Icons.Filled.ArrowDropDown, contentDescription = "Search history")
+                // Text to find + blue underline + history dropdown (with "My favorites")
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("Text to find", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = Color(0xFFDADADA))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            BasicTextField(
+                                value = findQuery,
+                                onValueChange = { findQuery = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                                cursorBrush = SolidColor(accentBlue),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                                    .testTag("dex_mt_search_input")
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.8.dp)
+                                    .background(accentBlue)
+                            )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = {
+                                    showFavoritesOnly = false
+                                    showHistoryMenu = true
+                                },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ArrowDropDown,
+                                    contentDescription = "Search history",
+                                    tint = Color(0xFFDADADA)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showHistoryMenu,
+                                onDismissRequest = { showHistoryMenu = false },
+                                containerColor = Color(0xFF333333),
+                                modifier = Modifier.width(260.dp)
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = if (showFavoritesOnly) "Back to history" else "My favorites",
+                                                color = accentBlue,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Filled.Favorite,
+                                                contentDescription = null,
+                                                tint = accentBlue,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    },
+                                    onClick = { showFavoritesOnly = !showFavoritesOnly }
+                                )
+                                val itemsToShow = if (showFavoritesOnly) favorites.value else history
+                                itemsToShow.forEach { h ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = h,
+                                                    color = Color(0xFFEBEBEB),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (!showFavoritesOnly) {
+                                                    IconButton(
+                                                        onClick = { onDeleteHistory(h) },
+                                                        modifier = Modifier.size(36.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Close,
+                                                            contentDescription = "Delete",
+                                                            tint = Color(0xFFB0B0B0),
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onClick = {
+                                            findQuery = h
+                                            showHistoryMenu = false
+                                        }
+                                    )
                                 }
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("dex_mt_search_input")
-                    )
-                    DropdownMenu(expanded = showHistoryMenu, onDismissRequest = { showHistoryMenu = false }) {
-                        history.forEach { h ->
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(h, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                        IconButton(onClick = { onDeleteHistory(h) }) {
-                                            Icon(Icons.Filled.Close, contentDescription = "Delete", modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                },
-                                onClick = {
-                                    findQuery = h
-                                    showHistoryMenu = false
-                                }
-                            )
                         }
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
+                // Path + Exclude list checkbox
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Path", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = Color(0xFFDADADA))
+                        DexFlatCheckbox(
+                            checked = excludeList,
+                            onToggle = { excludeList = !excludeList },
+                            label = "Exclude list",
+                            labelColor = accentBlue
+                        )
+                    }
+                    BasicTextField(
                         value = path,
                         onValueChange = { path = it },
-                        label = { Text("Path") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Row(
+                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        cursorBrush = SolidColor(accentBlue),
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clickable { excludeList = !excludeList },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = excludeList, onCheckedChange = { excludeList = it })
-                        Text("Exclude", fontSize = 11.5.sp, color = extras.textPrimary)
-                    }
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Color(0xFF9A9A9A))
+                    )
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Search type", fontSize = 13.5.sp, color = extras.textPrimary, modifier = Modifier.width(92.dp))
+                // Search type dropdown
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Search type",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFEBEBEB),
+                        modifier = Modifier.width(102.dp)
+                    )
                     Box(modifier = Modifier.weight(1f)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .clickable { showTypeMenu = true }
-                                .padding(horizontal = 4.dp),
+                                .clickable { showTypeMenu = true },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(scopeLabels[scopeSel] ?: scopeSel.name, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = extras.textPrimary)
-                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = extras.textMuted)
+                            Text(
+                                text = scopeLabels[scopeSel] ?: scopeSel.name,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.ArrowDropDown,
+                                contentDescription = null,
+                                tint = Color(0xFFDADADA)
+                            )
                         }
-                        DropdownMenu(expanded = showTypeMenu, onDismissRequest = { showTypeMenu = false }) {
+                        DropdownMenu(
+                            expanded = showTypeMenu,
+                            onDismissRequest = { showTypeMenu = false },
+                            containerColor = Color(0xFF333333)
+                        ) {
                             SmaliDexEngine.SearchScope.entries.forEach { sc ->
                                 DropdownMenuItem(
-                                    text = { Text(scopeLabels[sc] ?: sc.name) },
-                                    onClick = { scopeSel = sc; showTypeMenu = false }
+                                    text = {
+                                        Text(
+                                            text = scopeLabels[sc] ?: sc.name,
+                                            color = if (sc == scopeSel) accentBlue else Color(0xFFEBEBEB),
+                                            fontWeight = if (sc == scopeSel) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    onClick = {
+                                        scopeSel = sc
+                                        showTypeMenu = false
+                                    }
                                 )
                             }
                         }
                     }
                 }
 
-                CompactCheckRow("Search subdirectories", searchSubdirs) { searchSubdirs = it }
-                CompactCheckRow("Match case", matchCase) { matchCase = it }
-                CompactCheckRow("Regex", useRegex) { useRegex = it }
-                CompactCheckRow("Exactly match", exactMatch) { exactMatch = it }
+                // Checkboxes
+                Column {
+                    DexFlatCheckbox(searchSubdirs, { searchSubdirs = !searchSubdirs }, "Search subdirectories")
+                    DexFlatCheckbox(matchCase, { matchCase = !matchCase }, "Match case")
+                    DexFlatCheckbox(useRegex, { useRegex = !useRegex }, "Regex")
+                    DexFlatCheckbox(exactMatch, { exactMatch = !exactMatch }, "Exactly match")
+                }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
                     TextButton(onClick = onDismiss) {
-                        Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                        Text("CANCEL", color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     TextButton(
                         onClick = {
                             if (findQuery.isNotEmpty()) {
@@ -675,7 +973,7 @@ internal fun DexMtSearchDialog(
                         },
                         modifier = Modifier.testTag("dex_mt_search_ok_btn")
                     ) {
-                        Text("OK", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                        Text("OK", color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                 }
             }
@@ -689,54 +987,82 @@ internal fun DexMtReplaceDialog(
     onReplace: (find: String, replace: String, matchCase: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val extras = LocalNeonExtras.current
     var findTxt by remember { mutableStateOf(initialFind) }
     var replaceTxt by remember { mutableStateOf("") }
     var matchCase by remember { mutableStateOf(false) }
     var useRegex by remember { mutableStateOf(false) }
     var searchType by remember { mutableStateOf("String") }
     var showTypeMenu by remember { mutableStateOf(false) }
+    val accentBlue = Color(0xFF2196F3)
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.88f)
         ) {
             Column(
-                modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Replace", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
-                OutlinedTextField(value = findTxt, onValueChange = { findTxt = it }, label = { Text("Text to find") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = replaceTxt, onValueChange = { replaceTxt = it }, label = { Text("Replace with") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Replace", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Column {
+                    Text("Text to find", fontSize = 13.sp, color = Color(0xFFDADADA))
+                    BasicTextField(
+                        value = findTxt,
+                        onValueChange = { findTxt = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        cursorBrush = SolidColor(accentBlue),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    )
+                    Box(modifier = Modifier.fillMaxWidth().height(1.5.dp).background(accentBlue))
+                }
+                Column {
+                    Text("Replace with", fontSize = 13.sp, color = Color(0xFFDADADA))
+                    BasicTextField(
+                        value = replaceTxt,
+                        onValueChange = { replaceTxt = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        cursorBrush = SolidColor(accentBlue),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    )
+                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF9A9A9A)))
+                }
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Search type", fontSize = 13.5.sp, color = extras.textPrimary, modifier = Modifier.width(92.dp))
+                    Text("Search type", fontSize = 14.sp, color = Color(0xFFEBEBEB), modifier = Modifier.width(102.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().height(48.dp).clickable { showTypeMenu = true },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(searchType, fontSize = 13.5.sp, color = extras.textPrimary)
-                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = extras.textMuted)
+                            Text(searchType, fontSize = 14.5.sp, color = Color.White)
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Color(0xFFDADADA))
                         }
-                        DropdownMenu(expanded = showTypeMenu, onDismissRequest = { showTypeMenu = false }) {
+                        DropdownMenu(
+                            expanded = showTypeMenu,
+                            onDismissRequest = { showTypeMenu = false },
+                            containerColor = Color(0xFF333333)
+                        ) {
                             listOf("Smali", "String").forEach { t ->
-                                DropdownMenuItem(text = { Text(t) }, onClick = { searchType = t; showTypeMenu = false })
+                                DropdownMenuItem(
+                                    text = { Text(t, color = Color(0xFFEBEBEB)) },
+                                    onClick = { searchType = t; showTypeMenu = false }
+                                )
                             }
                         }
                     }
                 }
-                CompactCheckRow("Match case", matchCase) { matchCase = it }
-                CompactCheckRow("Regex", useRegex) { useRegex = it }
+                DexFlatCheckbox(matchCase, { matchCase = !matchCase }, "Match case")
+                DexFlatCheckbox(useRegex, { useRegex = !useRegex }, "Regex")
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) {
-                        Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                        Text("CANCEL", color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                     TextButton(onClick = {
                         if (findTxt.isNotEmpty()) {
@@ -744,7 +1070,7 @@ internal fun DexMtReplaceDialog(
                             onDismiss()
                         }
                     }) {
-                        Text("OK", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                        Text("OK", color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                 }
             }
@@ -760,43 +1086,45 @@ internal fun DexStringEditDialog(
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val extras = LocalNeonExtras.current
     var draft by remember(original, currentValue) { mutableStateOf(currentValue) }
+    val accentBlue = Color(0xFF2196F3)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.88f)
         ) {
-            Column(modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp)) {
-                Text("Edit", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
+            Column(modifier = Modifier.padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp)) {
+                Text("Edit", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Spacer(modifier = Modifier.height(12.dp))
+                BasicTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp, max = 180.dp)
+                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                    cursorBrush = SolidColor(accentBlue),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 180.dp)
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Box(modifier = Modifier.fillMaxWidth().height(1.5.dp).background(accentBlue))
+                Spacer(modifier = Modifier.height(14.dp))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
                         onSearchString(original)
                         onDismiss()
                     }) {
-                        Text("SEARCH", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                        Text("SEARCH", color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss) {
-                        Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                        Text("CANCEL", color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                     TextButton(onClick = {
                         onSave(draft)
                         onDismiss()
                     }) {
-                        Text("OK", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                        Text("OK", color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                 }
             }
@@ -813,7 +1141,7 @@ internal fun DexStringFilterDialog(
     onApply: (String, Boolean, Boolean, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val extras = LocalNeonExtras.current
+    val accentBlue = Color(0xFF2196F3)
     var q by remember { mutableStateOf(initialQuery) }
     var mc by remember { mutableStateOf(initialMatchCase) }
     var rx by remember { mutableStateOf(initialRegex) }
@@ -821,28 +1149,41 @@ internal fun DexStringFilterDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.88f)
         ) {
-            Column(modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Filter", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
-                OutlinedTextField(value = q, onValueChange = { q = it }, label = { Text("Text to filter") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                CompactCheckRow("Match case", mc) { mc = it }
-                CompactCheckRow("Regex", rx) { rx = it }
-                CompactCheckRow("Exactly match", ex) { ex = it }
+            Column(
+                modifier = Modifier.padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Filter", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("Text to filter", fontSize = 13.sp, color = Color(0xFFDADADA))
+                    BasicTextField(
+                        value = q,
+                        onValueChange = { q = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        cursorBrush = SolidColor(accentBlue),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    )
+                    Box(modifier = Modifier.fillMaxWidth().height(1.5.dp).background(accentBlue))
+                }
+                DexFlatCheckbox(mc, { mc = !mc }, "Match case")
+                DexFlatCheckbox(rx, { rx = !rx }, "Regex")
+                DexFlatCheckbox(ex, { ex = !ex }, "Exactly match")
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { onApply("", false, false, false); onDismiss() }) {
-                        Text("CLEAR", color = extras.textMuted, fontWeight = FontWeight.Bold)
+                        Text("CLEAR", color = Color(0xFFB5B5B5), fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                     TextButton(onClick = onDismiss) {
-                        Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                        Text("CANCEL", color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                     TextButton(onClick = { onApply(q, mc, rx, ex); onDismiss() }) {
-                        Text("OK", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
+                        Text("OK", color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                 }
             }
@@ -852,41 +1193,26 @@ internal fun DexStringFilterDialog(
 
 @Composable
 internal fun DexCompilingProgressDialog(label: String) {
-    val extras = LocalNeonExtras.current
+    val accentBlue = Color(0xFF2196F3)
     Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            modifier = Modifier
-                .fillMaxWidth(0.82f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.84f)
         ) {
             Row(
                 modifier = Modifier.padding(22.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                CircularProgressIndicator(color = extras.primaryGlow, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
+                CircularProgressIndicator(color = accentBlue, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
                 Column {
-                    Text("Compiling...", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = extras.textPrimary)
-                    Text(label, fontSize = 12.sp, color = extras.textMuted)
+                    Text("Compiling...", fontSize = 15.5.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text(label, fontSize = 12.5.sp, color = Color(0xFFBDBDBD))
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun CompactCheckRow(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
-    val extras = LocalNeonExtras.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(42.dp)
-            .clickable { onToggle(!checked) },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Checkbox(checked = checked, onCheckedChange = onToggle)
-        Text(label, fontSize = 13.5.sp, color = extras.textPrimary)
     }
 }

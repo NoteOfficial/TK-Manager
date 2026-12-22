@@ -295,11 +295,11 @@ public final class WorkspaceStorageEngine {
             File target = uniqueTargetFile(new File(tempDir, safeName));
             long copied = 0L;
             try (InputStream in = context.getContentResolver().openInputStream(sourceUri);
-                 OutputStream out = new BufferedOutputStream(new FileOutputStream(target))) {
+                 OutputStream out = new BufferedOutputStream(new FileOutputStream(target), 65536)) {
                 if (in == null) {
                     return new OperationResult(false, "", "Unable to open selected document stream", 0, 0L);
                 }
-                byte[] buf = new byte[16384];
+                byte[] buf = new byte[65536];
                 int read;
                 while ((read = in.read(buf)) != -1) {
                     out.write(buf, 0, read);
@@ -415,6 +415,15 @@ public final class WorkspaceStorageEngine {
         if (!targetDir.exists() && !targetDir.mkdirs()) {
             return new OperationResult(false, "", "Cannot access target folder: " + targetDirPath, 0, 0L);
         }
+        if (src.isDirectory() && isStrictlyInsideParent(src, targetDir)) {
+            return new OperationResult(false, "", "Cannot copy a folder into its own subfolder", 0, 0L);
+        }
+        try {
+            if (src.isDirectory() && src.getCanonicalPath().equals(targetDir.getCanonicalPath())) {
+                return new OperationResult(false, "", "Cannot copy a folder into itself", 0, 0L);
+            }
+        } catch (IOException ignored) {
+        }
         File dest = new File(targetDir, src.getName());
         if (dest.getAbsolutePath().equals(src.getAbsolutePath())) {
             dest = uniqueTargetFile(dest);
@@ -446,6 +455,15 @@ public final class WorkspaceStorageEngine {
         }
         if (!targetDir.exists() && !targetDir.mkdirs()) {
             return new OperationResult(false, "", "Target folder unavailable", 0, 0L);
+        }
+        if (src.isDirectory() && isStrictlyInsideParent(src, targetDir)) {
+            return new OperationResult(false, "", "Cannot move a folder into its own subfolder", 0, 0L);
+        }
+        try {
+            if (src.isDirectory() && src.getCanonicalPath().equals(targetDir.getCanonicalPath())) {
+                return new OperationResult(false, "", "Cannot move a folder into itself", 0, 0L);
+            }
+        } catch (IOException ignored) {
         }
         File dest = uniqueTargetFile(new File(targetDir, src.getName()));
         long origTime = src.lastModified();
@@ -538,9 +556,9 @@ public final class WorkspaceStorageEngine {
     public static void createBackupFile(File target) {
         if (!target.exists() || !target.isFile()) return;
         File bak = new File(target.getAbsolutePath() + ".bak");
-        try (InputStream in = new BufferedInputStream(new FileInputStream(target));
-             OutputStream out = new BufferedOutputStream(new FileOutputStream(bak))) {
-            byte[] buf = new byte[16384];
+        try (InputStream in = new BufferedInputStream(new FileInputStream(target), 65536);
+             OutputStream out = new BufferedOutputStream(new FileOutputStream(bak), 65536)) {
+            byte[] buf = new byte[65536];
             int r;
             while ((r = in.read(buf)) != -1) {
                 out.write(buf, 0, r);
@@ -558,8 +576,8 @@ public final class WorkspaceStorageEngine {
         }
         int limit = (int) Math.min(file.length(), maxBytes);
         ByteArrayOutputStream baos = new ByteArrayOutputStream(Math.max(limit, 256));
-        try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
-            byte[] buf = new byte[8192];
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file), 65536)) {
+            byte[] buf = new byte[65536];
             int total = 0;
             while (total < limit) {
                 int toRead = Math.min(buf.length, limit - total);
@@ -616,8 +634,8 @@ public final class WorkspaceStorageEngine {
         MessageDigest md5 = MessageDigest.getInstance("MD5");
         MessageDigest sha1 = MessageDigest.getInstance("SHA-1");
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-        try (InputStream in = new BufferedInputStream(new FileInputStream(path))) {
-            byte[] buf = new byte[16384];
+        try (InputStream in = new BufferedInputStream(new FileInputStream(path), 65536)) {
+            byte[] buf = new byte[65536];
             int r;
             while ((r = in.read(buf)) != -1) {
                 md5.update(buf, 0, r);
@@ -689,9 +707,9 @@ public final class WorkspaceStorageEngine {
             }
             long copied = 0L;
             try {
-                try (InputStream in = new BufferedInputStream(new FileInputStream(src));
-                     OutputStream out = new BufferedOutputStream(new FileOutputStream(partFile))) {
-                    byte[] buf = new byte[16384];
+                try (InputStream in = new BufferedInputStream(new FileInputStream(src), 65536);
+                     OutputStream out = new BufferedOutputStream(new FileOutputStream(partFile), 65536)) {
+                    byte[] buf = new byte[65536];
                     int r;
                     while ((r = in.read(buf)) != -1) {
                         srcSha.update(buf, 0, r);
@@ -703,8 +721,8 @@ public final class WorkspaceStorageEngine {
                 if (copied != expectedSize || partFile.length() != expectedSize) {
                     throw new IOException("Size mismatch: expected " + expectedSize + " B, got " + partFile.length() + " B");
                 }
-                try (InputStream verifyIn = new BufferedInputStream(new FileInputStream(partFile))) {
-                    byte[] buf = new byte[16384];
+                try (InputStream verifyIn = new BufferedInputStream(new FileInputStream(partFile), 65536)) {
+                    byte[] buf = new byte[65536];
                     int r;
                     while ((r = verifyIn.read(buf)) != -1) {
                         dstSha.update(buf, 0, r);

@@ -19,14 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.Image as ImageIcon
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -38,10 +35,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -343,52 +346,38 @@ fun ApkFileBadgeIcon(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(sizeDp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(7.dp))
             )
         } else {
             Box(
                 modifier = Modifier
                     .size(sizeDp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF2E9C66)),
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(Color(0xFF4CAF50)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Android,
                     contentDescription = "APK",
                     tint = Color.White,
-                    modifier = Modifier.size(sizeDp * 0.72f)
+                    modifier = Modifier.size(sizeDp * 0.68f)
                 )
             }
         }
     } else {
         Box(modifier = Modifier.size(sizeDp)) {
-            Box(
-                modifier = Modifier
-                    .size(sizeDp * 0.88f)
-                    .align(Alignment.TopStart)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF7D5A4B)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Android,
-                    contentDescription = "Split Bundle",
-                    tint = Color(0xFFF3ECE8),
-                    modifier = Modifier.size(sizeDp * 0.58f)
-                )
-            }
+            ZipArchiveBadgeIcon(sizeDp = sizeDp)
             if (loadedIcon != null) {
                 Image(
                     bitmap = loadedIcon!!,
                     contentDescription = "App icon",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(sizeDp * 0.46f)
+                        .size(sizeDp * 0.44f)
                         .align(Alignment.BottomEnd)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF1F1F1F))
-                        .border(0.75.dp, Color(0x88FFFFFF), RoundedCornerShape(4.dp))
+                        .background(Color(0xFF212121))
+                        .border(0.75.dp, Color(0x99FFFFFF), RoundedCornerShape(4.dp))
                 )
             }
         }
@@ -418,82 +407,158 @@ fun ImageThumbnailBadge(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(sizeDp)
-                .clip(RoundedCornerShape(5.dp))
+                .clip(RoundedCornerShape(7.dp))
         )
     } else {
         Box(
             modifier = Modifier
                 .size(sizeDp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(Color(0xFF00897B)),
+                .clip(RoundedCornerShape(7.dp))
+                .background(Color(0xFF4E9C8E)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Filled.ImageIcon,
                 contentDescription = "Image",
                 tint = Color.White,
-                modifier = Modifier.size(sizeDp * 0.62f)
+                modifier = Modifier.size(sizeDp * 0.60f)
             )
         }
     }
 }
+
+// MT Manager exact icon palette matching Screenshots
+private val MtArchiveBrown = Color(0xFF8A6043)
+private val MtDexTeal = Color(0xFF4E9C8E)
+private val MtCodeBlue = Color(0xFF3A73B8)
+private val MtGenericSlate = Color(0xFF5E707D)
+private val MtGlyphWhite = Color(0xFFEBEFF2)
 
 @Composable
 fun ZipArchiveBadgeIcon(sizeDp: Dp) {
     Box(
         modifier = Modifier
             .size(sizeDp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF8C5B3C)),
+            .clip(RoundedCornerShape(7.dp))
+            .background(MtArchiveBrown),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(sizeDp * 0.56f)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xFFF5EFEA)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Filled.ArrowDownward,
-                contentDescription = "Archive",
-                tint = Color(0xFF8C5B3C),
-                modifier = Modifier.size(sizeDp * 0.40f)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            // Top lid bar
+            drawRoundRect(
+                color = MtGlyphWhite,
+                topLeft = Offset(w * 0.22f, h * 0.24f),
+                size = Size(w * 0.56f, h * 0.12f),
+                cornerRadius = CornerRadius(w * 0.04f, w * 0.04f)
             )
+            // Lower box body
+            drawRoundRect(
+                color = MtGlyphWhite,
+                topLeft = Offset(w * 0.25f, h * 0.39f),
+                size = Size(w * 0.50f, h * 0.38f),
+                cornerRadius = CornerRadius(w * 0.05f, w * 0.05f)
+            )
+            // Cutout downward arrow inside the box body
+            val arrowPath = Path().apply {
+                moveTo(w * 0.455f, h * 0.46f)
+                lineTo(w * 0.545f, h * 0.46f)
+                lineTo(w * 0.545f, h * 0.57f)
+                lineTo(w * 0.61f, h * 0.57f)
+                lineTo(w * 0.50f, h * 0.70f)
+                lineTo(w * 0.39f, h * 0.57f)
+                lineTo(w * 0.455f, h * 0.57f)
+                close()
+            }
+            drawPath(arrowPath, color = MtArchiveBrown)
         }
     }
 }
 
 @Composable
-fun MtFolderIcon(color: Color, sizeDp: Dp, folderName: String = "") {
-    val lower = folderName.lowercase(Locale.US)
-    val resolvedColor = when {
-        lower == "assets" -> Color(0xFF3E8E7E)
-        lower == "res" -> Color(0xFF5C7AEA)
-        lower == "lib" -> Color(0xFF8E6BB8)
-        lower == "meta-inf" -> Color(0xFF8D7B68)
-        lower == "kotlin" -> Color(0xFF7F52FF)
-        else -> color
+fun MtFolderIcon(
+    color: Color,
+    sizeDp: Dp,
+    folderName: String = "",
+    tileColor: Color = Color.Transparent
+) {
+    // Keep uniform MT Manager folder glyph; tileColor gives exact dark rounded-square background in dual/single pane
+    val corner = RoundedCornerShape(7.dp)
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(corner)
+            .background(tileColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(if (tileColor != Color.Transparent) sizeDp * 0.16f else 0.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            val folderPath = Path().apply {
+                val topY = h * 0.14f
+                val bottomY = h * 0.86f
+                val leftX = w * 0.04f
+                val rightX = w * 0.96f
+                val r = w * 0.10f
+                val tabEndX = w * 0.43f
+                val tabDropX = w * 0.51f
+                val bodyTopY = h * 0.28f
+
+                moveTo(leftX + r, topY)
+                lineTo(tabEndX, topY)
+                lineTo(tabDropX, bodyTopY)
+                lineTo(rightX - r, bodyTopY)
+                quadraticTo(rightX, bodyTopY, rightX, bodyTopY + r)
+                lineTo(rightX, bottomY - r)
+                quadraticTo(rightX, bottomY, rightX - r, bottomY)
+                lineTo(leftX + r, bottomY)
+                quadraticTo(leftX, bottomY, leftX, bottomY - r)
+                lineTo(leftX, topY + r)
+                quadraticTo(leftX, topY, leftX + r, topY)
+                close()
+            }
+            drawPath(path = folderPath, color = color)
+        }
     }
-    Canvas(modifier = Modifier.size(sizeDp)) {
-        val w = size.width
-        val h = size.height
-        val tabW = w * 0.42f
-        val tabH = h * 0.20f
-        val topY = h * 0.14f
-        drawRoundRect(
-            color = resolvedColor.copy(alpha = 0.85f),
-            topLeft = Offset(w * 0.06f, topY),
-            size = Size(tabW, tabH + h * 0.10f),
-            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f)
-        )
-        drawRoundRect(
-            color = resolvedColor,
-            topLeft = Offset(w * 0.06f, topY + tabH * 0.65f),
-            size = Size(w * 0.88f, h * 0.60f),
-            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f)
-        )
+}
+
+private fun DrawScope.drawFoldedDocument(docColor: Color, foldTint: Color) {
+    val w = size.width
+    val h = size.height
+    val left = w * 0.25f
+    val right = w * 0.75f
+    val top = h * 0.20f
+    val bottom = h * 0.80f
+    val fold = w * 0.17f
+    val r = w * 0.05f
+
+    val docPath = Path().apply {
+        moveTo(left + r, top)
+        lineTo(right - fold, top)
+        lineTo(right, top + fold)
+        lineTo(right, bottom - r)
+        quadraticTo(right, bottom, right - r, bottom)
+        lineTo(left + r, bottom)
+        quadraticTo(left, bottom, left, bottom - r)
+        lineTo(left, top + r)
+        quadraticTo(left, top, left + r, top)
+        close()
     }
+    drawPath(docPath, color = docColor)
+
+    // Subtle dog-ear fold corner
+    val foldPath = Path().apply {
+        moveTo(right - fold, top)
+        lineTo(right - fold, top + fold - w * 0.01f)
+        lineTo(right, top + fold)
+        close()
+    }
+    drawPath(foldPath, color = foldTint)
 }
 
 @Composable
@@ -501,31 +566,389 @@ fun MtDexIcon(sizeDp: Dp) {
     Box(
         modifier = Modifier
             .size(sizeDp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(Color(0xFF1F7A8C)),
+            .clip(RoundedCornerShape(7.dp))
+            .background(MtDexTeal),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 3.dp, vertical = 3.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xFFE9F4F6)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "01",
-                color = Color(0xFF166170),
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = TextUnit((sizeDp.value * 0.34f).coerceAtLeast(8f), TextUnitType.Sp),
-                fontFamily = JetBrainsMonoFontFamily
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawFoldedDocument(
+                docColor = MtGlyphWhite,
+                foldTint = MtDexTeal.copy(alpha = 0.42f)
+            )
+        }
+        Text(
+            text = "01",
+            color = MtDexTeal,
+            fontWeight = FontWeight.Black,
+            fontSize = TextUnit((sizeDp.value * 0.28f).coerceAtLeast(8f), TextUnitType.Sp),
+            fontFamily = JetBrainsMonoFontFamily,
+            modifier = Modifier.padding(top = sizeDp * 0.16f)
+        )
+    }
+}
+
+@Composable
+private fun MtLinedDocBadge(bgColor: Color, sizeDp: Dp) {
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bgColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawFoldedDocument(
+                docColor = MtGlyphWhite,
+                foldTint = bgColor.copy(alpha = 0.40f)
+            )
+            val strokeH = h * 0.055f
+            val lineColor = bgColor
+            // 3 horizontal lines inside the document
+            drawRoundRect(
+                color = lineColor,
+                topLeft = Offset(w * 0.34f, h * 0.45f),
+                size = Size(w * 0.32f, strokeH),
+                cornerRadius = CornerRadius(strokeH / 2f, strokeH / 2f)
+            )
+            drawRoundRect(
+                color = lineColor,
+                topLeft = Offset(w * 0.34f, h * 0.56f),
+                size = Size(w * 0.32f, strokeH),
+                cornerRadius = CornerRadius(strokeH / 2f, strokeH / 2f)
+            )
+            drawRoundRect(
+                color = lineColor,
+                topLeft = Offset(w * 0.34f, h * 0.67f),
+                size = Size(w * 0.21f, strokeH),
+                cornerRadius = CornerRadius(strokeH / 2f, strokeH / 2f)
             )
         }
     }
 }
 
+@Composable
+private fun MtXmlCodeBadge(bgColor: Color = Color(0xFF3A73B8), sizeDp: Dp) {
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bgColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawFoldedDocument(
+                docColor = MtGlyphWhite,
+                foldTint = bgColor.copy(alpha = 0.42f)
+            )
+            val stroke = Stroke(width = w * 0.052f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val cy = h * 0.57f
+            // Left bracket '<'
+            val leftBracket = Path().apply {
+                moveTo(w * 0.41f, cy - h * 0.085f)
+                lineTo(w * 0.32f, cy)
+                lineTo(w * 0.41f, cy + h * 0.085f)
+            }
+            // Right bracket '>'
+            val rightBracket = Path().apply {
+                moveTo(w * 0.59f, cy - h * 0.085f)
+                lineTo(w * 0.68f, cy)
+                lineTo(w * 0.59f, cy + h * 0.085f)
+            }
+            drawPath(leftBracket, color = bgColor, style = stroke)
+            drawPath(rightBracket, color = bgColor, style = stroke)
+            // Center slash '/'
+            drawLine(
+                color = bgColor,
+                start = Offset(w * 0.535f, cy - h * 0.11f),
+                end = Offset(w * 0.465f, cy + h * 0.11f),
+                strokeWidth = w * 0.048f,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+private fun MtArscLayersBadge(sizeDp: Dp) {
+    val bgColor = Color(0xFFA87B24)
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bgColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val rx = w * 0.28f
+            val ry = h * 0.11f
+            // Top diamond
+            val topDiamond = Path().apply {
+                moveTo(cx, h * 0.25f)
+                lineTo(cx + rx, h * 0.25f + ry)
+                lineTo(cx, h * 0.25f + ry * 2f)
+                lineTo(cx - rx, h * 0.25f + ry)
+                close()
+            }
+            drawPath(topDiamond, color = MtGlyphWhite)
+
+            val layerStroke = Stroke(width = w * 0.062f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            // Middle chevron layer
+            val midLayer = Path().apply {
+                moveTo(cx - rx, h * 0.50f)
+                lineTo(cx, h * 0.50f + ry)
+                lineTo(cx + rx, h * 0.50f)
+            }
+            drawPath(midLayer, color = MtGlyphWhite, style = layerStroke)
+
+            // Bottom chevron layer
+            val botLayer = Path().apply {
+                moveTo(cx - rx, h * 0.64f)
+                lineTo(cx, h * 0.64f + ry)
+                lineTo(cx + rx, h * 0.64f)
+            }
+            drawPath(botLayer, color = MtGlyphWhite, style = layerStroke)
+        }
+    }
+}
+
+@Composable
+private fun MtBlankDocBadge(bgColor: Color, sizeDp: Dp) {
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bgColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawFoldedDocument(
+                docColor = MtGlyphWhite,
+                foldTint = bgColor.copy(alpha = 0.42f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MtGlobeBadge(bgColor: Color, sizeDp: Dp) {
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bgColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            val r = w * 0.28f
+            val stroke = Stroke(width = w * 0.052f, cap = StrokeCap.Round)
+            // Outer sphere
+            drawCircle(
+                color = MtGlyphWhite,
+                radius = r,
+                center = Offset(cx, cy),
+                style = stroke
+            )
+            // Vertical meridian ellipse
+            drawOval(
+                color = MtGlyphWhite,
+                topLeft = Offset(cx - r * 0.48f, cy - r),
+                size = Size(r * 0.96f, r * 2f),
+                style = stroke
+            )
+            // Equator horizontal line
+            drawLine(
+                color = MtGlyphWhite,
+                start = Offset(cx - r, cy),
+                end = Offset(cx + r, cy),
+                strokeWidth = w * 0.05f,
+                cap = StrokeCap.Round
+            )
+            // Slight top & bottom latitude lines
+            drawLine(
+                color = MtGlyphWhite,
+                start = Offset(cx - r * 0.80f, cy - r * 0.48f),
+                end = Offset(cx + r * 0.80f, cy - r * 0.48f),
+                strokeWidth = w * 0.044f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = MtGlyphWhite,
+                start = Offset(cx - r * 0.80f, cy + r * 0.48f),
+                end = Offset(cx + r * 0.80f, cy + r * 0.48f),
+                strokeWidth = w * 0.044f,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+private fun MtPythonBadge(bgColor: Color, sizeDp: Dp) {
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bgColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val gap = w * 0.025f
+            // Upper Python snake half
+            val topHead = Path().apply {
+                addRoundRect(
+                    androidx.compose.ui.geometry.RoundRect(
+                        rect = Rect(w * 0.34f, h * 0.21f, w * 0.66f, h * 0.48f),
+                        topLeft = CornerRadius(w * 0.12f),
+                        topRight = CornerRadius(w * 0.12f),
+                        bottomRight = CornerRadius(w * 0.07f),
+                        bottomLeft = CornerRadius(w * 0.02f)
+                    )
+                )
+            }
+            val topArm = Path().apply {
+                addRoundRect(
+                    androidx.compose.ui.geometry.RoundRect(
+                        rect = Rect(w * 0.21f, h * 0.35f, w * 0.56f, h * 0.58f),
+                        topLeft = CornerRadius(w * 0.11f),
+                        topRight = CornerRadius(w * 0.02f),
+                        bottomRight = CornerRadius(w * 0.02f),
+                        bottomLeft = CornerRadius(w * 0.11f)
+                    )
+                )
+            }
+            drawPath(topHead, color = MtGlyphWhite)
+            drawPath(topArm, color = MtGlyphWhite)
+            // Subtle dividing gap line
+            drawLine(
+                color = bgColor,
+                start = Offset(w * 0.34f, h * 0.335f),
+                end = Offset(w * 0.49f, h * 0.335f),
+                strokeWidth = gap * 1.4f,
+                cap = StrokeCap.Round
+            )
+            // Bottom Python snake half
+            val botTail = Path().apply {
+                addRoundRect(
+                    androidx.compose.ui.geometry.RoundRect(
+                        rect = Rect(w * 0.34f, h * 0.52f, w * 0.66f, h * 0.79f),
+                        topLeft = CornerRadius(w * 0.07f),
+                        topRight = CornerRadius(w * 0.02f),
+                        bottomRight = CornerRadius(w * 0.12f),
+                        bottomLeft = CornerRadius(w * 0.12f)
+                    )
+                )
+            }
+            val botArm = Path().apply {
+                addRoundRect(
+                    androidx.compose.ui.geometry.RoundRect(
+                        rect = Rect(w * 0.44f, h * 0.42f, w * 0.79f, h * 0.65f),
+                        topLeft = CornerRadius(w * 0.02f),
+                        topRight = CornerRadius(w * 0.11f),
+                        bottomRight = CornerRadius(w * 0.11f),
+                        bottomLeft = CornerRadius(w * 0.02f)
+                    )
+                )
+            }
+            // Separation line between halves
+            drawLine(
+                color = bgColor,
+                start = Offset(w * 0.31f, h * 0.50f),
+                end = Offset(w * 0.69f, h * 0.50f),
+                strokeWidth = w * 0.042f,
+                cap = StrokeCap.Round
+            )
+            drawPath(botTail, color = MtGlyphWhite)
+            drawPath(botArm, color = MtGlyphWhite)
+            drawLine(
+                color = bgColor,
+                start = Offset(w * 0.31f, h * 0.50f),
+                end = Offset(w * 0.69f, h * 0.50f),
+                strokeWidth = w * 0.036f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = bgColor,
+                start = Offset(w * 0.51f, h * 0.665f),
+                end = Offset(w * 0.66f, h * 0.665f),
+                strokeWidth = gap * 1.4f,
+                cap = StrokeCap.Round
+            )
+            // Snake eyes
+            drawCircle(color = bgColor, radius = w * 0.028f, center = Offset(w * 0.425f, h * 0.275f))
+            drawCircle(color = bgColor, radius = w * 0.028f, center = Offset(w * 0.575f, h * 0.725f))
+        }
+    }
+}
+
+@Composable
+private fun MtPhpElephantBadge(bgColor: Color, sizeDp: Dp) {
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bgColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            // Rounded elephant silhouette matching MT Manager hosting.php
+            val body = Path().apply {
+                // Start top of back (left)
+                moveTo(w * 0.22f, h * 0.44f)
+                quadraticTo(w * 0.24f, h * 0.29f, w * 0.44f, h * 0.28f)
+                quadraticTo(w * 0.63f, h * 0.28f, w * 0.71f, h * 0.38f)
+                // Forehead & curved trunk
+                quadraticTo(w * 0.79f, h * 0.46f, w * 0.77f, h * 0.62f)
+                quadraticTo(w * 0.77f, h * 0.73f, w * 0.70f, h * 0.75f)
+                quadraticTo(w * 0.65f, h * 0.75f, w * 0.66f, h * 0.67f)
+                quadraticTo(w * 0.68f, h * 0.57f, w * 0.62f, h * 0.55f)
+                // Front leg
+                lineTo(w * 0.59f, h * 0.73f)
+                lineTo(w * 0.49f, h * 0.73f)
+                lineTo(w * 0.49f, h * 0.60f)
+                // Belly
+                lineTo(w * 0.37f, h * 0.60f)
+                // Back leg
+                lineTo(w * 0.36f, h * 0.73f)
+                lineTo(w * 0.26f, h * 0.73f)
+                lineTo(w * 0.25f, h * 0.55f)
+                // Small tail on left
+                quadraticTo(w * 0.20f, h * 0.56f, w * 0.22f, h * 0.44f)
+                close()
+            }
+            drawPath(body, color = MtGlyphWhite)
+            // Ear curved cutout line
+            drawArc(
+                color = bgColor,
+                startAngle = 110f,
+                sweepAngle = 170f,
+                useCenter = false,
+                topLeft = Offset(w * 0.37f, h * 0.34f),
+                size = Size(w * 0.16f, h * 0.20f),
+                style = Stroke(width = w * 0.032f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            // Eye dot
+            drawCircle(color = bgColor, radius = w * 0.025f, center = Offset(w * 0.64f, h * 0.42f))
+        }
+    }
+}
+
 /**
- * Distinct MT Manager-style rounded file badge icon for every file extension.
+ * Pixel-faithful MT Manager-style rounded file badge icon for every file extension.
  */
 @Composable
 fun MtFileTypeBadge(
@@ -533,82 +956,52 @@ fun MtFileTypeBadge(
     sizeDp: Dp
 ) {
     val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
-    val fontSizeSp = (sizeDp.value * 0.32f).coerceIn(7.5f, 12f)
-
-    @Composable
-    fun TextBadge(outer: Color, inner: Color, label: String, textColor: Color) {
-        Box(
-            modifier = Modifier
-                .size(sizeDp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(outer),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 3.dp, vertical = 3.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(inner),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    color = textColor,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = TextUnit(fontSizeSp, TextUnitType.Sp),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    maxLines = 1
-                )
-            }
-        }
-    }
+    val hasExtension = fileName.contains('.') && !fileName.startsWith('.') ||
+        (fileName.indexOf('.') > 0)
 
     @Composable
     fun IconBadge(bg: Color, icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String) {
         Box(
             modifier = Modifier
                 .size(sizeDp)
-                .clip(RoundedCornerShape(5.dp))
+                .clip(RoundedCornerShape(7.dp))
                 .background(bg),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = desc,
-                tint = Color.White,
-                modifier = Modifier.size(sizeDp * 0.62f)
+                tint = MtGlyphWhite,
+                modifier = Modifier.size(sizeDp * 0.58f)
             )
         }
     }
 
+    if (!hasExtension) {
+        MtBlankDocBadge(bgColor = MtGenericSlate, sizeDp = sizeDp)
+        return
+    }
+
     when (ext) {
         "dex" -> MtDexIcon(sizeDp)
-        "xml", "axml" -> TextBadge(Color(0xFFF5B841), Color(0xFFFFF7E0), "M", Color(0xFFC27A00))
-        "arsc" -> TextBadge(Color(0xFF2E9C66), Color(0xFFE6F7EE), "R", Color(0xFF1A6E44))
-        "smali" -> TextBadge(Color(0xFF3F51B5), Color(0xFFE8EAF6), "S", Color(0xFF283593))
-        "java" -> TextBadge(Color(0xFFD84315), Color(0xFFFBE9E7), "J", Color(0xFFBF360C))
-        "kt", "kts" -> TextBadge(Color(0xFF7B1FA2), Color(0xFFF3E5F5), "KT", Color(0xFF6A1B9A))
-        "js", "mjs", "ts" -> TextBadge(Color(0xFFF9A825), Color(0xFFFFFDE7), "JS", Color(0xFF9C6500))
-        "css", "scss" -> TextBadge(Color(0xFF1976D2), Color(0xFFE3F2FD), "CS", Color(0xFF0D47A1))
-        "html", "htm" -> TextBadge(Color(0xFF00838F), Color(0xFFE0F7FA), "<>", Color(0xFF006064))
-        "json" -> TextBadge(Color(0xFFEF6C00), Color(0xFFFFF3E0), "{}", Color(0xFFBF360C))
-        "py" -> TextBadge(Color(0xFF0277BD), Color(0xFFE1F5FE), "PY", Color(0xFF01579B))
-        "php" -> TextBadge(Color(0xFF5C6BC0), Color(0xFFE8EAF6), "PH", Color(0xFF303F9F))
-        "c", "cpp", "h", "hpp" -> TextBadge(Color(0xFF455A64), Color(0xFFECEFF1), "C+", Color(0xFF263238))
-        "so" -> TextBadge(Color(0xFF6A1B9A), Color(0xFFF3E5F5), "SO", Color(0xFF4A148C))
-        "sh", "bash" -> TextBadge(Color(0xFF2E7D32), Color(0xFFE8F5E9), "\$_", Color(0xFF1B5E20))
-        "bak", "old", "tmp" -> TextBadge(Color(0xFF757575), Color(0xFFEEEEEE), "BK", Color(0xFF424242))
-        "sql", "db", "sqlite" -> TextBadge(Color(0xFF00695C), Color(0xFFE0F2F1), "DB", Color(0xFF004D40))
-        "txt", "md", "log", "csv" -> IconBadge(Color(0xFF546E7A), Icons.Filled.Description, "Text")
-        "properties", "cfg", "ini", "gradle", "yml", "yaml", "toml" -> IconBadge(Color(0xFF607D8B), Icons.Filled.Settings, "Config")
+        "zip", "aab", "jar", "7z", "rar", "tar", "gz", "bz2", "xz", "aar" -> ZipArchiveBadgeIcon(sizeDp)
+        "html", "htm", "css", "scss", "svg" -> MtGlobeBadge(bgColor = MtCodeBlue, sizeDp = sizeDp)
+        "xml", "axml" -> MtXmlCodeBadge(bgColor = MtCodeBlue, sizeDp = sizeDp)
+        "arsc" -> MtArscLayersBadge(sizeDp = sizeDp)
+        "py" -> MtPythonBadge(bgColor = MtCodeBlue, sizeDp = sizeDp)
+        "php" -> MtPhpElephantBadge(bgColor = MtCodeBlue, sizeDp = sizeDp)
+        "json", "txt", "md", "log", "csv",
+        "properties", "cfg", "ini", "gradle", "yml", "yaml", "toml",
+        "smali", "java", "kt", "kts", "js", "mjs", "ts",
+        "c", "cpp", "h", "hpp", "sh", "bash", "sql", "db", "sqlite" ->
+            MtLinedDocBadge(bgColor = MtCodeBlue, sizeDp = sizeDp)
         "mp3", "wav", "ogg", "m4a", "flac", "aac" -> IconBadge(Color(0xFFD81B60), Icons.Filled.AudioFile, "Audio")
-        "mp4", "mkv", "avi", "mov", "webm", "3gp" -> IconBadge(Color(0xFF8E24AA), Icons.Filled.VideoFile, "Video")
+        "mp4", "mkv", "avi", "mov", "webm", "3gp" -> IconBadge(Color(0xFF7E57C2), Icons.Filled.VideoFile, "Video")
         "pdf" -> IconBadge(Color(0xFFC62828), Icons.Filled.PictureAsPdf, "PDF")
-        "ttf", "otf", "woff", "woff2" -> IconBadge(Color(0xFF4E342E), Icons.Filled.FontDownload, "Font")
+        "ttf", "otf", "woff", "woff2" -> IconBadge(Color(0xFF5D4037), Icons.Filled.FontDownload, "Font")
         "jks", "keystore", "p12", "pfx", "bks", "pk8", "der", "pem", "crt", "rsa", "sf" ->
             IconBadge(Color(0xFFAD1457), Icons.Filled.Key, "Keystore")
-        "zip", "jar", "7z", "rar", "tar", "gz", "bz2", "xz", "aar" -> ZipArchiveBadgeIcon(sizeDp)
-        else -> TextBadge(Color(0xFFB0BEC5), Color(0xFFF5F7F8), "F", Color(0xFF607D8B))
+        "bak", "old", "tmp" -> MtBlankDocBadge(bgColor = MtGenericSlate, sizeDp = sizeDp)
+        else -> MtBlankDocBadge(bgColor = MtGenericSlate, sizeDp = sizeDp)
     }
 }

@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,28 +30,44 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Launch
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WifiTethering
+import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -94,6 +111,7 @@ import com.example.R
 import com.example.core.WorkspaceStorageEngine
 import com.example.service.ActivityRecordTracker
 import com.example.ui.components.AppPreviewIcon
+import com.example.ui.components.MorphingBlobLoader
 import com.example.ui.components.Neon3DCard
 import com.example.ui.components.Neon3DGlassDialog
 import com.example.ui.components.NeonSegmentBar
@@ -108,191 +126,734 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private data class MtDrawerColors(
+    val headerBg: Color,
+    val drawerBg: Color,
+    val sectionBg: Color,
+    val popupBg: Color,
+    val iconCircleBg: Color,
+    val iconTint: Color,
+    val titleText: Color,
+    val subText: Color,
+    val sectionText: Color,
+    val blueBar: Color,
+    val barTrack: Color,
+    val divider: Color
+)
+
+private fun mtDrawerColors(isDark: Boolean): MtDrawerColors = if (isDark) {
+    MtDrawerColors(
+        headerBg = Color(0xFF212121),
+        drawerBg = Color(0xFF303030),
+        sectionBg = Color(0xFF2A2A2A),
+        popupBg = Color(0xFF333333),
+        iconCircleBg = Color(0xFF1D1D1D),
+        iconTint = Color(0xFFEEEEEE),
+        titleText = Color(0xFFEDEDED),
+        subText = Color(0xFF9C9C9C),
+        sectionText = Color(0xFF9E9E9E),
+        blueBar = Color(0xFF1B96F3),
+        barTrack = Color(0xFF474747),
+        divider = Color(0xFF232323)
+    )
+} else {
+    MtDrawerColors(
+        headerBg = Color(0xFFF3F4F6),
+        drawerBg = Color(0xFFFFFFFF),
+        sectionBg = Color(0xFFECEFF3),
+        popupBg = Color(0xFFFFFFFF),
+        iconCircleBg = Color(0xFFE5E7EB),
+        iconTint = Color(0xFF374151),
+        titleText = Color(0xFF1F2937),
+        subText = Color(0xFF6B7280),
+        sectionText = Color(0xFF6B7280),
+        blueBar = Color(0xFF1976D2),
+        barTrack = Color(0xFFD1D5DB),
+        divider = Color(0xFFE5E7EB)
+    )
+}
+
 @Composable
 fun TkDrawerSheetContent(
     customWorkspaceDir: String,
     openBufferCount: Int,
+    followSystemTheme: Boolean = false,
+    customLocalPaths: String = "",
+    showLocalSection: Boolean = true,
+    showToolsSection: Boolean = true,
     onNavigateRoot: () -> Unit,
     onNavigateStorage: () -> Unit,
+    onNavigatePath: (String) -> Unit = {},
     onOpenTool: (TkSidebarTool) -> Unit,
     onRestoreTextEditor: () -> Unit,
+    onOpenTerminal: () -> Unit = {},
+    onOpenRecycleBin: () -> Unit = {},
+    onToggleDarkLight: (Boolean) -> Unit = {},
+    onToggleFollowSystemTheme: () -> Unit = {},
+    onToggleLocalSection: (Boolean) -> Unit = {},
+    onToggleToolsSection: (Boolean) -> Unit = {},
+    onAddLocalPath: (String) -> Unit = {},
+    onRemoveLocalPath: (String) -> Unit = {},
+    onCleanTemp: () -> Unit = {},
+    onOpenPreferences: () -> Unit = {},
     onCloseDrawer: () -> Unit
 ) {
     val extras = LocalNeonExtras.current
-    val context = LocalContext.current
-    val storageStats by produceState(
-        initialValue = Triple(0L, 1L, 0f),
+    val dc = remember(extras.isDark) { mtDrawerColors(extras.isDark) }
+    var showDrawerMenu by remember { mutableStateOf(false) }
+    var showAddLocalDialog by remember { mutableStateOf(false) }
+    var addLocalInput by remember { mutableStateOf("") }
+    var showManageToolsDialog by remember { mutableStateOf(false) }
+
+    val pinnedFolders = remember(customLocalPaths) {
+        customLocalPaths.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    val storagePair by produceState(
+        initialValue = Pair(Triple(0L, 1L, 0L), Triple(0L, 1L, 0L)),
         key1 = customWorkspaceDir
     ) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                val ext = Environment.getExternalStorageDirectory() ?: WorkspaceStorageEngine.resolveWorkspaceRoot(customWorkspaceDir)
-                val sf = StatFs(ext.absolutePath)
+            fun stat(path: String): Triple<Long, Long, Long> = runCatching {
+                val sf = StatFs(path)
                 val total = sf.totalBytes.coerceAtLeast(1L)
                 val free = sf.availableBytes.coerceAtLeast(0L)
                 val used = (total - free).coerceAtLeast(0L)
-                Triple(used, total, used.toFloat() / total.toFloat())
-            }.getOrDefault(Triple(0L, 1L, 0f))
+                Triple(used, free, total)
+            }.getOrDefault(Triple(0L, 0L, 1L))
+            val extPath = Environment.getExternalStorageDirectory()?.absolutePath
+                ?: WorkspaceStorageEngine.resolveWorkspaceRoot(customWorkspaceDir).absolutePath
+            stat("/") to stat(extPath)
         }
     }
+    val rootStat = storagePair.first
+    val extStat = storagePair.second
 
     Surface(
-        color = extras.surface,
+        color = dc.drawerBg,
         modifier = Modifier
             .fillMaxHeight()
-            .width(300.dp)
-            .statusBarsPadding()
+            .width(308.dp)
             .navigationBarsPadding()
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            item {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Exact MT Manager Drawer Header (#212121) with ApkSplit dev locked branding
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(dc.headerBg)
+                    .statusBarsPadding()
+                    .padding(start = 14.dp, end = 2.dp, top = 12.dp, bottom = 12.dp)
+            ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.apksplit_app_logo),
                         contentDescription = "ApkSplit dev logo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
                     )
-                    Column {
-                        Text("ApkSplit dev", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = extras.primaryGlow)
-                        Text("TK Manager • Workspace & Tools", style = MaterialTheme.typography.bodySmall, color = extras.textMuted)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ApkSplit dev",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = dc.titleText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Mr TK",
+                            fontSize = 11.5.sp,
+                            color = dc.subText,
+                            maxLines = 1
+                        )
                     }
-                }
-                HorizontalDivider(color = extras.border, modifier = Modifier.padding(vertical = 8.dp))
-                Text("LOCAL", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = extras.secondaryGlow)
-            }
-
-            item {
-                DrawerActionRow(Icons.Filled.Folder, "Root Directory", "/") {
-                    onNavigateRoot()
-                    onCloseDrawer()
-                }
-            }
-
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(extras.surfaceElevated)
-                        .clickable {
-                            onNavigateStorage()
-                            onCloseDrawer()
+                    IconButton(
+                        onClick = { onToggleDarkLight(extras.isDark) },
+                        modifier = Modifier.testTag("drawer_theme_toggle_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (extras.isDark) Icons.Filled.WbSunny else Icons.Filled.DarkMode,
+                            contentDescription = "Toggle Theme",
+                            tint = dc.iconTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { showDrawerMenu = true },
+                            modifier = Modifier.testTag("drawer_overflow_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = "Drawer Options",
+                                tint = dc.iconTint,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
-                        .padding(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Storage, contentDescription = null, tint = extras.primaryGlow, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Storage Directory", fontWeight = FontWeight.SemiBold, color = extras.textPrimary, fontSize = 13.5.sp)
-                            Text(
-                                "${Formatter.formatShortFileSize(context, storageStats.first)} / ${Formatter.formatShortFileSize(context, storageStats.second)}",
-                                fontSize = 11.sp,
-                                color = extras.textMuted
+                        // Exact MT Manager Drawer Overflow Popup Menu (Screenshot 3)
+                        DropdownMenu(
+                            expanded = showDrawerMenu,
+                            onDismissRequest = { showDrawerMenu = false },
+                            containerColor = dc.popupBg,
+                            modifier = Modifier.width(248.dp)
+                        ) {
+                            DrawerOverflowMenuItem(
+                                icon = Icons.Outlined.Checkroom,
+                                label = "Theme follows system",
+                                textColor = dc.titleText,
+                                iconTint = dc.iconTint,
+                                trailing = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .border(
+                                                width = 1.6.dp,
+                                                color = if (followSystemTheme) dc.blueBar else dc.subText,
+                                                shape = RoundedCornerShape(3.dp)
+                                            )
+                                            .background(
+                                                if (followSystemTheme) dc.blueBar else Color.Transparent,
+                                                RoundedCornerShape(3.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (followSystemTheme) {
+                                            Icon(
+                                                Icons.Filled.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    showDrawerMenu = false
+                                    onToggleFollowSystemTheme()
+                                }
+                            )
+                            DrawerOverflowMenuItem(
+                                icon = Icons.Filled.Add,
+                                label = "Add local storage",
+                                textColor = dc.titleText,
+                                iconTint = dc.iconTint,
+                                onClick = {
+                                    showDrawerMenu = false
+                                    addLocalInput = "/storage/emulated/0/Download"
+                                    showAddLocalDialog = true
+                                }
+                            )
+                            DrawerOverflowMenuItem(
+                                icon = Icons.Outlined.Folder,
+                                label = "Workspace folder",
+                                textColor = dc.titleText,
+                                iconTint = dc.iconTint,
+                                onClick = {
+                                    showDrawerMenu = false
+                                    val rootDir = WorkspaceStorageEngine.resolveWorkspaceRoot(customWorkspaceDir).absolutePath
+                                    onNavigatePath(rootDir)
+                                    onCloseDrawer()
+                                }
+                            )
+                            DrawerOverflowMenuItem(
+                                icon = Icons.Filled.CleaningServices,
+                                label = "Clean temp cache",
+                                textColor = dc.titleText,
+                                iconTint = dc.iconTint,
+                                onClick = {
+                                    showDrawerMenu = false
+                                    onCleanTemp()
+                                    onCloseDrawer()
+                                }
+                            )
+                            DrawerOverflowMenuItem(
+                                icon = Icons.Filled.Build,
+                                label = "Manage tools group",
+                                textColor = dc.titleText,
+                                iconTint = dc.iconTint,
+                                onClick = {
+                                    showDrawerMenu = false
+                                    showManageToolsDialog = true
+                                }
+                            )
+                            DrawerOverflowMenuItem(
+                                icon = Icons.Filled.Settings,
+                                label = "Preferences",
+                                textColor = dc.titleText,
+                                iconTint = dc.iconTint,
+                                onClick = {
+                                    showDrawerMenu = false
+                                    onCloseDrawer()
+                                    onOpenPreferences()
+                                }
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { storageStats.third.coerceIn(0f, 1f) },
-                        color = extras.primaryGlow,
-                        trackColor = extras.background,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                // Collapsible "Local" Section Header
+                item(key = "sec_local") {
+                    MtDrawerSectionHeader(
+                        title = "Local",
+                        expanded = showLocalSection,
+                        colors = dc,
+                        onToggle = { onToggleLocalSection(!showLocalSection) }
                     )
                 }
-            }
 
-            item {
-                HorizontalDivider(color = extras.border, modifier = Modifier.padding(vertical = 6.dp))
-                Text("TOOLS", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = extras.secondaryGlow)
-            }
+                if (showLocalSection) {
+                    item(key = "local_root") {
+                        MtStorageRow(
+                            icon = Icons.Filled.PhoneAndroid,
+                            title = "Root Directory",
+                            usedBytes = rootStat.first,
+                            freeBytes = rootStat.second,
+                            totalBytes = rootStat.third,
+                            colors = dc,
+                            onClick = {
+                                onNavigateRoot()
+                                onCloseDrawer()
+                            }
+                        )
+                    }
+                    item(key = "local_storage") {
+                        MtStorageRow(
+                            icon = Icons.Filled.SdStorage,
+                            title = "Storage Directory",
+                            usedBytes = extStat.first,
+                            freeBytes = extStat.second,
+                            totalBytes = extStat.third,
+                            colors = dc,
+                            onClick = {
+                                onNavigateStorage()
+                                onCloseDrawer()
+                            }
+                        )
+                    }
+                    items(pinnedFolders, key = { "pin_$it" }) { path ->
+                        val folderName = java.io.File(path).name.ifEmpty { path }
+                        MtDrawerToolRow(
+                            icon = Icons.Filled.Folder,
+                            label = folderName,
+                            colors = dc,
+                            onClick = {
+                                onNavigatePath(path)
+                                onCloseDrawer()
+                            },
+                            trailing = {
+                                IconButton(onClick = { onRemoveLocalPath(path) }) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Remove pinned folder",
+                                        tint = dc.subText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
 
-            item {
-                DrawerActionRow(Icons.Filled.Extension, "Plugin Manager", "injectionSchemes/ & keys/") {
-                    onOpenTool(TkSidebarTool.PLUGIN_MANAGER)
-                    onCloseDrawer()
+                // Collapsible "Tools" Section Header
+                item(key = "sec_tools") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    MtDrawerSectionHeader(
+                        title = "Tools",
+                        expanded = showToolsSection,
+                        colors = dc,
+                        onToggle = { onToggleToolsSection(!showToolsSection) }
+                    )
+                }
+
+                if (showToolsSection) {
+                    item(key = "tool_recycle") {
+                        MtDrawerToolRow(Icons.Filled.Delete, "Recycle Bin", dc) {
+                            onOpenRecycleBin()
+                            onCloseDrawer()
+                        }
+                    }
+                    item(key = "tool_plugins") {
+                        MtDrawerToolRow(Icons.Filled.Extension, "Plugin Manager", dc) {
+                            onOpenTool(TkSidebarTool.PLUGIN_MANAGER)
+                            onCloseDrawer()
+                        }
+                    }
+                    item(key = "tool_remote") {
+                        MtDrawerToolRow(Icons.Filled.WifiTethering, "Remote Manager", dc) {
+                            onOpenTool(TkSidebarTool.REMOTE_MANAGEMENT)
+                            onCloseDrawer()
+                        }
+                    }
+                    item(key = "tool_apps") {
+                        MtDrawerToolRow(Icons.Filled.Layers, "Installed Apps", dc) {
+                            onOpenTool(TkSidebarTool.EXTRACT_APK)
+                            onCloseDrawer()
+                        }
+                    }
+                    item(key = "tool_editor") {
+                        MtDrawerToolRow(
+                            icon = Icons.Filled.Description,
+                            label = "Text Editor",
+                            colors = dc,
+                            trailing = if (openBufferCount > 0) {
+                                {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = dc.blueBar.copy(alpha = 0.2f)
+                                    ) {
+                                        Text(
+                                            text = "$openBufferCount",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = dc.blueBar,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            } else null,
+                            onClick = {
+                                onRestoreTextEditor()
+                                onCloseDrawer()
+                            }
+                        )
+                    }
+                    item(key = "tool_terminal") {
+                        MtDrawerToolRow(Icons.Filled.Terminal, "Terminal Simulator", dc) {
+                            onCloseDrawer()
+                            onOpenTerminal()
+                        }
+                    }
+                    item(key = "tool_color") {
+                        MtDrawerToolRow(Icons.Filled.Colorize, "Color Picker", dc) {
+                            onOpenTool(TkSidebarTool.SCREEN_COLOR_PICKER)
+                            onCloseDrawer()
+                        }
+                    }
+                    item(key = "tool_activity") {
+                        MtDrawerToolRow(Icons.Filled.TrackChanges, "Activity Record", dc) {
+                            onOpenTool(TkSidebarTool.ACTIVITY_RECORD)
+                            onCloseDrawer()
+                        }
+                    }
+                    item(key = "tool_smali") {
+                        MtDrawerToolRow(Icons.Filled.Search, "Smali Reference", dc) {
+                            onOpenTool(TkSidebarTool.SMALI_INSTRUCTIONS)
+                            onCloseDrawer()
+                        }
+                    }
                 }
             }
-            item {
-                DrawerActionRow(Icons.Filled.WifiTethering, "Remote Management", "LAN HTTP File Server") {
-                    onOpenTool(TkSidebarTool.REMOTE_MANAGEMENT)
-                    onCloseDrawer()
+        }
+    }
+
+    if (showAddLocalDialog) {
+        val extRoot = Environment.getExternalStorageDirectory()?.absolutePath ?: "/storage/emulated/0"
+        val wsRoot = WorkspaceStorageEngine.resolveWorkspaceRoot(customWorkspaceDir).absolutePath
+        val quickShortcuts = listOf(
+            "Download" to "$extRoot/Download",
+            "Documents" to "$extRoot/Documents",
+            "DCIM" to "$extRoot/DCIM",
+            "Pictures" to "$extRoot/Pictures",
+            "Music" to "$extRoot/Music",
+            "TK Managerv0" to wsRoot
+        )
+        Neon3DGlassDialog(
+            title = "Add local storage",
+            subtitle = "Pin a directory under Local",
+            onDismiss = { showAddLocalDialog = false }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                quickShortcuts.forEach { (label, target) ->
+                    val selected = addLocalInput.trim() == target
+                    Surface(
+                        color = if (selected) dc.blueBar.copy(alpha = 0.22f) else dc.iconCircleBg,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) dc.blueBar else dc.divider,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { addLocalInput = target }
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (selected) dc.blueBar else dc.titleText
+                            )
+                        }
+                    }
                 }
             }
-            item {
-                DrawerActionRow(Icons.Filled.Colorize, "Screen Color Picker", "RGB / HSV / Hex sampler") {
-                    onOpenTool(TkSidebarTool.SCREEN_COLOR_PICKER)
-                    onCloseDrawer()
-                }
+            OutlinedTextField(
+                value = addLocalInput,
+                onValueChange = { addLocalInput = it },
+                label = { Text("Directory path") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { showAddLocalDialog = false },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("Cancel") }
+                Button(
+                    onClick = {
+                        onAddLocalPath(addLocalInput)
+                        showAddLocalDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("Pin", color = extras.background, fontWeight = FontWeight.Bold) }
             }
-            item {
-                DrawerActionRow(Icons.Filled.Android, "Extract APK", "User & System App Inspector") {
-                    onOpenTool(TkSidebarTool.EXTRACT_APK)
-                    onCloseDrawer()
-                }
+        }
+    }
+
+    if (showManageToolsDialog) {
+        Neon3DGlassDialog(
+            title = "Manage tools group",
+            subtitle = "Control drawer sections",
+            onDismiss = { showManageToolsDialog = false }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Show Local section", color = extras.textPrimary)
+                Switch(checked = showLocalSection, onCheckedChange = onToggleLocalSection)
             }
-            item {
-                DrawerActionRow(
-                    Icons.Filled.EditNote,
-                    "Text Editor",
-                    if (openBufferCount > 0) "$openBufferCount open buffer(s) — Tap to resume" else "Multi-file buffer editor"
-                ) {
-                    onRestoreTextEditor()
-                    onCloseDrawer()
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Show Tools section", color = extras.textPrimary)
+                Switch(checked = showToolsSection, onCheckedChange = onToggleToolsSection)
             }
-            item {
-                DrawerActionRow(Icons.Filled.TrackChanges, "Activity Record", "Current Activity Extra") {
-                    onOpenTool(TkSidebarTool.ACTIVITY_RECORD)
-                    onCloseDrawer()
-                }
-            }
-            item {
-                DrawerActionRow(Icons.Filled.Search, "Smali Instructions", "Dalvik opcode lookup") {
-                    onOpenTool(TkSidebarTool.SMALI_INSTRUCTIONS)
-                    onCloseDrawer()
-                }
+            Button(
+                onClick = { showManageToolsDialog = false },
+                colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("Done", color = extras.background, fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
 @Composable
-private fun DrawerActionRow(
+private fun DrawerOverflowMenuItem(
     icon: ImageVector,
-    title: String,
-    subtitle: String,
+    label: String,
+    textColor: Color,
+    iconTint: Color,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val extras = LocalNeonExtras.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(21.dp))
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = label,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Normal,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (trailing != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            trailing()
+        }
+    }
+}
+
+@Composable
+private fun MtDrawerSectionHeader(
+    title: String,
+    expanded: Boolean,
+    colors: MtDrawerColors,
+    onToggle: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .background(colors.sectionBg)
+            .clickable(onClick = onToggle)
+            .padding(start = 16.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.sectionText,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+            tint = colors.titleText.copy(alpha = 0.85f),
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+@Composable
+private fun MtStorageRow(
+    icon: ImageVector,
+    title: String,
+    usedBytes: Long,
+    freeBytes: Long,
+    totalBytes: Long,
+    colors: MtDrawerColors,
+    onClick: () -> Unit
+) {
+    val pct = remember(usedBytes, totalBytes) {
+        ((usedBytes.toDouble() / totalBytes.coerceAtLeast(1L).toDouble()) * 100.0)
+            .toInt()
+            .coerceIn(0, 100)
+    }
+    val subtitle = remember(usedBytes, freeBytes) {
+        "${com.example.ui.components.ApkIconLoader.formatMtSize(usedBytes)} used, ${com.example.ui.components.ApkIconLoader.formatMtSize(freeBytes)} available"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.drawerBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(colors.iconCircleBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = title, tint = colors.iconTint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.titleText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(5.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(colors.barTrack)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction = (pct / 100f).coerceIn(0.01f, 1f))
+                            .fillMaxHeight()
+                            .background(colors.blueBar)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "$pct%",
+                    fontSize = 11.sp,
+                    color = colors.blueBar,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = colors.subText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun MtDrawerToolRow(
+    icon: ImageVector,
+    label: String,
+    colors: MtDrawerColors,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .background(colors.drawerBg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = title, tint = extras.primaryGlow, modifier = Modifier.size(20.dp))
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
-            Text(subtitle, fontSize = 11.sp, color = extras.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(colors.iconCircleBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = label, tint = colors.iconTint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = label,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Normal,
+            color = colors.titleText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (trailing != null) {
+            trailing()
         }
     }
 }
@@ -397,7 +958,7 @@ fun TkSidebarToolModal(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(vertical = 6.dp)
             ) {
-                CircularProgressIndicator(color = extras.primaryGlow, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                MorphingBlobLoader(size = 44.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(prog.appLabel, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
                     Text("Writing to TK Managerv0/Extracted/...", fontSize = 11.5.sp, color = extras.textMuted)

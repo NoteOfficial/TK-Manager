@@ -55,7 +55,15 @@ data class AppPreferences(
     val animationSmoothness: Float = 1.0f,
     val animationMode: AnimationMode = AnimationMode.FULL,
     val dualPaneSplitRatio: Float = 0.5f,
-    val dualPaneEnabled: Boolean = true
+    val dualPaneEnabled: Boolean = true,
+    // MT Drawer & Overflow
+    val followSystemTheme: Boolean = false,
+    val homePath: String = "",
+    val customLocalPaths: String = "",
+    val showHiddenFiles: Boolean = true,
+    val sortModeName: String = "NAME_ASC",
+    val showLocalSection: Boolean = true,
+    val showToolsSection: Boolean = true
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -82,6 +90,13 @@ class PreferencesRepository(private val context: Context) {
         val ANIM_MODE = stringPreferencesKey("anim_mode")
         val DUAL_PANE_RATIO = floatPreferencesKey("dual_pane_ratio")
         val DUAL_PANE_ENABLED = booleanPreferencesKey("dual_pane_enabled")
+        val FOLLOW_SYSTEM_THEME = booleanPreferencesKey("follow_system_theme")
+        val HOME_PATH = stringPreferencesKey("home_path")
+        val CUSTOM_LOCAL_PATHS = stringPreferencesKey("custom_local_paths")
+        val SHOW_HIDDEN_FILES = booleanPreferencesKey("show_hidden_files")
+        val SORT_MODE_NAME = stringPreferencesKey("sort_mode_name")
+        val SHOW_LOCAL_SECTION = booleanPreferencesKey("show_local_section")
+        val SHOW_TOOLS_SECTION = booleanPreferencesKey("show_tools_section")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -108,7 +123,14 @@ class PreferencesRepository(private val context: Context) {
             animationSmoothness = (prefs[Keys.ANIM_SMOOTHNESS] ?: 1.0f).coerceIn(0.5f, 1.5f),
             animationMode = runCatching { AnimationMode.valueOf(prefs[Keys.ANIM_MODE] ?: "FULL") }.getOrDefault(AnimationMode.FULL),
             dualPaneSplitRatio = (prefs[Keys.DUAL_PANE_RATIO] ?: 0.5f).coerceIn(0.35f, 0.65f),
-            dualPaneEnabled = prefs[Keys.DUAL_PANE_ENABLED] ?: true
+            dualPaneEnabled = prefs[Keys.DUAL_PANE_ENABLED] ?: true,
+            followSystemTheme = prefs[Keys.FOLLOW_SYSTEM_THEME] ?: false,
+            homePath = prefs[Keys.HOME_PATH] ?: "",
+            customLocalPaths = prefs[Keys.CUSTOM_LOCAL_PATHS] ?: "",
+            showHiddenFiles = prefs[Keys.SHOW_HIDDEN_FILES] ?: true,
+            sortModeName = prefs[Keys.SORT_MODE_NAME] ?: "NAME_ASC",
+            showLocalSection = prefs[Keys.SHOW_LOCAL_SECTION] ?: true,
+            showToolsSection = prefs[Keys.SHOW_TOOLS_SECTION] ?: true
         )
     }
 
@@ -137,7 +159,14 @@ class PreferencesRepository(private val context: Context) {
                 animationSmoothness = (prefs[Keys.ANIM_SMOOTHNESS] ?: 1.0f).coerceIn(0.5f, 1.5f),
                 animationMode = runCatching { AnimationMode.valueOf(prefs[Keys.ANIM_MODE] ?: "FULL") }.getOrDefault(AnimationMode.FULL),
                 dualPaneSplitRatio = (prefs[Keys.DUAL_PANE_RATIO] ?: 0.5f).coerceIn(0.35f, 0.65f),
-                dualPaneEnabled = prefs[Keys.DUAL_PANE_ENABLED] ?: true
+                dualPaneEnabled = prefs[Keys.DUAL_PANE_ENABLED] ?: true,
+                followSystemTheme = prefs[Keys.FOLLOW_SYSTEM_THEME] ?: false,
+                homePath = prefs[Keys.HOME_PATH] ?: "",
+                customLocalPaths = prefs[Keys.CUSTOM_LOCAL_PATHS] ?: "",
+                showHiddenFiles = prefs[Keys.SHOW_HIDDEN_FILES] ?: true,
+                sortModeName = prefs[Keys.SORT_MODE_NAME] ?: "NAME_ASC",
+                showLocalSection = prefs[Keys.SHOW_LOCAL_SECTION] ?: true,
+                showToolsSection = prefs[Keys.SHOW_TOOLS_SECTION] ?: true
             )
             val next = transform(current)
             prefs[Keys.THEME_MODE] = next.themeMode.name
@@ -162,6 +191,13 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.ANIM_MODE] = next.animationMode.name
             prefs[Keys.DUAL_PANE_RATIO] = next.dualPaneSplitRatio
             prefs[Keys.DUAL_PANE_ENABLED] = next.dualPaneEnabled
+            prefs[Keys.FOLLOW_SYSTEM_THEME] = next.followSystemTheme
+            prefs[Keys.HOME_PATH] = next.homePath
+            prefs[Keys.CUSTOM_LOCAL_PATHS] = next.customLocalPaths
+            prefs[Keys.SHOW_HIDDEN_FILES] = next.showHiddenFiles
+            prefs[Keys.SORT_MODE_NAME] = next.sortModeName
+            prefs[Keys.SHOW_LOCAL_SECTION] = next.showLocalSection
+            prefs[Keys.SHOW_TOOLS_SECTION] = next.showToolsSection
             saveBootCache(context, next.themeMode, next.language)
         }
     }

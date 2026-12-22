@@ -1,0 +1,1146 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.viewmodel.EditorKind
+import com.example.viewmodel.TextBufferTab
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+import java.util.regex.Pattern
+
+@Composable
+fun MultiBufferTextEditorOverlay(
+    buffers: List<TextBufferTab>,
+    activeIndex: Int,
+    onSelectBuffer: (Int) -> Unit,
+    onCloseBuffer: (Int) -> Unit,
+    onMinimize: () -> Unit,
+    onUpdateContent: (String, Int) -> Unit,
+    onUpdateOptions: (softWrap: Boolean?, readOnly: Boolean?, smooth: Boolean?) -> Unit,
+    onSave: () -> Unit,
+    onOpenBulkReplace: () -> Unit,
+    onOpenPreferences: () -> Unit,
+    onNewBuffer: () -> Unit = {},
+    onReloadBuffer: () -> Unit = {},
+    onSaveAs: (String) -> Unit = {},
+    onExportPlainText: (String) -> Unit = {},
+    onCloseAllBuffers: () -> Unit = {},
+    onCloseOtherBuffers: (Int) -> Unit = {},
+    onSaveAllBuffers: () -> Unit = {},
+    onPinBookmark: (String) -> Unit = {}
+) {
+    val active = buffers.getOrNull(activeIndex) ?: return
+    val clipboard = LocalClipboardManager.current
+    val density = LocalDensity.current
+    val editorScope = rememberCoroutineScope()
+
+    var fieldValue by remember(active.id) {
+        mutableStateOf(
+            TextFieldValue(
+                text = active.content,
+                selection = TextRange(active.cursorIndex.coerceIn(0, active.content.length))
+            )
+        )
+    }
+    LaunchedEffect(active.content) {
+        if (fieldValue.text != active.content) {
+            val safePos = fieldValue.selection.start.coerceIn(0, active.content.length)
+            fieldValue = fieldValue.copy(text = active.content, selection = TextRange(safePos))
+        }
+    }
+
+    val undoStack = remember(active.id) { mutableStateListOf<String>() }
+    val redoStack = remember(active.id) { mutableStateListOf<String>() }
+    val cursorHistory = remember(active.id) {
+        mutableStateListOf(active.cursorIndex.coerceIn(0, active.content.length))
+    }
+    var historyPtr by remember(active.id) { mutableIntStateOf(0) }
+
+    var showBufferDrawer by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showFileSubmenu by remember { mutableStateOf(false) }
+    var showEditMenu by remember { mutableStateOf(false) }
+    var showFindBar by remember { mutableStateOf(false) }
+    var showReplaceRow by remember { mutableStateOf(false) }
+
+    var findQuery by remember { mutableStateOf("") }
+    var replaceQuery by remember { mutableStateOf("") }
+    var matchCase by remember { mutableStateOf(false) }
+    var wholeWord by remember { mutableStateOf(false) }
+    var useRegex by remember { mutableStateOf(false) }
+    var noFormatMode by remember { mutableStateOf(false) }
+    var activeHitIndex by remember { mutableIntStateOf(-1) }
+    val findHistory = remember { mutableStateListOf<String>() }
+    val replaceHistory = remember { mutableStateListOf<String>() }
+
+    var showJumpDialog by remember { mutableStateOf(false) }
+    var jumpLineInput by remember { mutableStateOf("") }
+    var showSaveAsDialog by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var showStatsDialog by remember { mutableStateOf(false) }
+    var showReplaceLineDialog by remember { mutableStateOf(false) }
+    var replaceLineDraft by remember { mutableStateOf("") }
+    var showCustomizeDialog by remember { mutableStateOf(false) }
+
+    var fontSizeSp by remember { mutableFloatStateOf(13f) }
+    var tabWidth by remember { mutableIntStateOf(4) }
+    var showBrushFab by remember { mutableStateOf(true) }
+
+    val lineHeightSp = remember(fontSizeSp) { (fontSizeSp * 1.46f).coerceAtLeast(16f) }
+    val editorVerticalScroll = rememberScrollState()
+    val horizontalScroll = rememberScrollState()
+
+    val canEdit = active.editable && !active.readOnlyMode
+    val canReload = active.filePath != null || (active.apkPath != null && active.apkEntryName != null)
+    val ext = remember(active.title) { File(active.title).extension.lowercase(Locale.US) }
+    val formatBadge = remember(active.kind, ext) {
+        when {
+            active.kind == EditorKind.AXML -> "AXML"
+            active.kind == EditorKind.HEX -> "HEX"
+            active.kind == EditorKind.DEX_SMALI -> "SMALI"
+            ext.isNotEmpty() -> ext.uppercase(Locale.US)
+            else -> "TXT"
+        }
+    }
+
+    fun recordFindHistory(q: String) {
+        if (q.isNotBlank()) {
+            findHistory.remove(q)
+            findHistory.add(0, q)
+            if (findHistory.size > 15) findHistory.removeAt(findHistory.lastIndex)
+        }
+    }
+
+    fun recordReplaceHistory(q: String) {
+        if (q.isNotBlank()) {
+            replaceHistory.remove(q)
+            replaceHistory.add(0, q)
+            if (replaceHistory.size > 15) replaceHistory.removeAt(replaceHistory.lastIndex)
+        }
+    }
+
+    fun applyTextMutation(newText: String, newCursor: Int) {
+        if (!canEdit) return
+        if (newText == fieldValue.text) return
+        if (undoStack.size > 50) undoStack.removeAt(0)
+        undoStack.add(fieldValue.text)
+        redoStack.clear()
+        val safeCursor = newCursor.coerceIn(0, newText.length)
+        fieldValue = TextFieldValue(newText, TextRange(safeCursor))
+        onUpdateContent(newText, safeCursor)
+    }
+
+    fun scrollToLine(lineNumber: Int) {
+        val target = lineNumber.coerceAtLeast(1)
+        val pxPerLine = with(density) { lineHeightSp.sp.toPx() }
+        val offsetPx = ((target - 3).coerceAtLeast(0) * pxPerLine).toInt()
+        editorScope.launch {
+            editorVerticalScroll.animateScrollTo(offsetPx)
+        }
+    }
+
+    fun lineBoundsForCursor(text: String, pos: Int): Pair<Int, Int> {
+        val safe = pos.coerceIn(0, text.length)
+        val start = text.lastIndexOf('\n', (safe - 1).coerceAtLeast(0))
+            .let { if (safe == 0 || it < 0) 0 else it + 1 }
+        val end = text.indexOf('\n', safe).let { if (it < 0) text.length else it }
+        return start to end
+    }
+
+    fun selectedLineRangeBounds(text: String, sel: TextRange): Pair<Int, Int> {
+        val s = minOf(sel.start, sel.end).coerceIn(0, text.length)
+        val e = maxOf(sel.start, sel.end).coerceIn(s, text.length)
+        val lineStart = lineBoundsForCursor(text, s).first
+        val lineEnd = lineBoundsForCursor(text, if (e > s && text.getOrNull(e - 1) == '\n') e - 1 else e).second
+        return lineStart to lineEnd
+    }
+
+    // Real Find/Replace match computation
+    val searchState = remember(fieldValue.text, findQuery, matchCase, wholeWord, useRegex) {
+        computeEditorMatches(fieldValue.text, findQuery, matchCase, wholeWord, useRegex)
+    }
+    val matches = searchState.first
+    val regexError = searchState.second
+    LaunchedEffect(matches.size, findQuery) {
+        activeHitIndex = if (matches.isEmpty()) -1 else activeHitIndex.coerceIn(0, matches.lastIndex)
+    }
+
+    fun selectMatch(idx: Int) {
+        if (matches.isEmpty()) return
+        val wrapped = ((idx % matches.size) + matches.size) % matches.size
+        activeHitIndex = wrapped
+        val range = matches[wrapped]
+        fieldValue = fieldValue.copy(selection = TextRange(range.first, range.last + 1))
+        val line = fieldValue.text.substring(0, range.first).count { it == '\n' } + 1
+        scrollToLine(line)
+    }
+
+    val syntaxVisual = remember(active.title, active.kind) {
+        SyntaxHighlightTransformation(
+            ext = ext,
+            kind = active.kind
+        )
+    }
+
+    val defaultExportDir = remember(active.filePath, active.apkPath) {
+        active.filePath?.let { File(it).parent }
+            ?: active.apkPath?.let { File(it).parent }
+            ?: "/storage/emulated/0/Download"
+    }
+
+    fun reformatCurrentBuffer() {
+        if (!canEdit) return
+        val formatted = if (ext == "json") {
+            prettyFormatJsonSafe(fieldValue.text, tabWidth)
+        } else {
+            prettyFormatXmlSafe(fieldValue.text, tabWidth)
+        }
+        applyTextMutation(formatted, 0)
+        scrollToLine(1)
+    }
+
+    Dialog(onDismissRequest = onMinimize, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BackHandler {
+            when {
+                showBufferDrawer -> showBufferDrawer = false
+                showFindBar -> showFindBar = false
+                else -> onMinimize()
+            }
+        }
+        Surface(
+            color = MtEditorColors.BodyBg,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // 1. Exact MT Manager Top Toolbar (#212121, 56.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .background(MtEditorColors.TopBar)
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { showBufferDrawer = true },
+                            modifier = Modifier.testTag("editor_open_drawer_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Menu,
+                                contentDescription = "Open Buffers",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        IconButton(
+                            onClick = {
+                                val target = active.filePath ?: active.apkPath
+                                if (!target.isNullOrBlank()) onPinBookmark(target)
+                            },
+                            modifier = Modifier.testTag("editor_pin_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PushPin,
+                                contentDescription = "Bookmark file",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        IconButton(
+                            enabled = canEdit && undoStack.isNotEmpty(),
+                            onClick = {
+                                if (undoStack.isNotEmpty()) {
+                                    redoStack.add(fieldValue.text)
+                                    val prev = undoStack.removeAt(undoStack.lastIndex)
+                                    val pos = fieldValue.selection.start.coerceIn(0, prev.length)
+                                    fieldValue = TextFieldValue(prev, TextRange(pos))
+                                    onUpdateContent(prev, pos)
+                                }
+                            },
+                            modifier = Modifier.testTag("xml_editor_undo_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = "Undo",
+                                tint = if (canEdit && undoStack.isNotEmpty()) Color.White else MtEditorColors.TextDisabled,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                        IconButton(
+                            enabled = canEdit && redoStack.isNotEmpty(),
+                            onClick = {
+                                if (redoStack.isNotEmpty()) {
+                                    undoStack.add(fieldValue.text)
+                                    val next = redoStack.removeAt(redoStack.lastIndex)
+                                    val pos = fieldValue.selection.start.coerceIn(0, next.length)
+                                    fieldValue = TextFieldValue(next, TextRange(pos))
+                                    onUpdateContent(next, pos)
+                                }
+                            },
+                            modifier = Modifier.testTag("xml_editor_redo_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Redo,
+                                contentDescription = "Redo",
+                                tint = if (canEdit && redoStack.isNotEmpty()) Color.White else MtEditorColors.TextDisabled,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                        IconButton(
+                            enabled = canEdit,
+                            onClick = onSave,
+                            modifier = Modifier.testTag("multi_editor_save")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Save,
+                                contentDescription = "Save",
+                                tint = when {
+                                    !canEdit -> MtEditorColors.TextDisabled
+                                    active.dirty -> MtEditorColors.AccentBlue
+                                    else -> Color.White
+                                },
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { showEditMenu = true },
+                                modifier = Modifier.testTag("editor_edit_menu_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Edit,
+                                    contentDescription = "Edit menu",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            MtEditorEditMenu(
+                                expanded = showEditMenu,
+                                editable = canEdit,
+                                onDismiss = { showEditMenu = false },
+                                onCopyLine = {
+                                    val (s, e) = lineBoundsForCursor(fieldValue.text, fieldValue.selection.start)
+                                    val sel = if (fieldValue.selection.start != fieldValue.selection.end) {
+                                        fieldValue.text.substring(
+                                            minOf(fieldValue.selection.start, fieldValue.selection.end),
+                                            maxOf(fieldValue.selection.start, fieldValue.selection.end)
+                                        )
+                                    } else {
+                                        fieldValue.text.substring(s, e)
+                                    }
+                                    clipboard.setText(AnnotatedString(sel))
+                                },
+                                onCutLine = {
+                                    val (s, e) = lineBoundsForCursor(fieldValue.text, fieldValue.selection.start)
+                                    val lineText = fieldValue.text.substring(s, e)
+                                    clipboard.setText(AnnotatedString(lineText))
+                                    val cutEnd = if (e < fieldValue.text.length && fieldValue.text[e] == '\n') e + 1 else e
+                                    val cutStart = if (cutEnd == e && s > 0 && fieldValue.text[s - 1] == '\n') s - 1 else s
+                                    applyTextMutation(fieldValue.text.removeRange(cutStart, cutEnd), cutStart)
+                                },
+                                onDeleteLine = {
+                                    val (s, e) = lineBoundsForCursor(fieldValue.text, fieldValue.selection.start)
+                                    val delEnd = if (e < fieldValue.text.length && fieldValue.text[e] == '\n') e + 1 else e
+                                    val delStart = if (delEnd == e && s > 0 && fieldValue.text[s - 1] == '\n') s - 1 else s
+                                    applyTextMutation(fieldValue.text.removeRange(delStart, delEnd), delStart)
+                                },
+                                onEmptyLine = {
+                                    val (s, e) = lineBoundsForCursor(fieldValue.text, fieldValue.selection.start)
+                                    applyTextMutation(fieldValue.text.replaceRange(s, e, ""), s)
+                                },
+                                onReplaceLine = {
+                                    val (s, e) = lineBoundsForCursor(fieldValue.text, fieldValue.selection.start)
+                                    replaceLineDraft = fieldValue.text.substring(s, e)
+                                    showReplaceLineDialog = true
+                                },
+                                onDuplicateLine = {
+                                    val (s, e) = lineBoundsForCursor(fieldValue.text, fieldValue.selection.start)
+                                    val lineText = fieldValue.text.substring(s, e)
+                                    val insert = "\n$lineText"
+                                    applyTextMutation(fieldValue.text.replaceRange(e, e, insert), e + 1)
+                                },
+                                onUppercase = {
+                                    val sel = fieldValue.selection
+                                    val (s, e) = if (sel.start != sel.end) {
+                                        minOf(sel.start, sel.end) to maxOf(sel.start, sel.end)
+                                    } else {
+                                        lineBoundsForCursor(fieldValue.text, sel.start)
+                                    }
+                                    val upper = fieldValue.text.substring(s, e).uppercase(Locale.US)
+                                    applyTextMutation(fieldValue.text.replaceRange(s, e, upper), s + upper.length)
+                                },
+                                onLowercase = {
+                                    val sel = fieldValue.selection
+                                    val (s, e) = if (sel.start != sel.end) {
+                                        minOf(sel.start, sel.end) to maxOf(sel.start, sel.end)
+                                    } else {
+                                        lineBoundsForCursor(fieldValue.text, sel.start)
+                                    }
+                                    val lower = fieldValue.text.substring(s, e).lowercase(Locale.US)
+                                    applyTextMutation(fieldValue.text.replaceRange(s, e, lower), s + lower.length)
+                                },
+                                onIncreaseIndent = {
+                                    val pad = " ".repeat(tabWidth)
+                                    val (s, e) = selectedLineRangeBounds(fieldValue.text, fieldValue.selection)
+                                    val indented = fieldValue.text.substring(s, e).split('\n').joinToString("\n") { pad + it }
+                                    applyTextMutation(fieldValue.text.replaceRange(s, e, indented), s + pad.length)
+                                },
+                                onDecreaseIndent = {
+                                    val (s, e) = selectedLineRangeBounds(fieldValue.text, fieldValue.selection)
+                                    val dedented = fieldValue.text.substring(s, e).split('\n').joinToString("\n") { line ->
+                                        when {
+                                            line.startsWith("\t") -> line.drop(1)
+                                            else -> {
+                                                var dropCount = 0
+                                                while (dropCount < tabWidth && dropCount < line.length && line[dropCount] == ' ') dropCount++
+                                                line.drop(dropCount)
+                                            }
+                                        }
+                                    }
+                                    applyTextMutation(fieldValue.text.replaceRange(s, e, dedented), s)
+                                },
+                                onToggleComment = {
+                                    val (s, e) = lineBoundsForCursor(fieldValue.text, fieldValue.selection.start)
+                                    val raw = fieldValue.text.substring(s, e)
+                                    val toggled = toggleCommentLine(raw, active.kind, ext)
+                                    applyTextMutation(fieldValue.text.replaceRange(s, e, toggled), s + toggled.length)
+                                },
+                                onReformatCode = { reformatCurrentBuffer() },
+                                onCustomize = { showCustomizeDialog = true }
+                            )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = {
+                                    showFileSubmenu = false
+                                    showOverflowMenu = true
+                                },
+                                modifier = Modifier.testTag("editor_overflow_menu")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.MoreVert,
+                                    contentDescription = "Overflow menu",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            MtEditorOverflowMenu(
+                                expanded = showOverflowMenu,
+                                showFileSubmenu = showFileSubmenu,
+                                onToggleFileSubmenu = { showFileSubmenu = it },
+                                onDismiss = {
+                                    showOverflowMenu = false
+                                    showFileSubmenu = false
+                                },
+                                canPrevPos = historyPtr > 0,
+                                canNextPos = historyPtr < cursorHistory.lastIndex,
+                                softWrap = active.softWrap,
+                                readOnlyMode = active.readOnlyMode,
+                                smoothMode = active.smoothMode,
+                                canReload = canReload,
+                                onSaveAs = { showSaveAsDialog = true },
+                                onExportPlainText = { showExportDialog = true },
+                                onReloadFile = onReloadBuffer,
+                                onStatistics = { showStatsDialog = true },
+                                onSearch = {
+                                    showFindBar = true
+                                    val sel = fieldValue.selection
+                                    if (sel.start != sel.end) {
+                                        val selectedText = fieldValue.text.substring(
+                                            minOf(sel.start, sel.end),
+                                            maxOf(sel.start, sel.end)
+                                        )
+                                        if (!selectedText.contains('\n')) findQuery = selectedText
+                                    }
+                                },
+                                onPrevPosition = {
+                                    if (historyPtr > 0) {
+                                        historyPtr--
+                                        val pos = cursorHistory[historyPtr].coerceIn(0, fieldValue.text.length)
+                                        fieldValue = fieldValue.copy(selection = TextRange(pos))
+                                        scrollToLine(fieldValue.text.substring(0, pos).count { it == '\n' } + 1)
+                                    }
+                                },
+                                onNextPosition = {
+                                    if (historyPtr < cursorHistory.lastIndex) {
+                                        historyPtr++
+                                        val pos = cursorHistory[historyPtr].coerceIn(0, fieldValue.text.length)
+                                        fieldValue = fieldValue.copy(selection = TextRange(pos))
+                                        scrollToLine(fieldValue.text.substring(0, pos).count { it == '\n' } + 1)
+                                    }
+                                },
+                                onJumpToLine = { showJumpDialog = true },
+                                onToggleSoftWrap = { onUpdateOptions(!active.softWrap, null, null) },
+                                onToggleReadOnly = { onUpdateOptions(null, !active.readOnlyMode, null) },
+                                onToggleSmoothMode = { onUpdateOptions(null, null, !active.smoothMode) },
+                                onPreferences = onOpenPreferences,
+                                onCloseFile = { onCloseBuffer(activeIndex) }
+                            )
+                        }
+                    }
+
+                    // 2. Exact Sub-header strip (#2B2B2B, 28.dp): filename | line:col  FMT
+                    val pos = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+                    val prefix = fieldValue.text.substring(0, pos)
+                    val lineNum = prefix.count { it == '\n' } + 1
+                    val colNum = pos - (prefix.lastIndexOf('\n').takeIf { it >= 0 }?.plus(1) ?: 0) + 1
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp)
+                            .background(MtEditorColors.SubBar)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (active.dirty) "*${active.title}" else active.title,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MtEditorColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "$lineNum:$colNum  $formatBadge",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = MtEditorColors.TextPrimary,
+                            maxLines = 1
+                        )
+                    }
+
+                    // 3. Code Editor Body (#303030) with Line-Number Gutter & Vertical Divider
+                    val lines = remember(fieldValue.text) { fieldValue.text.split('\n') }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(editorVerticalScroll)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .width(42.dp)
+                                    .background(MtEditorColors.BodyBg)
+                                    .padding(top = 6.dp, bottom = 24.dp, end = 6.dp, start = 2.dp)
+                            ) {
+                                for (i in 1..lines.size.coerceAtMost(10000)) {
+                                    val isCurrent = i == lineNum
+                                    Text(
+                                        text = i.toString(),
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = (fontSizeSp - 1.5f).coerceAtLeast(9.5f).sp,
+                                        lineHeight = lineHeightSp.sp,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isCurrent) Color.White else MtEditorColors.LineNum,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            // Subtle vertical gutter divider
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(MtEditorColors.GutterDivider)
+                            )
+                            val contentBoxMod = if (active.softWrap) {
+                                Modifier.weight(1f).padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 24.dp)
+                            } else {
+                                Modifier.weight(1f).horizontalScroll(horizontalScroll).padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 24.dp)
+                            }
+                            Box(modifier = contentBoxMod) {
+                                BasicTextField(
+                                    value = fieldValue,
+                                    onValueChange = { next ->
+                                        val prevCursor = fieldValue.selection.start
+                                        val textChanged = next.text != fieldValue.text
+                                        if (canEdit && textChanged) {
+                                            if (undoStack.size > 50) undoStack.removeAt(0)
+                                            undoStack.add(fieldValue.text)
+                                            redoStack.clear()
+                                        }
+                                        fieldValue = if (!canEdit) {
+                                            fieldValue.copy(selection = next.selection)
+                                        } else {
+                                            next
+                                        }
+                                        val newCursor = fieldValue.selection.start
+                                        if (kotlin.math.abs(newCursor - prevCursor) > 12) {
+                                            if (historyPtr < cursorHistory.lastIndex) {
+                                                cursorHistory.subList(historyPtr + 1, cursorHistory.size).clear()
+                                            }
+                                            cursorHistory.add(newCursor)
+                                            historyPtr = cursorHistory.lastIndex
+                                        }
+                                        onUpdateContent(fieldValue.text, newCursor)
+                                    },
+                                    readOnly = !canEdit,
+                                    visualTransformation = syntaxVisual,
+                                    textStyle = TextStyle(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = fontSizeSp.sp,
+                                        lineHeight = lineHeightSp.sp,
+                                        color = MtEditorColors.TextCode
+                                    ),
+                                    cursorBrush = SolidColor(MtEditorColors.AccentBlue),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("editor_code_field")
+                                )
+                            }
+                        }
+
+                        // Floating Orange Brush FAB peeking from right edge (reformats code)
+                        if (showBrushFab && canEdit) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .offset(x = 8.dp)
+                                    .size(48.dp)
+                                    .clickable(onClick = { reformatCurrentBuffer() })
+                                    .testTag("xml_editor_format_btn"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .shadow(6.dp, CircleShape)
+                                        .background(MtEditorColors.BrushOrange, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Brush,
+                                        contentDescription = "Reformat code",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Bottom Quick-Symbol Bar (#212121, 48.dp): → / + - * = < > ...
+                    val quickSymbols = remember(tabWidth) {
+                        listOf(
+                            "→" to " ".repeat(tabWidth),
+                            "/" to "/",
+                            "+" to "+",
+                            "-" to "-",
+                            "*" to "*",
+                            "=" to "=",
+                            "<" to "<",
+                            ">" to ">",
+                            "\"" to "\"",
+                            ":" to ":",
+                            ";" to ";",
+                            "(" to "(",
+                            ")" to ")",
+                            "{" to "{",
+                            "}" to "}",
+                            "_" to "_"
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .background(MtEditorColors.TopBar)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        quickSymbols.forEach { (label, insertText) ->
+                            Box(
+                                modifier = Modifier
+                                    .width(48.dp)
+                                    .height(48.dp)
+                                    .clickable(enabled = canEdit) {
+                                        val s = minOf(fieldValue.selection.start, fieldValue.selection.end).coerceIn(0, fieldValue.text.length)
+                                        val e = maxOf(fieldValue.selection.start, fieldValue.selection.end).coerceIn(s, fieldValue.text.length)
+                                        val updated = fieldValue.text.replaceRange(s, e, insertText)
+                                        applyTextMutation(updated, s + insertText.length)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (canEdit) Color.White else MtEditorColors.TextDisabled
+                                )
+                            }
+                        }
+                    }
+
+                    // 5. Find / Replace Panel docked directly above IME
+                    if (showFindBar) {
+                        MtEditorFindReplaceBar(
+                            findQuery = findQuery,
+                            onFindQueryChange = { findQuery = it },
+                            replaceQuery = replaceQuery,
+                            onReplaceQueryChange = { replaceQuery = it },
+                            showReplaceRow = showReplaceRow,
+                            matchCount = matches.size,
+                            currentMatchDisplay = if (activeHitIndex >= 0 && matches.isNotEmpty()) activeHitIndex + 1 else 0,
+                            regexError = regexError,
+                            matchCase = matchCase,
+                            wholeWord = wholeWord,
+                            useRegex = useRegex,
+                            noFormatMode = noFormatMode,
+                            findHistory = findHistory,
+                            replaceHistory = replaceHistory,
+                            editable = canEdit,
+                            onToggleMatchCase = { matchCase = !matchCase },
+                            onToggleWholeWord = { wholeWord = !wholeWord },
+                            onToggleRegex = { useRegex = !useRegex },
+                            onToggleNoFormat = { noFormatMode = !noFormatMode },
+                            onPrev = {
+                                recordFindHistory(findQuery)
+                                selectMatch(if (activeHitIndex <= 0) matches.lastIndex else activeHitIndex - 1)
+                            },
+                            onNext = {
+                                recordFindHistory(findQuery)
+                                selectMatch(activeHitIndex + 1)
+                            },
+                            onRepClick = {
+                                if (!showReplaceRow) {
+                                    showReplaceRow = true
+                                } else if (canEdit && matches.isNotEmpty() && findQuery.isNotEmpty()) {
+                                    recordFindHistory(findQuery)
+                                    recordReplaceHistory(replaceQuery)
+                                    val idx = activeHitIndex.coerceIn(0, matches.lastIndex)
+                                    val range = matches[idx]
+                                    val replacement = if (noFormatMode) replaceQuery else replaceQuery.replace("\\n", "\n").replace("\\t", "\t")
+                                    val updated = fieldValue.text.replaceRange(range.first, range.last + 1, replacement)
+                                    applyTextMutation(updated, range.first + replacement.length)
+                                }
+                            },
+                            onReplaceAll = {
+                                if (canEdit && matches.isNotEmpty() && findQuery.isNotEmpty()) {
+                                    recordFindHistory(findQuery)
+                                    recordReplaceHistory(replaceQuery)
+                                    val replacement = if (noFormatMode) replaceQuery else replaceQuery.replace("\\n", "\n").replace("\\t", "\t")
+                                    val sb = StringBuilder(fieldValue.text)
+                                    for (m in matches.asReversed()) {
+                                        sb.replace(m.first, m.last + 1, replacement)
+                                    }
+                                    applyTextMutation(sb.toString(), 0)
+                                    activeHitIndex = -1
+                                }
+                            },
+                            onClose = {
+                                showFindBar = false
+                                showReplaceRow = false
+                            }
+                        )
+                    }
+                }
+
+                // 6. Left Buffer Drawer Overlay
+                if (showBufferDrawer) {
+                    MtEditorBufferDrawer(
+                        buffers = buffers,
+                        activeIndex = activeIndex,
+                        onSelectBuffer = onSelectBuffer,
+                        onNewBuffer = onNewBuffer,
+                        onSaveAll = onSaveAllBuffers,
+                        onCloseOthers = { onCloseOtherBuffers(activeIndex) },
+                        onCloseAll = onCloseAllBuffers,
+                        onMinimize = onMinimize,
+                        onDismiss = { showBufferDrawer = false }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showJumpDialog) {
+        AlertDialog(
+            onDismissRequest = { showJumpDialog = false },
+            containerColor = MtEditorColors.DialogBg,
+            title = { Text("Jump to line", color = Color.White, fontWeight = FontWeight.SemiBold) },
+            text = {
+                OutlinedTextField(
+                    value = jumpLineInput,
+                    onValueChange = { jumpLineInput = it.filter { c -> c.isDigit() } },
+                    placeholder = { Text("Line number (1..)", color = MtEditorColors.TextMuted) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = MtEditorColors.AccentBlue,
+                        unfocusedBorderColor = MtEditorColors.GutterDivider
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val targetLine = (jumpLineInput.toIntOrNull() ?: 1).coerceAtLeast(1)
+                    var curLine = 1
+                    var offset = 0
+                    for (i in fieldValue.text.indices) {
+                        if (curLine >= targetLine) {
+                            offset = i
+                            break
+                        }
+                        if (fieldValue.text[i] == '\n') curLine++
+                    }
+                    fieldValue = fieldValue.copy(selection = TextRange(offset))
+                    showJumpDialog = false
+                    scrollToLine(targetLine)
+                }) {
+                    Text("JUMP", color = MtEditorColors.AccentBlue, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJumpDialog = false }) {
+                    Text("CANCEL", color = MtEditorColors.TextMuted)
+                }
+            }
+        )
+    }
+
+    if (showReplaceLineDialog) {
+        AlertDialog(
+            onDismissRequest = { showReplaceLineDialog = false },
+            containerColor = MtEditorColors.DialogBg,
+            title = { Text("Replace line", color = Color.White, fontWeight = FontWeight.SemiBold) },
+            text = {
+                OutlinedTextField(
+                    value = replaceLineDraft,
+                    onValueChange = { replaceLineDraft = it },
+                    singleLine = false,
+                    maxLines = 4,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = MtEditorColors.AccentBlue,
+                        unfocusedBorderColor = MtEditorColors.GutterDivider
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val (s, e) = lineBoundsForCursor(fieldValue.text, fieldValue.selection.start)
+                    applyTextMutation(fieldValue.text.replaceRange(s, e, replaceLineDraft), s + replaceLineDraft.length)
+                    showReplaceLineDialog = false
+                }) {
+                    Text("REPLACE", color = MtEditorColors.AccentBlue, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReplaceLineDialog = false }) {
+                    Text("CANCEL", color = MtEditorColors.TextMuted)
+                }
+            }
+        )
+    }
+
+    if (showSaveAsDialog) {
+        MtEditorPathDialog(
+            title = "Save as",
+            confirmLabel = "SAVE",
+            initialPath = active.filePath ?: File(defaultExportDir, active.title).absolutePath,
+            onConfirm = { dest ->
+                showSaveAsDialog = false
+                onSaveAs(dest)
+            },
+            onDismiss = { showSaveAsDialog = false }
+        )
+    }
+
+    if (showExportDialog) {
+        val baseName = File(active.title).nameWithoutExtension.ifBlank { "export" }
+        MtEditorPathDialog(
+            title = "Export as plain text",
+            confirmLabel = "EXPORT",
+            initialPath = File(defaultExportDir, "${baseName}.txt").absolutePath,
+            onConfirm = { dest ->
+                showExportDialog = false
+                onExportPlainText(dest)
+            },
+            onDismiss = { showExportDialog = false }
+        )
+    }
+
+    if (showStatsDialog) {
+        MtEditorStatisticsDialog(
+            tab = active,
+            content = fieldValue.text,
+            onDismiss = { showStatsDialog = false }
+        )
+    }
+
+    if (showCustomizeDialog) {
+        MtEditorCustomizeDialog(
+            fontSizeSp = fontSizeSp,
+            tabWidth = tabWidth,
+            showBrushFab = showBrushFab,
+            onChangeFontSize = { fontSizeSp = it },
+            onChangeTabWidth = { tabWidth = it },
+            onChangeShowBrushFab = { showBrushFab = it },
+            onDismiss = { showCustomizeDialog = false }
+        )
+    }
+}
+
+private fun computeEditorMatches(
+    text: String,
+    query: String,
+    matchCase: Boolean,
+    wholeWord: Boolean,
+    useRegex: Boolean
+): Pair<List<IntRange>, Boolean> {
+    if (query.isEmpty()) return emptyList<IntRange>() to false
+    return runCatching {
+        val patternText = when {
+            useRegex && wholeWord -> "\\b(?:$query)\\b"
+            useRegex -> query
+            wholeWord -> "\\b${Pattern.quote(query)}\\b"
+            else -> Pattern.quote(query)
+        }
+        val flags = if (matchCase) 0 else (Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE)
+        val matcher = Pattern.compile(patternText, flags).matcher(text)
+        val list = mutableListOf<IntRange>()
+        while (matcher.find() && list.size < 5000) {
+            if (matcher.end() > matcher.start()) {
+                list.add(matcher.start() until matcher.end())
+            }
+        }
+        list to false
+    }.getOrElse {
+        emptyList<IntRange>() to true
+    }
+}
+
+private fun toggleCommentLine(line: String, kind: EditorKind, ext: String): String {
+    val trimmed = line.trim()
+    val leading = line.takeWhile { it == ' ' || it == '\t' }
+    return when {
+        kind == EditorKind.AXML || ext in setOf("xml", "axml", "html", "htm", "svg") -> {
+            if (trimmed.startsWith("<!--") && trimmed.endsWith("-->") && trimmed.length >= 7) {
+                leading + trimmed.removePrefix("<!--").removeSuffix("-->").trim()
+            } else {
+                "$leading<!-- $trimmed -->"
+            }
+        }
+        ext in setOf("py", "sh", "bash", "properties", "ini", "yml", "yaml", "toml", "smali") || kind == EditorKind.DEX_SMALI -> {
+            if (trimmed.startsWith("# ")) leading + trimmed.removePrefix("# ")
+            else if (trimmed.startsWith("#")) leading + trimmed.removePrefix("#")
+            else "$leading# $trimmed"
+        }
+        else -> {
+            if (trimmed.startsWith("// ")) leading + trimmed.removePrefix("// ")
+            else if (trimmed.startsWith("//")) leading + trimmed.removePrefix("//")
+            else "$leading// $trimmed"
+        }
+    }
+}
+
+private fun prettyFormatXmlSafe(input: String, tabWidth: Int): String {
+    val trimmed = input.trim()
+    if (!trimmed.startsWith("<")) return input
+    val indentUnit = " ".repeat(tabWidth.coerceIn(2, 8))
+    val sb = StringBuilder()
+    var indent = 0
+    val tokens = trimmed.replace(Regex(">\\s*<"), ">\n<").split('\n')
+    for (raw in tokens) {
+        val line = raw.trim()
+        if (line.isEmpty()) continue
+        if (line.startsWith("</")) {
+            indent = (indent - 1).coerceAtLeast(0)
+        }
+        repeat(indent) { sb.append(indentUnit) }
+        sb.append(line).append('\n')
+        if (line.startsWith("<") && !line.startsWith("</") && !line.startsWith("<?") &&
+            !line.startsWith("<!") && !line.endsWith("/>") && !line.contains("</")
+        ) {
+            indent++
+        }
+    }
+    return sb.toString().trimEnd()
+}
+
+private fun prettyFormatJsonSafe(input: String, tabWidth: Int): String {
+    val indentUnit = " ".repeat(tabWidth.coerceIn(2, 8))
+    val sb = StringBuilder()
+    var indent = 0
+    var inQuotes = false
+    var escape = false
+    for (c in input) {
+        if (escape) {
+            sb.append(c)
+            escape = false
+            continue
+        }
+        if (c == '\\' && inQuotes) {
+            sb.append(c)
+            escape = true
+            continue
+        }
+        if (c == '"') {
+            inQuotes = !inQuotes
+            sb.append(c)
+            continue
+        }
+        if (inQuotes) {
+            sb.append(c)
+            continue
+        }
+        when (c) {
+            '{', '[' -> {
+                sb.append(c).append('\n')
+                indent++
+                repeat(indent) { sb.append(indentUnit) }
+            }
+            '}', ']' -> {
+                sb.append('\n')
+                indent = (indent - 1).coerceAtLeast(0)
+                repeat(indent) { sb.append(indentUnit) }
+                sb.append(c)
+            }
+            ',' -> {
+                sb.append(c).append('\n')
+                repeat(indent) { sb.append(indentUnit) }
+            }
+            ':' -> sb.append(": ")
+            ' ', '\n', '\r', '\t' -> {}
+            else -> sb.append(c)
+        }
+    }
+    return sb.toString()
+}
+
+private class SyntaxHighlightTransformation(
+    private val ext: String,
+    private val kind: EditorKind
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        if (raw.length > 60_000) return TransformedText(text, OffsetMapping.Identity)
+
+        val builder = AnnotatedString.Builder(raw)
+        fun applyPattern(regex: String, style: SpanStyle, flags: Int = Pattern.MULTILINE) {
+            val m = Pattern.compile(regex, flags).matcher(raw)
+            var count = 0
+            while (m.find() && count < 2000) {
+                builder.addStyle(style, m.start(), m.end())
+                count++
+            }
+        }
+
+        when {
+            kind == EditorKind.AXML || ext in setOf("xml", "axml", "html", "htm", "svg") -> {
+                applyPattern("<\\?xml|\\?>", SpanStyle(color = MtEditorColors.SynDecl))
+                applyPattern("</?[A-Za-z0-9_:-]+|/?>", SpanStyle(color = MtEditorColors.SynTag))
+                applyPattern("[A-Za-z0-9_:-]+(?==)", SpanStyle(color = MtEditorColors.SynAttr))
+                applyPattern("\"[^\"]*\"", SpanStyle(color = MtEditorColors.SynString))
+                applyPattern("<!--.*?-->", SpanStyle(color = MtEditorColors.SynComment, fontStyle = FontStyle.Italic), Pattern.DOTALL)
+            }
+            ext == "json" -> {
+                applyPattern("\"[^\"]+\"\\s*:", SpanStyle(color = MtEditorColors.SynTag))
+                applyPattern(":\\s*\"[^\"]*\"", SpanStyle(color = MtEditorColors.SynString))
+                applyPattern("\\b(true|false|null)\\b", SpanStyle(color = MtEditorColors.SynDecl, fontWeight = FontWeight.SemiBold))
+            }
+            ext in setOf("py", "php", "sh", "bash") -> {
+                applyPattern("\\b(def|class|import|from|return|if|else|elif|for|while|function|echo|public|private|true|false|null|None)\\b", SpanStyle(color = MtEditorColors.SynKeyword))
+                applyPattern("\"[^\"]*\"|'[^']*'", SpanStyle(color = MtEditorColors.SynString))
+                applyPattern("(#|//).*$", SpanStyle(color = MtEditorColors.SynComment, fontStyle = FontStyle.Italic))
+            }
+            ext == "smali" || kind == EditorKind.DEX_SMALI -> {
+                applyPattern("\\.(class|super|source|method|end method|field|locals|registers|line|param|prologue)\\b", SpanStyle(color = MtEditorColors.SynKeyword))
+                applyPattern("\\b[vp][0-9]+\\b", SpanStyle(color = MtEditorColors.SynAttr))
+                applyPattern("\"[^\"]*\"", SpanStyle(color = MtEditorColors.SynString))
+                applyPattern("#.*$", SpanStyle(color = MtEditorColors.SynComment, fontStyle = FontStyle.Italic))
+            }
+        }
+        return TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
+    }
+}

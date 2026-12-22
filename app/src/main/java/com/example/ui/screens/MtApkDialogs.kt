@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -119,12 +120,11 @@ fun MtApkTapInfoDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.90f)
         ) {
             Column(
                 modifier = Modifier
@@ -288,12 +288,11 @@ fun MtApkFunctionMenuDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.76f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(8.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.76f)
         ) {
             Column(
                 modifier = Modifier
@@ -371,12 +370,11 @@ fun MtSignApkDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.90f)
         ) {
             Column(modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp)) {
                 Text("Sign APK", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
@@ -531,9 +529,11 @@ fun MtSignApkDialog(
         var draft by remember { mutableStateOf(customV1Name) }
         Dialog(onDismissRequest = { showV1EditDialog = false }) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = extras.surface,
-                modifier = Modifier.fillMaxWidth().border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+                shape = RoundedCornerShape(4.dp),
+                color = Color(0xFF424242),
+                tonalElevation = 0.dp,
+                shadowElevation = 12.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text("Edit", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
@@ -590,12 +590,11 @@ fun MtLongPressContextMenuDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(8.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.84f)
         ) {
             Column(modifier = Modifier.padding(vertical = 8.dp)) {
                 Text(
@@ -670,12 +669,11 @@ fun MtRenameDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.88f)
         ) {
             Column(modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp)) {
                 Text("Rename", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
@@ -749,12 +747,11 @@ fun MtAddArchiveDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.90f)
         ) {
             Column(modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp)) {
                 Text("Add", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
@@ -895,7 +892,6 @@ fun MtXmlOpenWithDialog(
     onSelect: (mode: String) -> Unit, // "DECOMPILE", "STRING_POOL", "VIEW_IMAGE", "XML2SVG", "XML2PNG"
     onDismiss: () -> Unit
 ) {
-    val extras = LocalNeonExtras.current
     val options = if (isVectorCandidate) {
         listOf(
             "DECOMPILE" to "Decompile",
@@ -910,46 +906,52 @@ fun MtXmlOpenWithDialog(
             "STRING_POOL" to "String pool"
         )
     }
-    var selected by remember { mutableStateOf(options.first().first) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth(0.84f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+                .testTag("xml_open_with_dialog")
         ) {
-            Column(modifier = Modifier.padding(top = 18.dp, start = 14.dp, end = 14.dp, bottom = 8.dp)) {
+            Column(modifier = Modifier.padding(top = 22.dp, start = 24.dp, end = 24.dp, bottom = 14.dp)) {
                 Text(
-                    "Open with...",
-                    fontSize = 18.sp,
+                    text = "Open with...",
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = extras.textPrimary,
-                    modifier = Modifier.padding(horizontal = 8.dp)
+                    color = Color(0xFFFFFFFF)
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 options.forEach { (id, label) ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                selected = id
-                                onSelect(id)
-                            }
-                            .padding(horizontal = 4.dp),
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { onSelect(id) }
+                            .testTag("xml_open_opt_${id.lowercase(Locale.US)}"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(selected = selected == id, onClick = {
-                            selected = id
-                            onSelect(id)
-                        })
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(label, fontSize = 14.5.sp, color = extras.textPrimary)
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .border(
+                                    width = 2.dp,
+                                    color = Color(0xFFB5B5B5),
+                                    shape = CircleShape
+                                )
+                        )
+                        Spacer(modifier = Modifier.width(24.dp))
+                        Text(
+                            text = label,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFF5F5F5)
+                        )
                     }
                 }
             }
@@ -972,21 +974,20 @@ fun MtVectorPreviewDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = extras.surface,
-            modifier = Modifier
-                .fillMaxWidth(0.86f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(12.dp))
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.86f)
         ) {
             Column(modifier = Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(File(entryName).name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
+                Text(File(entryName).name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 Spacer(modifier = Modifier.height(14.dp))
                 Box(
                     modifier = Modifier
                         .size(210.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFEEEEEE))
-                        .border(1.dp, extras.border, RoundedCornerShape(10.dp)),
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFFEEEEEE)),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -1022,46 +1023,31 @@ fun MtMultiDexPickerDialog(
     onConfirmSelection: (Set<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val extras = LocalNeonExtras.current
     var draft by remember(dexEntries, selectedDexEntries) {
-        mutableStateOf(selectedDexEntries.ifEmpty { dexEntries.toSet() })
+        mutableStateOf(selectedDexEntries.ifEmpty { dexEntries.take(1).toSet() })
     }
     val allSelected = draft.size == dexEntries.size && dexEntries.isNotEmpty()
+    val accentBlue = Color(0xFF2196F3)
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = extras.surface,
-            tonalElevation = 8.dp,
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF424242),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
             modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .border(0.8.dp, extras.border, RoundedCornerShape(10.dp))
+                .fillMaxWidth(0.84f)
                 .testTag("multidex_picker_dialog")
         ) {
-            Column(modifier = Modifier.padding(top = 18.dp, start = 14.dp, end = 14.dp, bottom = 8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        "MultiDex",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = extras.textPrimary
-                    )
-                    Text(
-                        "${draft.size}/${dexEntries.size} selected",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = extras.primaryGlow
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                HorizontalDivider(color = extras.border.copy(alpha = 0.35f))
+            Column(modifier = Modifier.padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp)) {
+                Text(
+                    text = "MultiDex",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(14.dp))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1073,67 +1059,75 @@ fun MtMultiDexPickerDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
-                                .background(if (checked) extras.primaryGlow.copy(alpha = 0.08f) else Color.Transparent)
+                                .height(50.dp)
                                 .clickable {
                                     draft = if (checked) draft - name else draft + name
                                 }
-                                .padding(horizontal = 4.dp)
                                 .testTag("multidex_row_$name"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = {
-                                    draft = if (it) draft + name else draft - name
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(if (checked) accentBlue else Color.Transparent)
+                                    .border(
+                                        width = 1.8.dp,
+                                        color = if (checked) accentBlue else Color(0xFFB5B5B5),
+                                        shape = RoundedCornerShape(2.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (checked) {
+                                    Text(
+                                        text = "✓",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            Spacer(modifier = Modifier.width(24.dp))
                             Text(
                                 text = name,
-                                fontSize = 14.sp,
-                                color = if (checked) extras.textPrimary else extras.textMuted,
-                                fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal,
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFF5F5F5),
+                                maxLines = 1,
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        HorizontalDivider(color = extras.border.copy(alpha = 0.16f), thickness = 0.5.dp)
                     }
                 }
-                HorizontalDivider(color = extras.border.copy(alpha = 0.35f))
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
                         onClick = {
-                            draft = dexEntries.filter { it !in draft }.toSet()
+                            draft = if (allSelected) emptySet() else dexEntries.toSet()
                         },
-                        modifier = Modifier.testTag("multidex_invert_btn")
+                        modifier = Modifier.testTag("multidex_select_all_btn")
                     ) {
                         Text(
-                            "INVERT SELECTION",
-                            color = extras.primaryGlow,
+                            text = if (allSelected) "DESELECT" else "SELECT ALL",
+                            color = accentBlue,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp
+                            fontSize = 13.sp
                         )
-                    }
-                    if (!allSelected) {
-                        TextButton(
-                            onClick = { draft = dexEntries.toSet() },
-                            modifier = Modifier.testTag("multidex_all_btn")
-                        ) {
-                            Text("ALL", color = extras.secondaryGlow, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
-                        }
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     TextButton(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("multidex_cancel_btn")
                     ) {
-                        Text("CANCEL", color = extras.textMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            text = "CANCEL",
+                            color = accentBlue,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
                     }
                     TextButton(
                         enabled = draft.isNotEmpty(),
@@ -1141,10 +1135,10 @@ fun MtMultiDexPickerDialog(
                         modifier = Modifier.testTag("multidex_ok_btn")
                     ) {
                         Text(
-                            "OK",
-                            color = if (draft.isNotEmpty()) extras.primaryGlow else extras.textMuted,
+                            text = "OK",
+                            color = if (draft.isNotEmpty()) accentBlue else Color(0xFF7A7A7A),
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            fontSize = 13.sp
                         )
                     }
                 }

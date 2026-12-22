@@ -100,7 +100,7 @@ fun ApkSplitTheme(
             primaryGlow = LightPrimary,
             secondaryGlow = LightSecondary,
             successGlow = LightTertiary,
-            warningGlow = Color(0xFFCC5F5F),
+            warningGlow = Color(0xFFD32F2F),
             border = LightBorder,
             textPrimary = LightText,
             textMuted = LightMuted,

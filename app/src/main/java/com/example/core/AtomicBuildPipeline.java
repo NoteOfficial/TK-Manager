@@ -213,12 +213,22 @@ public final class AtomicBuildPipeline {
                 throw new IOException("Cannot replace existing file: " + targetOutputFile.getAbsolutePath());
             }
             if (!stagedApk.renameTo(targetOutputFile)) {
-                WorkspaceStorageEngine.OperationResult cp = WorkspaceStorageEngine.copyFileOrDirectory(
-                        stagedApk.getAbsolutePath(), targetOutputFile.getParent(), true, false);
-                if (!cp.success) {
-                    throw new IOException("Final move failed: " + cp.message);
+                File siblingTmp = new File(targetOutputFile.getParentFile(), targetOutputFile.getName() + ".commit.tmp");
+                if (siblingTmp.exists()) siblingTmp.delete();
+                try (InputStream is = new BufferedInputStream(new java.io.FileInputStream(stagedApk), 65536);
+                     java.io.OutputStream os = new java.io.BufferedOutputStream(new java.io.FileOutputStream(siblingTmp), 65536)) {
+                    byte[] copyBuf = new byte[65536];
+                    int r;
+                    while ((r = is.read(copyBuf)) != -1) {
+                        os.write(copyBuf, 0, r);
+                    }
+                    os.flush();
                 }
-                new File(cp.outputPath).renameTo(targetOutputFile);
+                if (targetOutputFile.exists()) targetOutputFile.delete();
+                if (!siblingTmp.renameTo(targetOutputFile)) {
+                    siblingTmp.delete();
+                    throw new IOException("Final move failed for " + targetOutputFile.getAbsolutePath());
+                }
             }
             appendLog(logs, "[STAGE 4/4] Committed atomically -> " + targetOutputFile.getAbsolutePath());
 
@@ -324,7 +334,7 @@ public final class AtomicBuildPipeline {
 
         try (ZipFile zf = new ZipFile(apkFile)) {
             Enumeration<? extends ZipEntry> en = zf.entries();
-            byte[] buf = new byte[16384];
+            byte[] buf = new byte[65536];
             while (en.hasMoreElements()) {
                 ZipEntry entry = en.nextElement();
                 totalEntries++;

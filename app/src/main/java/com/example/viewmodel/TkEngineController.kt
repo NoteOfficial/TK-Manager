@@ -428,7 +428,13 @@ class TkEngineController(
             val idx = st.activeBufferIndex
             if (idx !in st.openBuffers.indices) return@update st
             val updated = st.openBuffers.toMutableList()
-            updated[idx] = updated[idx].copy(content = newContent, cursorIndex = cursor)
+            val cur = updated[idx]
+            val changed = newContent != cur.content
+            updated[idx] = cur.copy(
+                content = newContent,
+                cursorIndex = cursor,
+                dirty = cur.dirty || changed
+            )
             st.copy(openBuffers = updated)
         }
     }
@@ -458,6 +464,27 @@ class TkEngineController(
         }
     }
 
+    fun openNewScratchBuffer(defaultDir: String) {
+        val safeDir = defaultDir.ifBlank { "/storage/emulated/0" }
+        val stamp = System.currentTimeMillis() / 1000
+        val fileName = "untitled_$stamp.txt"
+        val tab = TextBufferTab(
+            id = "scratch:${System.nanoTime()}",
+            title = "untitled.txt",
+            subtitle = "New Text File",
+            kind = EditorKind.CODE,
+            content = "",
+            filePath = File(safeDir, fileName).absolutePath,
+            editable = true,
+            softWrap = true,
+            dirty = false
+        )
+        _state.update { st ->
+            val next = st.openBuffers + tab
+            st.copy(openBuffers = next, activeBufferIndex = next.lastIndex, isEditorVisible = true)
+        }
+    }
+
     fun closeBufferAt(index: Int) {
         _state.update { st ->
             if (index !in st.openBuffers.indices) return@update st
@@ -465,6 +492,18 @@ class TkEngineController(
             val nextIdx = if (list.isEmpty()) -1 else index.coerceAtMost(list.lastIndex)
             st.copy(openBuffers = list, activeBufferIndex = nextIdx, isEditorVisible = list.isNotEmpty() && st.isEditorVisible)
         }
+    }
+
+    fun closeOtherBuffers(keepIndex: Int) {
+        _state.update { st ->
+            if (keepIndex !in st.openBuffers.indices) return@update st
+            val kept = st.openBuffers[keepIndex]
+            st.copy(openBuffers = listOf(kept), activeBufferIndex = 0, isEditorVisible = st.isEditorVisible)
+        }
+    }
+
+    fun closeAllBuffers() {
+        _state.update { it.copy(openBuffers = emptyList(), activeBufferIndex = -1, isEditorVisible = false) }
     }
 
     fun saveActiveBuffer() {
@@ -478,17 +517,14 @@ class TkEngineController(
         scope.launch {
             onTaskState(TaskVisualState.RUNNING)
             val res = withContext(Dispatchers.IO) {
-                if (buf.apkPath != null && buf.apkEntryName == "AndroidManifest.xml") {
-                    val enc = AxmlEditorEngine.encodeXmlToBinaryAxml(buf.content)
-                    if (!enc.success) {
-                        WorkspaceStorageEngine.OperationResult(false, "", enc.message, 0, 0L)
-                    } else {
-                        AxmlEditorEngine.patchEntryInApkWithRollback(buf.apkPath, "AndroidManifest.xml", enc.axmlBytes, prefs.createBakBackup)
-                    }
-                } else if (buf.filePath != null) {
-                    WorkspaceStorageEngine.writeTextFile(buf.filePath, buf.content, prefs.createBakBackup, prefs.preserveFileTimestamp)
-                } else {
-                    WorkspaceStorageEngine.OperationResult(false, "", "Buffer is read-only", 0, 0L)
+                saveSingleBuffer(buf, prefs.createBakBackup, prefs.preserveFileTimestamp)
+            }
+            if (res.success) {
+                _state.update { cur ->
+                    val list = cur.openBuffers.toMutableList()
+                    val pos = list.indexOfFirst { it.id == buf.id }
+                    if (pos >= 0) list[pos] = list[pos].copy(dirty = false)
+                    cur.copy(openBuffers = list)
                 }
             }
             val vState = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
@@ -496,6 +532,179 @@ class TkEngineController(
             onPopup(GlassPopupState("Save ${buf.title}", res.message, vState))
             workspaceRepo.logOperation("SAVE_BUFFER", buf.title, res.outputPath, if (res.success) "SUCCESS" else "WARNING_FAIL", res.message)
             onRefreshPanes()
+        }
+    }
+
+    fun saveAllDirtyBuffers() {
+        val dirtyBuffers = _state.value.openBuffers.filter { it.dirty && it.editable && !it.readOnlyMode }
+        if (dirtyBuffers.isEmpty()) {
+            onNotice("Save All", "No unsaved changes", InAppNoticeKind.INFO)
+            return
+        }
+        val prefs = getPrefs()
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            var okCount = 0
+            val savedIds = mutableSetOf<String>()
+            withContext(Dispatchers.IO) {
+                for (buf in dirtyBuffers) {
+                    val res = saveSingleBuffer(buf, prefs.createBakBackup, prefs.preserveFileTimestamp)
+                    if (res.success) {
+                        okCount++
+                        savedIds.add(buf.id)
+                    }
+                }
+            }
+            _state.update { cur ->
+                val list = cur.openBuffers.map { if (it.id in savedIds) it.copy(dirty = false) else it }
+                cur.copy(openBuffers = list)
+            }
+            val vState = if (okCount == dirtyBuffers.size) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vState)
+            onPopup(GlassPopupState("Save All", "Saved $okCount of ${dirtyBuffers.size} file(s)", vState))
+            onRefreshPanes()
+        }
+    }
+
+    fun saveActiveBufferAs(destPath: String) {
+        val st = _state.value
+        val idx = st.activeBufferIndex
+        if (idx !in st.openBuffers.indices) return
+        val buf = st.openBuffers[idx]
+        val trimmed = destPath.trim()
+        if (trimmed.isEmpty()) return
+        val prefs = getPrefs()
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val res = withContext(Dispatchers.IO) {
+                WorkspaceStorageEngine.writeTextFile(trimmed, buf.content, prefs.createBakBackup, prefs.preserveFileTimestamp)
+            }
+            if (res.success) {
+                val f = File(trimmed)
+                _state.update { cur ->
+                    val list = cur.openBuffers.toMutableList()
+                    val pos = list.indexOfFirst { it.id == buf.id }
+                    if (pos >= 0) {
+                        list[pos] = list[pos].copy(
+                            title = f.name,
+                            filePath = f.absolutePath,
+                            apkPath = null,
+                            apkEntryName = null,
+                            editable = true,
+                            dirty = false
+                        )
+                    }
+                    cur.copy(openBuffers = list)
+                }
+            }
+            val vState = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vState)
+            onPopup(GlassPopupState("Save As", res.message, vState))
+            onRefreshPanes()
+        }
+    }
+
+    fun exportBufferPlainText(destPath: String) {
+        val st = _state.value
+        val idx = st.activeBufferIndex
+        if (idx !in st.openBuffers.indices) return
+        val buf = st.openBuffers[idx]
+        val trimmed = destPath.trim()
+        if (trimmed.isEmpty()) return
+        val prefs = getPrefs()
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val res = withContext(Dispatchers.IO) {
+                WorkspaceStorageEngine.writeTextFile(trimmed, buf.content, prefs.createBakBackup, prefs.preserveFileTimestamp)
+            }
+            val vState = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vState)
+            onPopup(GlassPopupState("Export Plain Text", res.message, vState))
+            onRefreshPanes()
+        }
+    }
+
+    fun reloadActiveBuffer() {
+        val st = _state.value
+        val idx = st.activeBufferIndex
+        if (idx !in st.openBuffers.indices) return
+        val buf = st.openBuffers[idx]
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    when {
+                        buf.apkPath != null && buf.apkEntryName != null -> {
+                            val bytes = ZipArchiveEngine.readArchiveEntryBytes(buf.apkPath, buf.apkEntryName, 8 * 1024 * 1024)
+                            val lower = buf.apkEntryName.lowercase(Locale.US)
+                            if (lower == "androidmanifest.xml" || lower.endsWith(".xml")) {
+                                val parsed = AxmlParser.parse(bytes)
+                                if (parsed.valid) parsed.xmlText else formatHex(bytes)
+                            } else if (buf.kind == EditorKind.HEX) {
+                                formatHex(bytes)
+                            } else {
+                                String(bytes, Charsets.UTF_8)
+                            }
+                        }
+                        buf.filePath != null -> {
+                            val f = File(buf.filePath)
+                            if (!f.exists()) error("File no longer exists")
+                            if (buf.kind == EditorKind.HEX) {
+                                formatHex(WorkspaceStorageEngine.readFileBytes(buf.filePath, 32 * 1024))
+                            } else if (buf.kind == EditorKind.AXML) {
+                                val bytes = WorkspaceStorageEngine.readFileBytes(buf.filePath, 2 * 1024 * 1024)
+                                if (bytes.size >= 4 && bytes[0] == 0x03.toByte()) {
+                                    val parsed = AxmlParser.parse(bytes)
+                                    if (parsed.valid) parsed.xmlText else parsed.errorMessage
+                                } else {
+                                    WorkspaceStorageEngine.readTextFile(buf.filePath, 1024 * 1024)
+                                }
+                            } else {
+                                WorkspaceStorageEngine.readTextFile(buf.filePath, 1024 * 1024)
+                            }
+                        }
+                        else -> buf.content
+                    }
+                }
+            }
+            loaded.onSuccess { fresh ->
+                _state.update { cur ->
+                    val list = cur.openBuffers.toMutableList()
+                    val pos = list.indexOfFirst { it.id == buf.id }
+                    if (pos >= 0) {
+                        list[pos] = list[pos].copy(
+                            content = fresh,
+                            cursorIndex = list[pos].cursorIndex.coerceIn(0, fresh.length),
+                            dirty = false
+                        )
+                    }
+                    cur.copy(openBuffers = list)
+                }
+                onTaskState(TaskVisualState.IDLE)
+                onNotice("Reloaded", buf.title, InAppNoticeKind.INFO)
+            }.onFailure { err ->
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("Reload Failed", err.message ?: "Could not reload file", TaskVisualState.WARNING_FAIL))
+            }
+        }
+    }
+
+    private fun saveSingleBuffer(
+        buf: TextBufferTab,
+        createBakBackup: Boolean,
+        preserveTimestamp: Boolean
+    ): WorkspaceStorageEngine.OperationResult {
+        return if (buf.apkPath != null && buf.apkEntryName == "AndroidManifest.xml") {
+            val enc = AxmlEditorEngine.encodeXmlToBinaryAxml(buf.content)
+            if (!enc.success) {
+                WorkspaceStorageEngine.OperationResult(false, "", enc.message, 0, 0L)
+            } else {
+                AxmlEditorEngine.patchEntryInApkWithRollback(buf.apkPath, "AndroidManifest.xml", enc.axmlBytes, createBakBackup)
+            }
+        } else if (buf.filePath != null) {
+            WorkspaceStorageEngine.writeTextFile(buf.filePath, buf.content, createBakBackup, preserveTimestamp)
+        } else {
+            WorkspaceStorageEngine.OperationResult(false, "", "Buffer is read-only", 0, 0L)
         }
     }
 
@@ -547,6 +756,12 @@ class TkEngineController(
         _state.update { st ->
             if (pane == ActivePane.LEFT) st.copy(leftVirtualApk = null)
             else st.copy(rightVirtualApk = null)
+        }
+    }
+
+    fun swapVirtualApkPanes() {
+        _state.update { st ->
+            st.copy(leftVirtualApk = st.rightVirtualApk, rightVirtualApk = st.leftVirtualApk)
         }
     }
 

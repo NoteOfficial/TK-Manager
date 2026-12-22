@@ -93,7 +93,7 @@ public final class ApkFunctionSuiteEngine {
                     int strippedCount = 0;
                     int recompressedCount = 0;
                     int preservedCritical = 0;
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[65536];
 
                     try (ZipFile zf = new ZipFile(inFile);
                          ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(unsignedTmp)))) {
@@ -259,7 +259,7 @@ public final class ApkFunctionSuiteEngine {
                     if (!inFile.exists()) throw new IOException("APK not found");
                     List<ClassDef> allClasses = new ArrayList<>();
                     Opcodes opcodes = Opcodes.forApi(28);
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[65536];
 
                     try (ZipFile zf = new ZipFile(inFile)) {
                         Enumeration<? extends ZipEntry> en = zf.entries();
@@ -362,7 +362,7 @@ public final class ApkFunctionSuiteEngine {
                     File unsignedTmp = new File(work, "dex_deobf_unsigned.apk");
                     int totalDecodedStrings = 0;
                     int shortObfClasses = 0;
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[65536];
 
                     try (ZipFile zf = new ZipFile(inFile);
                          ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(unsignedTmp)))) {
@@ -444,7 +444,7 @@ public final class ApkFunctionSuiteEngine {
                 (stagedApk, logs) -> {
                     if (!inFile.exists()) throw new IOException("APK not found");
                     File unsignedTmp = new File(stagedApk.getParentFile(), "res_op_unsigned.apk");
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[65536];
                     int prunedCount = 0;
 
                     try (ZipFile zf = new ZipFile(inFile);
@@ -558,7 +558,7 @@ public final class ApkFunctionSuiteEngine {
                     File unsignedTmp = new File(stagedApk.getParentFile(), "multiplex_unsigned.apk");
                     Set<String> seenFingerprints = new HashSet<>();
                     int duplicatePayloads = 0;
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[65536];
 
                     try (ZipFile zf = new ZipFile(inFile);
                          ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(unsignedTmp)))) {
@@ -883,7 +883,7 @@ public final class ApkFunctionSuiteEngine {
     private static void rewriteZipReplacingEntries(
             File inApk, File outApk, Map<String, byte[]> replacements, boolean stripOldSigs, int level
     ) throws IOException {
-        byte[] buf = new byte[16384];
+        byte[] buf = new byte[65536];
         Set<String> handled = new HashSet<>();
         try (ZipFile zf = new ZipFile(inApk);
              ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(outApk)))) {

@@ -181,9 +181,18 @@ public final class TkTurboEngine {
             long dirLastModified
     ) {
         if (dirPath == null || dirPath.isEmpty() || entries == null) return;
+        putCachedDirectoryImmutable(dirPath, showHidden, Collections.unmodifiableList(entries), dirLastModified);
+    }
+
+    private static void putCachedDirectoryImmutable(
+            String dirPath,
+            boolean showHidden,
+            List<WorkspaceStorageEngine.FileEntry> immutableEntries,
+            long dirLastModified
+    ) {
         String key = cacheKey(dirPath, showHidden);
         CachedDirSnapshot snap = new CachedDirSnapshot(
-                Collections.unmodifiableList(entries),
+                immutableEntries,
                 dirLastModified,
                 System.currentTimeMillis()
         );
@@ -254,7 +263,7 @@ public final class TkTurboEngine {
         List<WorkspaceStorageEngine.FileEntry> unmodifiable =
                 entries.isEmpty() ? Collections.<WorkspaceStorageEngine.FileEntry>emptyList()
                         : Collections.unmodifiableList(entries);
-        putCachedDirectory(dirPath, showHidden, unmodifiable, dirMod);
+        putCachedDirectoryImmutable(dirPath, showHidden, unmodifiable, dirMod);
         return unmodifiable;
     }
 
@@ -267,6 +276,7 @@ public final class TkTurboEngine {
             return listWithLegacyIo(dir, showHidden);
         }
         List<WorkspaceStorageEngine.FileEntry> entries = new ArrayList<>();
+        final boolean dirWritable = dir.canWrite();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dirPathObj)) {
             for (Path child : stream) {
                 String name = child.getFileName() != null ? child.getFileName().toString() : "";
@@ -295,7 +305,7 @@ public final class TkTurboEngine {
                         isDir = attrs.isDirectory();
                         size = isDir ? 0L : attrs.size();
                         lastMod = attrs.lastModifiedTime().toMillis();
-                        canWrite = dir.canWrite();
+                        canWrite = dirWritable;
                     }
                 } catch (Throwable ignored) {
                     File cf = child.toFile();

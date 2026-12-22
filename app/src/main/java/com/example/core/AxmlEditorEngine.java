@@ -255,7 +255,7 @@ public final class AxmlEditorEngine {
              java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
                      new java.io.BufferedOutputStream(new java.io.FileOutputStream(tmpOut)))) {
             var en = zf.entries();
-            byte[] buf = new byte[16384];
+            byte[] buf = new byte[65536];
             boolean replaced = false;
             while (en.hasMoreElements()) {
                 java.util.zip.ZipEntry entry = en.nextElement();

@@ -16,9 +16,10 @@ data class TextBufferTab(
     val apkEntryName: String? = null,
     val editable: Boolean = true,
     val cursorIndex: Int = 0,
-    val softWrap: Boolean = false,
+    val softWrap: Boolean = true,
     val readOnlyMode: Boolean = false,
-    val smoothMode: Boolean = true
+    val smoothMode: Boolean = true,
+    val dirty: Boolean = false
 )
 
 data class VirtualApkState(

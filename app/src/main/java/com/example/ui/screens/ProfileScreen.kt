@@ -169,7 +169,7 @@ fun ProfileScreen(
             // Immutable Locked Developer Block with Square B&W Logo + 3D Neon Name
             Neon3DCard(
                 taskState = TaskVisualState.IDLE,
-                cornerRadius = 22.dp,
+                cornerRadius = 6.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
@@ -305,14 +305,13 @@ fun ProfileScreen(
                 Surface(
                     onClick = { activeInfoDialog = "ABOUT" },
                     interactionSource = aboutInteraction,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = extras.surfaceElevated,
-                    shadowElevation = 4.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .weight(1f)
                         .height(56.dp)
-                        .mtPressScale(aboutInteraction, 0.94f)
-                        .border(1.dp, extras.primaryGlow.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                        .border(0.8.dp, extras.border, RoundedCornerShape(6.dp))
                         .testTag("profile_about_btn")
                 ) {
                     Column(
@@ -321,20 +320,19 @@ fun ProfileScreen(
                         modifier = Modifier.padding(horizontal = 4.dp)
                     ) {
                         Icon(Icons.Filled.Info, contentDescription = "About", tint = extras.primaryGlow, modifier = Modifier.size(19.dp))
-                        Text("About", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("About", fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Surface(
                     onClick = { activeInfoDialog = "DEV" },
                     interactionSource = devInteraction,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = extras.surfaceElevated,
-                    shadowElevation = 4.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .weight(1f)
                         .height(56.dp)
-                        .mtPressScale(devInteraction, 0.94f)
-                        .border(1.dp, extras.secondaryGlow.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                        .border(0.8.dp, extras.border, RoundedCornerShape(6.dp))
                         .testTag("profile_dev_info_btn")
                 ) {
                     Column(
@@ -342,21 +340,20 @@ fun ProfileScreen(
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     ) {
-                        Icon(Icons.Filled.Person, contentDescription = "Developer info", tint = extras.secondaryGlow, modifier = Modifier.size(19.dp))
-                        Text("Developer info", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Filled.Person, contentDescription = "Developer info", tint = extras.primaryGlow, modifier = Modifier.size(19.dp))
+                        Text("Developer info", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Surface(
                     onClick = { activeInfoDialog = "SECURITY" },
                     interactionSource = secInteraction,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = extras.surfaceElevated,
-                    shadowElevation = 4.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .weight(1f)
                         .height(56.dp)
-                        .mtPressScale(secInteraction, 0.94f)
-                        .border(1.dp, extras.successGlow.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                        .border(0.8.dp, extras.border, RoundedCornerShape(6.dp))
                         .testTag("profile_security_info_btn")
                 ) {
                     Column(
@@ -365,7 +362,7 @@ fun ProfileScreen(
                         modifier = Modifier.padding(horizontal = 4.dp)
                     ) {
                         Icon(Icons.Filled.VerifiedUser, contentDescription = "Security info", tint = extras.successGlow, modifier = Modifier.size(19.dp))
-                        Text("Security info", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Security info", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -382,7 +379,7 @@ fun ProfileScreen(
                 ),
                 selectedIndex = selectedSection,
                 onSelect = { selectedSection = it },
-                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                modifier = Modifier.clip(RoundedCornerShape(4.dp))
             )
         }
 
@@ -927,11 +924,11 @@ private fun ProfileInfoDialogHost(
                 "DEV" -> {
                     // Highlighted Developer Identity Banner
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = extras.primaryGlow.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (extras.isDark) Color(0xFF333333) else extras.surface,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.2.dp, extras.primaryGlow.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                            .border(0.8.dp, extras.border, RoundedCornerShape(6.dp))
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
@@ -944,9 +941,9 @@ private fun ProfileInfoDialogHost(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(58.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(Color.Black)
-                                    .border(1.5.dp, extras.primaryGlow, RoundedCornerShape(14.dp))
+                                    .border(1.dp, extras.border, RoundedCornerShape(8.dp))
                             )
                             Text(
                                 text = ProfileIdentityGuard.LOCKED_DEV_NAME,
@@ -1001,12 +998,11 @@ private fun ProfileInfoDialogHost(
                                 runCatching { context.startActivity(intent) }
                             },
                             interactionSource = appBtnInteraction,
-                            shape = RoundedCornerShape(12.dp),
-                            color = extras.surfaceElevated,
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (extras.isDark) Color(0xFF333333) else extras.surfaceElevated,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .mtPressScale(appBtnInteraction, 0.96f)
-                                .border(1.dp, extras.primaryGlow.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
+                                .border(0.8.dp, extras.border, RoundedCornerShape(6.dp))
                                 .testTag("dev_other_app_btn_$idx")
                         ) {
                             Row(
@@ -1135,17 +1131,8 @@ private fun ProfileInfoDialogHost(
 @Composable
 private fun ProfileLockedLogo(logoVerified: Boolean) {
     val extras = LocalNeonExtras.current
-    val outerShape = remember { RoundedCornerShape(20.dp) }
-    val innerShape = remember { RoundedCornerShape(17.dp) }
-    val frameBrush = remember(extras.primaryGlow, extras.secondaryGlow, extras.successGlow) {
-        Brush.linearGradient(
-            colors = listOf(
-                extras.primaryGlow.copy(alpha = 0.90f),
-                extras.secondaryGlow.copy(alpha = 0.82f),
-                extras.successGlow.copy(alpha = 0.72f)
-            )
-        )
-    }
+    val outerShape = remember { RoundedCornerShape(14.dp) }
+    val innerShape = remember { RoundedCornerShape(12.dp) }
 
     Box(
         modifier = Modifier
@@ -1156,10 +1143,9 @@ private fun ProfileLockedLogo(logoVerified: Boolean) {
             modifier = Modifier
                 .size(106.dp)
                 .align(Alignment.Center)
-                .shadow(elevation = 6.dp, shape = outerShape)
                 .clip(outerShape)
-                .background(frameBrush)
-                .padding(3.dp)
+                .background(if (logoVerified) extras.primaryGlow.copy(alpha = 0.7f) else extras.warningGlow)
+                .padding(2.dp)
         ) {
             val cachedLogo = com.example.ui.components.rememberCachedLogo(R.drawable.tk_official_logo, 256)
             if (cachedLogo != null) {
