@@ -400,7 +400,11 @@ public final class ZipArchiveEngine {
                         boolean shouldReplace = updateMode == UpdateMode.REPLACE_ALL
                                 || (updateMode == UpdateMode.UPDATE_AND_REPLACE && replacement.lastModified() > existing.getTime());
                         if (shouldReplace) {
-                            writeAddEntry(zos, name, replacement, apkMode, compressionLevel == 0, buf);
+                            byte[] originalNinePatch = null;
+                            if (NinePatchChunkGuard.isNinePatchEntry(name)) {
+                                originalNinePatch = readEntryBytes(zf, existing, 16 * 1024 * 1024);
+                            }
+                            writeAddEntry(zos, name, replacement, apkMode, compressionLevel == 0, originalNinePatch, buf);
                             addedCount++;
                         } else {
                             copyExistingZipEntry(zf, existing, zos, apkMode, buf);
@@ -412,7 +416,7 @@ public final class ZipArchiveEngine {
                 }
                 for (java.util.Map.Entry<String, File> entry : toAdd.entrySet()) {
                     if (!handled.contains(entry.getKey())) {
-                        writeAddEntry(zos, entry.getKey(), entry.getValue(), apkMode, compressionLevel == 0, buf);
+                        writeAddEntry(zos, entry.getKey(), entry.getValue(), apkMode, compressionLevel == 0, null, buf);
                         addedCount++;
                         if (listener != null) {
                             listener.onProgress(addedCount, toAdd.size(), entry.getKey());
@@ -475,12 +479,16 @@ public final class ZipArchiveEngine {
     }
 
     private static void writeAddEntry(ZipOutputStream zos, String entryName, File file,
-                                      boolean apkMode, boolean storeOnly, byte[] buf) throws IOException {
-        boolean forceStore = storeOnly || (apkMode && "resources.arsc".equals(entryName));
+                                      boolean apkMode, boolean storeOnly, byte[] originalNinePatch, byte[] buf) throws IOException {
+        boolean isNinePatch = NinePatchChunkGuard.isNinePatchEntry(entryName);
+        boolean forceStore = storeOnly || (apkMode && ("resources.arsc".equals(entryName) || isNinePatch));
         ZipEntry entry = new ZipEntry(entryName);
         entry.setTime(file.lastModified());
-        if (forceStore) {
+        if (forceStore || (isNinePatch && originalNinePatch != null)) {
             byte[] data = WorkspaceStorageEngine.readFileBytes(file.getAbsolutePath(), (int) Math.min(file.length(), 64L * 1024 * 1024));
+            if (isNinePatch && originalNinePatch != null) {
+                data = NinePatchChunkGuard.preserveMissingChunks(originalNinePatch, data);
+            }
             entry.setMethod(ZipEntry.STORED);
             entry.setSize(data.length);
             entry.setCompressedSize(data.length);
@@ -510,7 +518,7 @@ public final class ZipArchiveEngine {
             zos.closeEntry();
             return;
         }
-        boolean keepStore = (apkMode && "resources.arsc".equals(existing.getName()))
+        boolean keepStore = (apkMode && ("resources.arsc".equals(existing.getName()) || NinePatchChunkGuard.isNinePatchEntry(existing.getName())))
                 || existing.getMethod() == ZipEntry.STORED;
         if (keepStore && existing.getSize() >= 0L && existing.getCrc() >= 0L) {
             ZipEntry out = new ZipEntry(existing.getName());
@@ -580,7 +588,7 @@ public final class ZipArchiveEngine {
         } else {
             ZipEntry entry = new ZipEntry(entryPath);
             entry.setTime(file.lastModified());
-            if (storeOnly || "resources.arsc".equals(file.getName())) {
+            if (storeOnly || "resources.arsc".equals(file.getName()) || NinePatchChunkGuard.isNinePatchEntry(file.getName())) {
                 byte[] data = WorkspaceStorageEngine.readFileBytes(file.getAbsolutePath(), (int) Math.min(file.length(), 64 * 1024 * 1024));
                 entry.setMethod(ZipEntry.STORED);
                 entry.setSize(data.length);
@@ -732,6 +740,251 @@ public final class ZipArchiveEngine {
         } catch (Exception e) {
             return new ApkFullReport(false, "APK quick inspect error: " + e.getMessage(), apkPath, file.length(),
                     null, null, Collections.emptyList(), null, null, Collections.emptyList(), 0);
+        }
+    }
+
+    public static WorkspaceStorageEngine.OperationResult extractEntryOrFolder(
+            String archivePath,
+            String entryPath,
+            boolean isFolder,
+            String destDirPath
+    ) {
+        File src = new File(archivePath);
+        if (!src.exists() || !src.isFile()) {
+            return new WorkspaceStorageEngine.OperationResult(false, "", "Archive does not exist", 0, 0L);
+        }
+        File destDir = new File(destDirPath);
+        if (!destDir.exists() && !destDir.mkdirs()) {
+            return new WorkspaceStorageEngine.OperationResult(false, "", "Cannot create destination folder", 0, 0L);
+        }
+        String normTarget = isFolder
+                ? (entryPath.endsWith("/") ? entryPath : entryPath + "/")
+                : entryPath;
+        int parentSlash = normTarget.endsWith("/")
+                ? normTarget.substring(0, normTarget.length() - 1).lastIndexOf('/')
+                : normTarget.lastIndexOf('/');
+        String stripPrefix = parentSlash >= 0 ? normTarget.substring(0, parentSlash + 1) : "";
+
+        try (ZipFile zf = new ZipFile(src)) {
+            String canonicalDest = destDir.getCanonicalPath();
+            String canonicalRoot = canonicalDest + File.separator;
+            int count = 0;
+            long bytes = 0L;
+            byte[] buf = new byte[65536];
+            String lastOutPath = destDir.getAbsolutePath();
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry entry = en.nextElement();
+                String name = entry.getName();
+                boolean matches = isFolder ? name.startsWith(normTarget) : name.equals(normTarget);
+                if (!matches) continue;
+                String relName = name.startsWith(stripPrefix) ? name.substring(stripPrefix.length()) : name;
+                if (relName.isEmpty()) continue;
+                File outFile = new File(destDir, relName);
+                String canonicalOut = outFile.getCanonicalPath();
+                if (!canonicalOut.startsWith(canonicalRoot) && !canonicalOut.equals(canonicalDest)) {
+                    throw new SecurityException("Blocked unsafe zip entry path: " + name);
+                }
+                if (entry.isDirectory()) {
+                    outFile.mkdirs();
+                } else {
+                    File parent = outFile.getParentFile();
+                    if (parent != null && !parent.exists()) parent.mkdirs();
+                    try (InputStream is = new BufferedInputStream(zf.getInputStream(entry), 65536);
+                         OutputStream os = new BufferedOutputStream(new FileOutputStream(outFile), 65536)) {
+                        int r;
+                        while ((r = is.read(buf)) != -1) {
+                            os.write(buf, 0, r);
+                            bytes += r;
+                        }
+                        os.flush();
+                    }
+                    if (entry.getTime() > 0) outFile.setLastModified(entry.getTime());
+                }
+                lastOutPath = outFile.getAbsolutePath();
+                count++;
+            }
+            if (count == 0) {
+                return new WorkspaceStorageEngine.OperationResult(false, "", "Entry not found in archive: " + entryPath, 0, 0L);
+            }
+            return new WorkspaceStorageEngine.OperationResult(
+                    true,
+                    lastOutPath,
+                    "Extracted " + count + (count == 1 ? " item" : " items") + " (" + bytes + " bytes)",
+                    count,
+                    bytes
+            );
+        } catch (Exception e) {
+            return new WorkspaceStorageEngine.OperationResult(false, "", "Extract failed: " + e.getMessage(), 0, 0L);
+        }
+    }
+
+    public static WorkspaceStorageEngine.OperationResult deleteEntryOrFolder(
+            String archivePath,
+            String entryPath,
+            boolean isFolder,
+            boolean createBackup
+    ) {
+        File archive = new File(archivePath);
+        if (!archive.exists() || !archive.isFile()) {
+            return new WorkspaceStorageEngine.OperationResult(false, "", "Archive does not exist", 0, 0L);
+        }
+        String normTarget = isFolder
+                ? (entryPath.endsWith("/") ? entryPath : entryPath + "/")
+                : entryPath;
+        boolean apkMode = archivePath.toLowerCase(Locale.US).endsWith(".apk");
+        File temp = new File(archive.getParentFile(), archive.getName() + ".del.tmp");
+        int removed = 0;
+        byte[] buf = new byte[65536];
+        try {
+            try (ZipFile zf = new ZipFile(archive);
+                 ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(temp), 65536))) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry existing = en.nextElement();
+                    String name = existing.getName();
+                    boolean drop = isFolder ? name.startsWith(normTarget) : name.equals(normTarget);
+                    if (drop) {
+                        removed++;
+                        continue;
+                    }
+                    copyExistingZipEntry(zf, existing, zos, apkMode, buf);
+                }
+            }
+            if (removed == 0) {
+                temp.delete();
+                return new WorkspaceStorageEngine.OperationResult(false, "", "Entry not found: " + entryPath, 0, 0L);
+            }
+            if (createBackup) WorkspaceStorageEngine.createBackupFile(archive);
+            if (!archive.delete() || !temp.renameTo(archive)) {
+                temp.delete();
+                return new WorkspaceStorageEngine.OperationResult(false, "", "Failed to replace archive file", 0, 0L);
+            }
+            return new WorkspaceStorageEngine.OperationResult(
+                    true,
+                    archive.getAbsolutePath(),
+                    "Deleted " + removed + (removed == 1 ? " entry" : " entries"),
+                    removed,
+                    archive.length()
+            );
+        } catch (Exception e) {
+            temp.delete();
+            return new WorkspaceStorageEngine.OperationResult(false, "", "Delete entry failed: " + e.getMessage(), 0, 0L);
+        }
+    }
+
+    public static WorkspaceStorageEngine.OperationResult renameEntryOrFolder(
+            String archivePath,
+            String oldPath,
+            String newNameRaw,
+            boolean isFolder,
+            boolean createBackup
+    ) {
+        String newName = newNameRaw == null ? "" : newNameRaw.trim().replace("\\", "/");
+        while (newName.startsWith("/")) newName = newName.substring(1);
+        while (newName.endsWith("/")) newName = newName.substring(0, newName.length() - 1);
+        if (newName.isEmpty() || newName.contains("/") || newName.equals(".") || newName.equals("..")) {
+            return new WorkspaceStorageEngine.OperationResult(false, "", "Invalid entry name", 0, 0L);
+        }
+        File archive = new File(archivePath);
+        if (!archive.exists() || !archive.isFile()) {
+            return new WorkspaceStorageEngine.OperationResult(false, "", "Archive does not exist", 0, 0L);
+        }
+        String normOld = isFolder
+                ? (oldPath.endsWith("/") ? oldPath : oldPath + "/")
+                : oldPath;
+        String oldNoSlash = normOld.endsWith("/") ? normOld.substring(0, normOld.length() - 1) : normOld;
+        int lastSlash = oldNoSlash.lastIndexOf('/');
+        String parentPrefix = lastSlash >= 0 ? oldNoSlash.substring(0, lastSlash + 1) : "";
+        String normNew = parentPrefix + newName + (isFolder ? "/" : "");
+        if (normNew.equals(normOld)) {
+            return new WorkspaceStorageEngine.OperationResult(false, "", "Name unchanged", 0, 0L);
+        }
+
+        boolean apkMode = archivePath.toLowerCase(Locale.US).endsWith(".apk");
+        File temp = new File(archive.getParentFile(), archive.getName() + ".ren.tmp");
+        int renamed = 0;
+        byte[] buf = new byte[65536];
+        try {
+            try (ZipFile zf = new ZipFile(archive)) {
+                if (!isFolder && zf.getEntry(normNew) != null) {
+                    return new WorkspaceStorageEngine.OperationResult(false, "", "Target name already exists: " + newName, 0, 0L);
+                }
+                if (isFolder) {
+                    Enumeration<? extends ZipEntry> check = zf.entries();
+                    while (check.hasMoreElements()) {
+                        if (check.nextElement().getName().startsWith(normNew)) {
+                            return new WorkspaceStorageEngine.OperationResult(false, "", "Target folder already exists: " + newName, 0, 0L);
+                        }
+                    }
+                }
+                try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(temp), 65536))) {
+                    Enumeration<? extends ZipEntry> en = zf.entries();
+                    while (en.hasMoreElements()) {
+                        ZipEntry existing = en.nextElement();
+                        String name = existing.getName();
+                        boolean match = isFolder ? name.startsWith(normOld) : name.equals(normOld);
+                        if (!match) {
+                            copyExistingZipEntry(zf, existing, zos, apkMode, buf);
+                            continue;
+                        }
+                        String targetName = isFolder ? (normNew + name.substring(normOld.length())) : normNew;
+                        renamed++;
+                        if (existing.isDirectory()) {
+                            ZipEntry d = new ZipEntry(targetName.endsWith("/") ? targetName : targetName + "/");
+                            if (existing.getTime() > 0) d.setTime(existing.getTime());
+                            zos.putNextEntry(d);
+                            zos.closeEntry();
+                        } else {
+                            boolean keepStore = (apkMode && ("resources.arsc".equals(targetName) || NinePatchChunkGuard.isNinePatchEntry(targetName)))
+                                    || existing.getMethod() == ZipEntry.STORED;
+                            if (keepStore && existing.getSize() >= 0L && existing.getCrc() >= 0L) {
+                                ZipEntry out = new ZipEntry(targetName);
+                                if (existing.getTime() > 0) out.setTime(existing.getTime());
+                                out.setMethod(ZipEntry.STORED);
+                                out.setSize(existing.getSize());
+                                out.setCompressedSize(existing.getSize());
+                                out.setCrc(existing.getCrc());
+                                zos.putNextEntry(out);
+                                try (InputStream is = new BufferedInputStream(zf.getInputStream(existing), 65536)) {
+                                    int r;
+                                    while ((r = is.read(buf)) != -1) zos.write(buf, 0, r);
+                                }
+                                zos.closeEntry();
+                            } else {
+                                ZipEntry out = new ZipEntry(targetName);
+                                if (existing.getTime() > 0) out.setTime(existing.getTime());
+                                out.setMethod(ZipEntry.DEFLATED);
+                                zos.putNextEntry(out);
+                                try (InputStream is = new BufferedInputStream(zf.getInputStream(existing), 65536)) {
+                                    int r;
+                                    while ((r = is.read(buf)) != -1) zos.write(buf, 0, r);
+                                }
+                                zos.closeEntry();
+                            }
+                        }
+                    }
+                }
+            }
+            if (renamed == 0) {
+                temp.delete();
+                return new WorkspaceStorageEngine.OperationResult(false, "", "Entry not found: " + oldPath, 0, 0L);
+            }
+            if (createBackup) WorkspaceStorageEngine.createBackupFile(archive);
+            if (!archive.delete() || !temp.renameTo(archive)) {
+                temp.delete();
+                return new WorkspaceStorageEngine.OperationResult(false, "", "Failed to replace archive file", 0, 0L);
+            }
+            return new WorkspaceStorageEngine.OperationResult(
+                    true,
+                    archive.getAbsolutePath(),
+                    "Renamed to " + newName,
+                    renamed,
+                    archive.length()
+            );
+        } catch (Exception e) {
+            temp.delete();
+            return new WorkspaceStorageEngine.OperationResult(false, "", "Rename entry failed: " + e.getMessage(), 0, 0L);
         }
     }
 }

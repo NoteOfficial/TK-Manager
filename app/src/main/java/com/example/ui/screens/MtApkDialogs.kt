@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,21 +19,30 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -121,10 +131,12 @@ fun MtApkTapInfoDialog(
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.90f)
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(
                 modifier = Modifier
@@ -289,10 +301,12 @@ fun MtApkFunctionMenuDialog(
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.76f)
+            modifier = Modifier
+                .fillMaxWidth(0.76f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(
                 modifier = Modifier
@@ -371,10 +385,12 @@ fun MtSignApkDialog(
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.90f)
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp)) {
                 Text("Sign APK", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
@@ -530,10 +546,12 @@ fun MtSignApkDialog(
         Dialog(onDismissRequest = { showV1EditDialog = false }) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = Color(0xFF424242),
+                color = extras.surfaceElevated,
                 tonalElevation = 0.dp,
                 shadowElevation = 12.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text("Edit", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
@@ -584,6 +602,9 @@ fun MtLongPressContextMenuDialog(
     onShare: () -> Unit,
     onOpenWith: () -> Unit,
     onAddBookmark: () -> Unit,
+    onPermissions: () -> Unit = {},
+    onCreateLink: () -> Unit = {},
+    primaryActionLabel: String = "Add →",
     onDismiss: () -> Unit
 ) {
     val extras = LocalNeonExtras.current
@@ -591,25 +612,150 @@ fun MtLongPressContextMenuDialog(
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.84f)
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(modifier = Modifier.padding(vertical = 8.dp)) {
                 Text(
-                    text = "Long-press supported with a second long press for a single window operation",
-                    fontSize = 10.5.sp,
-                    color = extras.textMuted,
-                    lineHeight = 13.5.sp,
+                    text = entry.name,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = extras.primaryGlow,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                 )
                 HorizontalDivider(color = extras.border.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 2.dp))
-                MtContextMenuRow(Icons.AutoMirrored.Filled.ArrowForward, "Add →", onAdd, Icons.Filled.DriveFileMove, "Move →", onMove)
+                MtContextMenuRow(Icons.AutoMirrored.Filled.ArrowForward, primaryActionLabel, onAdd, Icons.Filled.DriveFileMove, "Move →", onMove)
                 MtContextMenuRow(Icons.Filled.Delete, "Delete", onDelete, Icons.Filled.DriveFileRenameOutline, "Rename", onRename)
                 MtContextMenuRow(Icons.Filled.Build, "Tools", onTools, Icons.Filled.FolderZip, "Compress", onCompress)
+                MtContextMenuRow(Icons.Filled.Security, "Permissions", onPermissions, Icons.Filled.Link, "Create Link", onCreateLink)
                 MtContextMenuRow(Icons.Filled.Info, "Properties", onProperties, Icons.Filled.Share, "Share", onShare)
                 MtContextMenuRow(Icons.AutoMirrored.Filled.OpenInNew, "Open with...", onOpenWith, Icons.Filled.BookmarkAdd, "Add bookmark", onAddBookmark)
+            }
+        }
+    }
+}
+
+/**
+ * MT Manager 2-column context menu for entries inside an open virtual APK / ZIP archive.
+ */
+@Composable
+fun MtVirtualEntryContextMenuDialog(
+    displayName: String,
+    isFolder: Boolean,
+    onExtract: () -> Unit,
+    onOpenWith: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    onCopyName: () -> Unit,
+    onCopyPath: () -> Unit,
+    onProperties: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val extras = LocalNeonExtras.current
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BackHandler(onBack = onDismiss)
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = extras.surfaceElevated,
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
+        ) {
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                Text(
+                    text = displayName,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = extras.primaryGlow,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                )
+                HorizontalDivider(color = extras.border.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 2.dp))
+                if (isFolder) {
+                    MtContextMenuRow(Icons.AutoMirrored.Filled.ArrowForward, "Extract →", onExtract, Icons.Filled.DriveFileRenameOutline, "Rename", onRename)
+                    MtContextMenuRow(Icons.Filled.Delete, "Delete", onDelete, Icons.Filled.ContentCopy, "Copy name", onCopyName)
+                    MtContextMenuRow(Icons.Filled.Link, "Copy path", onCopyPath, Icons.Filled.Info, "Properties", onProperties)
+                } else {
+                    MtContextMenuRow(Icons.AutoMirrored.Filled.ArrowForward, "Extract →", onExtract, Icons.AutoMirrored.Filled.OpenInNew, "Open with...", onOpenWith)
+                    MtContextMenuRow(Icons.Filled.Delete, "Delete", onDelete, Icons.Filled.DriveFileRenameOutline, "Rename", onRename)
+                    MtContextMenuRow(Icons.Filled.ContentCopy, "Copy name", onCopyName, Icons.Filled.Link, "Copy path", onCopyPath)
+                    MtContextMenuRow(Icons.Filled.Info, "Properties", onProperties, Icons.Filled.Close, "Cancel", onDismiss)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MtVirtualEntryPropertiesDialog(
+    displayName: String,
+    fullEntryPath: String,
+    isFolder: Boolean,
+    sizeBytes: Long,
+    compressedBytes: Long,
+    crc32: Long,
+    method: Int,
+    timeMs: Long,
+    onCopyPath: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val extras = LocalNeonExtras.current
+    val methodText = when (method) {
+        0 -> "STORED (0)"
+        8 -> "DEFLATED (8)"
+        else -> if (isFolder) "Directory" else "Method $method"
+    }
+    val dateText = if (timeMs > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(timeMs)) else "Unknown"
+    val crcHex = if (isFolder) "—" else String.format(Locale.US, "%08X", crc32 and 0xFFFFFFFFL)
+    val ratioText = if (!isFolder && sizeBytes > 0L) {
+        val pct = (100.0 * compressedBytes / sizeBytes).coerceIn(0.0, 200.0)
+        String.format(Locale.US, "%.1f%%", pct)
+    } else "—"
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BackHandler(onBack = onDismiss)
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = extras.surfaceElevated,
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Properties", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
+                Text(displayName, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = extras.primaryGlow)
+                HorizontalDivider(color = extras.border.copy(alpha = 0.45f))
+                Text("Path: $fullEntryPath", fontSize = 12.sp, color = extras.textPrimary)
+                Text("Type: ${if (isFolder) "Folder" else "File"}", fontSize = 12.sp, color = extras.textMuted)
+                Text("Size: ${ApkIconLoader.formatMtSize(sizeBytes)} ($sizeBytes B)", fontSize = 12.sp, color = extras.textMuted)
+                if (!isFolder) {
+                    Text("Compressed: ${ApkIconLoader.formatMtSize(compressedBytes)} ($ratioText)", fontSize = 12.sp, color = extras.textMuted)
+                    Text("CRC32: $crcHex", fontSize = 12.sp, fontFamily = JetBrainsMonoFontFamily, color = extras.textMuted)
+                }
+                Text("Method: $methodText", fontSize = 12.sp, color = extras.textMuted)
+                Text("Modified: $dateText", fontSize = 12.sp, color = extras.textMuted)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onCopyPath) {
+                        Text("COPY PATH", color = extras.primaryGlow, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("CLOSE", color = extras.textPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
     }
@@ -659,36 +805,177 @@ private fun MtContextMenuRow(
 @Composable
 fun MtRenameDialog(
     initialName: String,
+    sourcePath: String = "",
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val extras = LocalNeonExtras.current
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val isSingleApk = initialName.endsWith(".apk", ignoreCase = true)
     var name by remember { mutableStateOf(initialName) }
+    var usePatternMode by remember { mutableStateOf(false) }
+    var pattern by remember { mutableStateOf("{name}_v{ver}_{code}") }
+
+    val apkMeta = remember(sourcePath, isSingleApk) {
+        if (!isSingleApk || sourcePath.isBlank()) return@remember null
+        runCatching {
+            val pm = context.packageManager
+            @Suppress("DEPRECATION")
+            val pi = pm.getPackageArchiveInfo(sourcePath, 0) ?: return@runCatching null
+            val appName = pi.applicationInfo?.let {
+                it.sourceDir = sourcePath
+                it.publicSourceDir = sourcePath
+                runCatching { pm.getApplicationLabel(it).toString() }.getOrNull()
+            } ?: File(sourcePath).nameWithoutExtension
+            val pkg = pi.packageName.orEmpty()
+            val ver = pi.versionName.orEmpty().ifBlank { "1.0" }
+            val code = if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
+            val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+            val abi = runCatching {
+                java.util.zip.ZipFile(sourcePath).use { zf ->
+                    val en = zf.entries()
+                    val abis = mutableSetOf<String>()
+                    while (en.hasMoreElements()) {
+                        val n = en.nextElement().name
+                        if (n.startsWith("lib/") && n.endsWith(".so")) {
+                            abis.add(n.removePrefix("lib/").substringBefore('/'))
+                        }
+                    }
+                    if (abis.isEmpty()) "universal" else abis.sorted().joinToString("-")
+                }
+            }.getOrDefault("universal")
+            mapOf("name" to appName, "pkg" to pkg, "ver" to ver, "code" to code.toString(), "date" to date, "abi" to abi)
+        }.getOrNull()
+    }
+
+    fun applyApkPattern(rawPattern: String): String {
+        val m = apkMeta ?: return name
+        // Support multiple expressions separated by newline or ';;' (first non-empty result wins, or s/old/new/ transform chains)
+        val exprs = rawPattern.split(Regex("\\r?\\n|;;")).map { it.trim() }.filter { it.isNotEmpty() }
+        if (exprs.isEmpty()) return name
+        var out = exprs.first()
+        m.forEach { (k, v) -> out = out.replace("{$k}", v) }
+        for (extra in exprs.drop(1)) {
+            if (extra.startsWith("s/") && extra.count { it == '/' } >= 2) {
+                val segs = extra.split("/")
+                if (segs.size >= 3) {
+                    out = out.replace(segs[1], segs[2])
+                }
+            } else if (extra.contains("->")) {
+                val pair = extra.split("->", limit = 2)
+                out = out.replace(pair[0].trim(), pair[1].trim())
+            } else {
+                var expanded = extra
+                m.forEach { (k, v) -> expanded = expanded.replace("{$k}", v) }
+                if (expanded.isNotBlank()) out += "_$expanded"
+            }
+        }
+        out = out.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+        return if (out.endsWith(".apk", true)) out else "$out.apk"
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.88f)
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp)) {
-                Text("Rename", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("mt_rename_input")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Rename", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
+                    if (isSingleApk && apkMeta != null) {
+                        TextButton(onClick = {
+                            usePatternMode = !usePatternMode
+                            if (usePatternMode) name = applyApkPattern(pattern)
+                        }) {
+                            Text(
+                                if (usePatternMode) "MANUAL" else "APK PATTERN",
+                                color = extras.primaryGlow,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                if (usePatternMode && isSingleApk && apkMeta != null) {
+                    OutlinedTextField(
+                        value = pattern,
+                        onValueChange = {
+                            pattern = it
+                            name = applyApkPattern(it)
+                        },
+                        label = { Text("Patterns (newline/;; for multi-expr, old->new)") },
+                        minLines = 1,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth().testTag("mt_rename_pattern_input")
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("{name}", "{pkg}", "{ver}", "{code}", "{date}", "{abi}").forEach { tok ->
+                            Surface(
+                                onClick = {
+                                    pattern += tok
+                                    name = applyApkPattern(pattern)
+                                },
+                                shape = RoundedCornerShape(4.dp),
+                                color = extras.surface,
+                                modifier = Modifier.border(0.8.dp, extras.primaryGlow.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                            ) {
+                                Text(
+                                    tok,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    color = extras.primaryGlow,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Preview: $name",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        color = extras.successGlow,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("mt_rename_input")
+                    )
+                }
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
                         val pasted = clipboard.getText()?.text.orEmpty()
-                        if (pasted.isNotEmpty()) name = pasted.trim()
+                        if (pasted.isNotEmpty()) {
+                            if (usePatternMode) {
+                                pattern = pasted.trim()
+                                name = applyApkPattern(pattern)
+                            } else {
+                                name = pasted.trim()
+                            }
+                        }
                     }) {
                         Text("PASTE", color = extras.primaryGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
@@ -748,10 +1035,12 @@ fun MtAddArchiveDialog(
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.90f)
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(modifier = Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 8.dp)) {
                 Text("Add", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
@@ -892,66 +1181,101 @@ fun MtXmlOpenWithDialog(
     onSelect: (mode: String) -> Unit, // "DECOMPILE", "STRING_POOL", "VIEW_IMAGE", "XML2SVG", "XML2PNG"
     onDismiss: () -> Unit
 ) {
-    val options = if (isVectorCandidate) {
+    val pages = if (isVectorCandidate) {
         listOf(
-            "DECOMPILE" to "Decompile",
-            "STRING_POOL" to "String pool",
-            "VIEW_IMAGE" to "View image",
-            "XML2SVG" to "Xml2Svg",
-            "XML2PNG" to "Xml2Png"
+            "XML" to listOf("DECOMPILE" to "Decompile", "STRING_POOL" to "String pool"),
+            "VECTOR" to listOf("VIEW_IMAGE" to "View image", "XML2SVG" to "Xml2Svg", "XML2PNG" to "Xml2Png")
         )
     } else {
         listOf(
-            "DECOMPILE" to "Decompile",
-            "STRING_POOL" to "String pool"
+            "XML" to listOf("DECOMPILE" to "Decompile", "STRING_POOL" to "String pool")
         )
     }
+
+    val extras = LocalNeonExtras.current
+    val pagerState = rememberPagerState(pageCount = { pages.size })
+    val scope = rememberCoroutineScope()
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth(0.84f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
                 .testTag("xml_open_with_dialog")
         ) {
-            Column(modifier = Modifier.padding(top = 22.dp, start = 24.dp, end = 24.dp, bottom = 14.dp)) {
+            Column(modifier = Modifier.padding(top = 20.dp, bottom = 12.dp)) {
                 Text(
                     text = "Open with...",
                     fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFFFFFFF)
+                    color = extras.textPrimary,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
                 )
-                Spacer(modifier = Modifier.height(14.dp))
-                options.forEach { (id, label) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { onSelect(id) }
-                            .testTag("xml_open_opt_${id.lowercase(Locale.US)}"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .border(
-                                    width = 2.dp,
-                                    color = Color(0xFFB5B5B5),
-                                    shape = CircleShape
+                if (pages.size > 1) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pages.forEachIndexed { idx, (tabTitle, _) ->
+                            val selected = pagerState.currentPage == idx
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { scope.launch { pagerState.animateScrollToPage(idx) } }
+                                    .padding(vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    tabTitle,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) extras.primaryGlow else extras.textMuted
                                 )
-                        )
-                        Spacer(modifier = Modifier.width(24.dp))
-                        Text(
-                            text = label,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFFF5F5F5)
-                        )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.dp)
+                                        .background(if (selected) extras.primaryGlow else Color.Transparent)
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { pageIdx ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        pages[pageIdx].second.forEach { (id, label) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .clickable { onSelect(id) }
+                                    .padding(horizontal = 24.dp)
+                                    .testTag("xml_open_opt_${id.lowercase(Locale.US)}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .border(
+                                            width = 2.dp,
+                                            color = extras.textMuted,
+                                            shape = CircleShape
+                                        )
+                                )
+                                Spacer(modifier = Modifier.width(22.dp))
+                                Text(
+                                    text = label,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = extras.textPrimary
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -975,13 +1299,15 @@ fun MtVectorPreviewDialog(
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.86f)
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(modifier = Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(File(entryName).name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(File(entryName).name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
                 Spacer(modifier = Modifier.height(14.dp))
                 Box(
                     modifier = Modifier
@@ -1027,17 +1353,19 @@ fun MtMultiDexPickerDialog(
         mutableStateOf(selectedDexEntries.ifEmpty { dexEntries.take(1).toSet() })
     }
     val allSelected = draft.size == dexEntries.size && dexEntries.isNotEmpty()
-    val accentBlue = Color(0xFF2196F3)
+    val extras = LocalNeonExtras.current
+    val accentBlue = extras.primaryGlow
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth(0.84f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
                 .testTag("multidex_picker_dialog")
         ) {
             Column(modifier = Modifier.padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp)) {
@@ -1045,7 +1373,7 @@ fun MtMultiDexPickerDialog(
                     text = "MultiDex",
                     fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    color = extras.textPrimary
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Column(
@@ -1073,17 +1401,17 @@ fun MtMultiDexPickerDialog(
                                     .background(if (checked) accentBlue else Color.Transparent)
                                     .border(
                                         width = 1.8.dp,
-                                        color = if (checked) accentBlue else Color(0xFFB5B5B5),
+                                        color = if (checked) accentBlue else extras.textMuted,
                                         shape = RoundedCornerShape(2.dp)
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (checked) {
-                                    Text(
-                                        text = "✓",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = if (extras.isDark) extras.background else Color.White,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
                             }
@@ -1092,7 +1420,7 @@ fun MtMultiDexPickerDialog(
                                 text = name,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color(0xFFF5F5F5),
+                                color = extras.textPrimary,
                                 maxLines = 1,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1136,7 +1464,7 @@ fun MtMultiDexPickerDialog(
                     ) {
                         Text(
                             text = "OK",
-                            color = if (draft.isNotEmpty()) accentBlue else Color(0xFF7A7A7A),
+                            color = if (draft.isNotEmpty()) accentBlue else extras.textMuted.copy(alpha = 0.5f),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )

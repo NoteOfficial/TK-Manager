@@ -204,13 +204,17 @@ data class RemoteServerState(
     val isRunning: Boolean = false,
     val url: String = "",
     val requestCount: Int = 0,
-    val lastLog: String = "Stopped"
+    val lastLog: String = "Stopped",
+    val recentLogs: List<String> = emptyList(),
+    val compactMode: Boolean = true
 )
 
 enum class TkSidebarTool {
     NONE,
     PLUGIN_MANAGER,
     REMOTE_MANAGEMENT,
+    QUICK_TRANSFER,
+    SFTP_SSH,
     SCREEN_COLOR_PICKER,
     EXTRACT_APK,
     ACTIVITY_RECORD,

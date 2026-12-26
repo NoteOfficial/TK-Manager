@@ -299,6 +299,108 @@ public final class ArscEditorEngine {
         }
     }
 
+    /**
+     * Deletes a resource entry from resources.arsc by setting its offset in RES_TABLE_TYPE_TYPE
+     * to 0xFFFFFFFF (NO_ENTRY) so all remaining resource IDs stay valid and aligned.
+     */
+    public static ArscWriteResult deleteResourceEntry(byte[] originalArsc, String resIdHexOrKey) {
+        if (originalArsc == null || originalArsc.length < 16) {
+            return new ArscWriteResult(false, null, "Invalid ARSC buffer");
+        }
+        if (resIdHexOrKey == null || resIdHexOrKey.trim().isEmpty()) {
+            return new ArscWriteResult(false, null, "Missing resource ID or key name");
+        }
+        String query = resIdHexOrKey.trim();
+        Integer targetResId = null;
+        if (query.startsWith("0x") || query.startsWith("0X")) {
+            try {
+                targetResId = (int) Long.parseLong(query.substring(2), 16);
+            } catch (NumberFormatException ignored) {}
+        }
+
+        try {
+            byte[] copy = originalArsc.clone();
+            ByteBuffer buf = ByteBuffer.wrap(copy).order(ByteOrder.LITTLE_ENDIAN);
+            int tableType = buf.getShort(0) & 0xFFFF;
+            int tableHeader = buf.getShort(2) & 0xFFFF;
+            if (tableType != RES_TABLE_TYPE) {
+                return new ArscWriteResult(false, null, "Not a valid resources.arsc table");
+            }
+
+            int deletedCount = 0;
+            buf.position(tableHeader);
+            while (buf.position() + 8 <= copy.length) {
+                int chunkStart = buf.position();
+                int chunkType = buf.getShort() & 0xFFFF;
+                int chunkHeaderSize = buf.getShort() & 0xFFFF;
+                int chunkSize = buf.getInt();
+                if (chunkSize < 8 || chunkStart + chunkSize > copy.length) break;
+
+                if (chunkType == RES_TABLE_PACKAGE_TYPE) {
+                    int pkgId = buf.getInt();
+                    buf.position(buf.position() + 256); // package name
+                    buf.getInt(); // typeStringsOff
+                    buf.getInt(); // lastPublicType
+                    int keyStringsOff = buf.getInt();
+                    buf.getInt(); // lastPublicKey
+
+                    List<String> keyStrings = (keyStringsOff > 0 && chunkStart + keyStringsOff < copy.length)
+                            ? readStringPool(copy, chunkStart + keyStringsOff, 40000)
+                            : new ArrayList<>();
+
+                    int pos = chunkStart + chunkHeaderSize;
+                    while (pos + 8 <= chunkStart + chunkSize) {
+                        int subType = buf.getShort(pos) & 0xFFFF;
+                        int subHeader = buf.getShort(pos + 2) & 0xFFFF;
+                        int subSize = buf.getInt(pos + 4);
+                        if (subSize < 8 || pos + subSize > chunkStart + chunkSize) break;
+
+                        if (subType == RES_TABLE_TYPE_TYPE) {
+                            int typeId = buf.get(pos + 8) & 0xFF;
+                            int entryCount = buf.getInt(pos + 12);
+                            int entriesStart = buf.getInt(pos + 16);
+                            int offsetsPos = pos + subHeader;
+                            int dataBase = pos + entriesStart;
+
+                            for (int i = 0; i < entryCount; i++) {
+                                int offSlot = offsetsPos + i * 4;
+                                if (offSlot + 4 > pos + subSize) break;
+                                int entryOff = buf.getInt(offSlot);
+                                if (entryOff == -1) continue;
+                                int resId = (pkgId << 24) | (typeId << 16) | i;
+
+                                boolean match = false;
+                                if (targetResId != null) {
+                                    match = (resId == targetResId);
+                                } else {
+                                    int ePos = dataBase + entryOff;
+                                    if (ePos + 8 <= pos + subSize) {
+                                        int keyIdx = buf.getInt(ePos + 4);
+                                        if (keyIdx >= 0 && keyIdx < keyStrings.size()) {
+                                            match = query.equals(keyStrings.get(keyIdx));
+                                        }
+                                    }
+                                }
+                                if (match) {
+                                    buf.putInt(offSlot, -1); // RES_TABLE_TYPE_NO_ENTRY
+                                    deletedCount++;
+                                }
+                            }
+                        }
+                        pos += subSize;
+                    }
+                }
+                buf.position(chunkStart + chunkSize);
+            }
+            if (deletedCount == 0) {
+                return new ArscWriteResult(false, originalArsc, "No matching ARSC entry found for '" + query + "'");
+            }
+            return new ArscWriteResult(true, copy, "Deleted " + deletedCount + " ARSC entry reference(s) for " + query);
+        } catch (Throwable t) {
+            return new ArscWriteResult(false, null, "ARSC delete failed: " + t.getMessage());
+        }
+    }
+
     private static byte[] buildUtf8StringPool(List<String> strings) {
         ByteArrayOutputStream strData = new ByteArrayOutputStream();
         int[] offsets = new int[strings.size()];

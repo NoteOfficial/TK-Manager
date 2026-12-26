@@ -106,7 +106,18 @@ import com.example.ui.screens.DexRedivisionDialog
 import com.example.ui.screens.HtmlPreviewModal
 import com.example.ui.screens.InjectComponentDialog
 import com.example.core.ApkFunctionSuiteEngine
+import com.example.core.LanQuickTransferEngine
+import com.example.core.UiAnalysisEngine
+import com.example.core.WorkspaceStorageEngine
+import com.example.ui.screens.BatchRenameModal
+import com.example.ui.screens.DexDiffModal
+import com.example.ui.screens.FileListExportModal
+import com.example.ui.screens.HexCompareModal
+import com.example.ui.screens.ImageViewerModal
 import com.example.ui.screens.KeystoreManagerModal
+import com.example.ui.screens.MusicPlayerModal
+import com.example.ui.screens.SoEditorModal
+import com.example.ui.screens.SqliteEditorModal
 import com.example.ui.screens.KillSignatureVerificationDialog
 import com.example.ui.screens.MtAddArchiveDialog
 import com.example.ui.screens.MtApkFunctionMenuDialog
@@ -142,9 +153,9 @@ class MainActivity : ComponentActivity() {
         val bootTheme = com.example.data.PreferencesRepository.readBootThemeMode(this)
         val bootBg = when (bootTheme) {
             com.example.data.ThemeMode.LIGHT -> android.graphics.Color.WHITE
-            com.example.data.ThemeMode.BLUE -> android.graphics.Color.parseColor("#1D2430")
-            com.example.data.ThemeMode.GOLDEN -> android.graphics.Color.parseColor("#2A2A2A")
-            com.example.data.ThemeMode.DARK -> android.graphics.Color.parseColor("#212121")
+            com.example.data.ThemeMode.BLUE -> android.graphics.Color.parseColor("#060E1D")
+            com.example.data.ThemeMode.GOLDEN -> android.graphics.Color.parseColor("#070512")
+            com.example.data.ThemeMode.DARK -> android.graphics.Color.BLACK
         }
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bootBg))
         val isLightBoot = bootTheme == com.example.data.ThemeMode.LIGHT
@@ -181,6 +192,53 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
 
     var promptedFilePermThisSession by rememberSaveable { mutableStateOf(false) }
     var showTerminalDialog by remember { mutableStateOf(false) }
+    var imageViewerPath by remember { mutableStateOf<String?>(null) }
+    var musicPlayerPath by remember { mutableStateOf<String?>(null) }
+    var hexComparePair by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var activeSqlitePath by remember { mutableStateOf<String?>(null) }
+    var batchRenamePaths by remember { mutableStateOf<List<String>?>(null) }
+    var dexDiffPair by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var quickTransferInitialFile by remember { mutableStateOf<String?>(null) }
+    var activeSoPath by remember { mutableStateOf<String?>(null) }
+    var exportListTarget by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
+    val extrasForSync = LocalNeonExtras.current
+    LaunchedEffect(prefs.mcpDisabledTools, bookmarks, extrasForSync.isDark) {
+        viewModel.tkTools.syncRemoteServerConfig(
+            disabledToolsCsv = prefs.mcpDisabledTools,
+            bookmarkPaths = bookmarks.map { it.path },
+            isDarkTheme = extrasForSync.isDark
+        )
+    }
+
+    val launchStandaloneTerminal: (String, String, String) -> Unit = { initialDir, title, initialCmd ->
+        val intent = Intent(context, TerminalActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            putExtra(TerminalActivity.EXTRA_INITIAL_DIR, initialDir)
+            putExtra(TerminalActivity.EXTRA_TITLE, title)
+            if (initialCmd.isNotBlank()) putExtra(TerminalActivity.EXTRA_INITIAL_CMD, initialCmd)
+        }
+        runCatching { context.startActivity(intent) }.onFailure { showTerminalDialog = true }
+    }
+
+    val launchVideoPlayer: (String) -> Unit = { path ->
+        UiAnalysisEngine.record("Player", "Opened VideoPlayer: ${java.io.File(path).name}")
+        val intent = Intent(context, VideoPlayerActivity::class.java).apply {
+            putExtra(VideoPlayerActivity.EXTRA_VIDEO_PATH, path)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            viewModel.postNotice("Video Player", "Unable to launch player: ${it.message}")
+        }
+    }
+
+    LaunchedEffect(uiState.selectedBottomTab) {
+        val tabName = when (uiState.selectedBottomTab) {
+            0 -> "TK Manager"
+            1 -> "ApkSplit"
+            else -> "Profile"
+        }
+        UiAnalysisEngine.record("Navigation", "Switched to tab: $tabName")
+    }
 
     val legacyStorageLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -300,7 +358,10 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                             viewModel.tkTools.openNewScratchBuffer(activeDir)
                         }
                     },
-                    onOpenTerminal = { showTerminalDialog = true },
+                    onOpenTerminal = {
+                        val activeDir = if (uiState.activePane == ActivePane.LEFT) uiState.leftPath else uiState.rightPath
+                        launchStandaloneTerminal(activeDir, "Terminal Simulator", "")
+                    },
                     onOpenRecycleBin = {
                         val recycleDir = com.example.core.WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, ".recycle").absolutePath
                         viewModel.navigatePane(uiState.activePane, recycleDir)
@@ -336,9 +397,9 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 }
             },
             bottomBar = {
-                val navBg = if (extras.isDark) androidx.compose.ui.graphics.Color(0xFF212121) else extras.surface
-                val navDivider = if (extras.isDark) androidx.compose.ui.graphics.Color(0xFF3A3A3A) else extras.border
-                val navIndicator = if (extras.isDark) androidx.compose.ui.graphics.Color(0xFF2D2D2D) else extras.primaryGlow.copy(alpha = 0.14f)
+                val navBg = extras.surface
+                val navDivider = extras.border
+                val navIndicator = extras.primaryGlow.copy(alpha = if (extras.isDark) 0.16f else 0.14f)
                 Column {
                     HorizontalDivider(color = navDivider, thickness = 0.8.dp)
                     NavigationBar(
@@ -514,10 +575,34 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         onPromptAddToArchive = { targetArchive, sources ->
                             viewModel.tkTools.promptAddToArchive(targetArchive, sources)
                         },
+                        onPromptAddToArchiveWithPrefix = { targetArchive, sources, prefix ->
+                            viewModel.tkTools.promptAddToArchive(targetArchive, sources, prefix)
+                        },
                         leftVirtualApk = tkToolsState.leftVirtualApk,
                         rightVirtualApk = tkToolsState.rightVirtualApk,
                         onVirtualApkNavigate = { pane, prefix -> viewModel.tkTools.navigateVirtualApk(prefix, pane) },
                         onVirtualApkClose = { pane -> viewModel.tkTools.closeVirtualApk(pane) },
+                        onVirtualApkRefresh = { pane -> viewModel.tkTools.refreshVirtualApk(pane) },
+                        onVirtualApkExtractEntry = { apkPath, entryPath, isFolder, destDir ->
+                            viewModel.tkTools.extractVirtualEntryToDir(apkPath, entryPath, isFolder, destDir)
+                        },
+                        onVirtualApkDeleteEntry = { apkPath, entryPath, isFolder, pane ->
+                            viewModel.tkTools.deleteVirtualEntry(apkPath, entryPath, isFolder, pane)
+                        },
+                        onVirtualApkRenameEntry = { apkPath, oldPath, newName, isFolder, pane ->
+                            viewModel.tkTools.renameVirtualEntry(apkPath, oldPath, newName, isFolder, pane)
+                        },
+                        onVirtualApkOpenExtracted = { apkPath, entryName, kind ->
+                            viewModel.tkTools.extractVirtualEntryToTemp(apkPath, entryName) { tempPath ->
+                                when (kind) {
+                                    "SO" -> activeSoPath = tempPath
+                                    "IMAGE" -> imageViewerPath = tempPath
+                                    "AUDIO" -> musicPlayerPath = tempPath
+                                    "SQLITE" -> activeSqlitePath = tempPath
+                                    "VIDEO" -> launchVideoPlayer(tempPath)
+                                }
+                            }
+                        },
                         onVirtualApkFunction = { apkPath -> viewModel.tkTools.openApkFunctionMenu(apkPath) },
                         onVirtualApkOpenManifest = { apkPath -> viewModel.tkTools.promptXmlOpenWith(apkPath, "AndroidManifest.xml") },
                         onVirtualApkOpenDex = { apkPath, dexEntry -> viewModel.tkTools.promptDexOpenWith(apkPath, dexEntry, null) },
@@ -528,7 +613,10 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         onSetSortMode = { mode -> viewModel.setSortMode(mode) },
                         onSwapWindows = { viewModel.swapWindows() },
                         onSetHomePath = { path -> viewModel.setHomePath(path) },
-                        onOpenTerminal = { showTerminalDialog = true },
+                        onOpenTerminal = {
+                            val activeDir = if (uiState.activePane == ActivePane.LEFT) uiState.leftPath else uiState.rightPath
+                            launchStandaloneTerminal(activeDir, "Terminal Simulator", "")
+                        },
                         onOpenPreferences = { viewModel.setPreferencesOpen(true) },
                         onExitApp = { (context as? android.app.Activity)?.finish() },
                         onRunRecursiveSearch = { root, q, sub, content ->
@@ -536,7 +624,51 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         },
                         onCancelSearch = { viewModel.cancelRecursiveSearch() },
                         onClearSearchResults = { viewModel.clearSearchResults() },
-                        onLocateSearchResult = { path -> viewModel.locatePathInTkManager(path) }
+                        onLocateSearchResult = { path -> viewModel.locatePathInTkManager(path) },
+                        onPreviewHtmlDirect = { path -> viewModel.tkTools.openHtmlOfflinePreview(path) },
+                        onOpenImageViewer = { path ->
+                            UiAnalysisEngine.record("Viewer", "Opened ImageViewer: ${java.io.File(path).name}")
+                            imageViewerPath = path
+                        },
+                        onOpenMusicPlayer = { path ->
+                            UiAnalysisEngine.record("Player", "Opened MusicPlayer: ${java.io.File(path).name}")
+                            musicPlayerPath = path
+                        },
+                        onOpenHexCompare = { left, right ->
+                            UiAnalysisEngine.record("HexCompare", "Comparing ${java.io.File(left).name} vs ${java.io.File(right).name}")
+                            hexComparePair = left to right
+                        },
+                        onOpenTarArchive = { path -> viewModel.tkTools.extractTarArchive(path) },
+                        onOpenSqlite = { path ->
+                            UiAnalysisEngine.record("SQLite", "Opened ${java.io.File(path).name}")
+                            activeSqlitePath = path
+                        },
+                        onOpenVideo = { path -> launchVideoPlayer(path) },
+                        onOpenBatchRename = { paths ->
+                            if (paths.isNotEmpty()) batchRenamePaths = paths
+                        },
+                        onOpenDexDiff = { left, right ->
+                            UiAnalysisEngine.record("DexDiff", "Comparing ${java.io.File(left).name} vs ${java.io.File(right).name}")
+                            dexDiffPair = left to right
+                        },
+                        onQuickTransferFile = { path ->
+                            val receiveDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "QuickTransfer")
+                            if (!LanQuickTransferEngine.getInstance().isRunning) {
+                                LanQuickTransferEngine.getInstance().start(receiveDir)
+                            }
+                            quickTransferInitialFile = path
+                            viewModel.tkTools.openSidebarTool(com.example.viewmodel.TkSidebarTool.QUICK_TRANSFER)
+                        },
+                        onOpenSoEditor = { path ->
+                            UiAnalysisEngine.record("SO Editor", "Opened ${java.io.File(path).name}")
+                            activeSoPath = path
+                        },
+                        onOpenFileListExport = { path, isArch ->
+                            UiAnalysisEngine.record("ExportList", "Exporting ${java.io.File(path).name}")
+                            exportListTarget = path to isArch
+                        },
+                        onUpdatePrefs = { transform -> viewModel.updatePreferences(transform) },
+                        onStatusNotice = { msg -> viewModel.postNotice("TK Manager", msg) }
                     )
                 }
 
@@ -597,7 +729,10 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
         TkSidebarToolModal(
             toolsState = tkToolsState,
             installedApps = uiState.installedApps,
-            onClose = { viewModel.tkTools.closeSidebarTool() },
+            onClose = {
+                quickTransferInitialFile = null
+                viewModel.tkTools.closeSidebarTool()
+            },
             onCreatePlugin = { name -> viewModel.tkTools.createSamplePluginScheme(name) },
             onTogglePlugin = { item -> viewModel.tkTools.togglePluginScheme(item) },
             onToggleRemoteServer = { port -> viewModel.tkTools.toggleRemoteServer(port) },
@@ -609,7 +744,22 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 viewModel.tkTools.closeSidebarTool()
                 viewModel.locatePathInTkManager(path)
             },
-            onRequestOverlayPerm = {}
+            onRequestOverlayPerm = {},
+            mcpDisabledTools = prefs.mcpDisabledTools,
+            onUpdateMcpDisabledTools = { nextCsv ->
+                viewModel.updatePreferences { it.copy(mcpDisabledTools = nextCsv) }
+            },
+            sftpProfilesJson = prefs.sftpProfilesJson,
+            onSaveSftpProfilesJson = { nextJson ->
+                viewModel.updatePreferences { it.copy(sftpProfilesJson = nextJson) }
+            },
+            customWorkspaceDir = prefs.customWorkspaceDir,
+            quickTransferInitialFile = quickTransferInitialFile,
+            onOpenSshTerminal = { title, cmd ->
+                val activeDir = if (uiState.activePane == ActivePane.LEFT) uiState.leftPath else uiState.rightPath
+                launchStandaloneTerminal(activeDir, title, cmd)
+            },
+            onStatusNotice = { msg -> viewModel.postNotice("Quick Transfer", msg) }
         )
 
         // Virtual APK browser now lives inline inside the active dual-pane (MT Manager behavior)
@@ -698,6 +848,8 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
         tkToolsState.pendingHtmlFile?.let { htmlPath ->
             WebFunctionsDialog(
                 filePath = htmlPath,
+                currentOpenMode = prefs.webFileOpenMode,
+                onChangeOpenMode = { mode -> viewModel.updatePreferences { it.copy(webFileOpenMode = mode) } },
                 onEdit = { p ->
                     viewModel.tkTools.dismissHtmlPrompt()
                     viewModel.tkTools.openFileInBufferEditor(p, null)
@@ -710,6 +862,8 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
         tkToolsState.htmlPreview?.let { hPreview ->
             HtmlPreviewModal(
                 state = hPreview,
+                currentOpenMode = prefs.webFileOpenMode,
+                onChangeOpenMode = { mode -> viewModel.updatePreferences { it.copy(webFileOpenMode = mode) } },
                 onEditHtml = { p ->
                     viewModel.tkTools.closeHtmlPreview()
                     viewModel.tkTools.openFileInBufferEditor(p, null)
@@ -770,12 +924,101 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 strings = strings,
                 hasOverlayPermission = false,
                 hasAccessibilityEnabled = false,
-                onUpdatePrefs = viewModel::updatePreferences,
+                onUpdatePrefs = { updater ->
+                    val next = updater(prefs)
+                    viewModel.updatePreferences(updater)
+                    viewModel.tkTools.updateMcpCompactMode(next.mcpCompactMode)
+                },
                 onCleanTemp = viewModel::cleanTempDirectory,
                 onRemoveBookmark = viewModel::removeBookmark,
                 onRequestOverlayPermission = {},
                 onOpenAccessibilitySettings = {},
                 onDismiss = { viewModel.setPreferencesOpen(false) }
+            )
+        }
+
+        imageViewerPath?.let { imgPath ->
+            ImageViewerModal(
+                filePath = imgPath,
+                onClose = { imageViewerPath = null }
+            )
+        }
+
+        musicPlayerPath?.let { audioPath ->
+            MusicPlayerModal(
+                filePath = audioPath,
+                onStatusMessage = { msg ->
+                    viewModel.postNotice("Music Player", msg)
+                },
+                onLocateFile = { targetPath ->
+                    musicPlayerPath = null
+                    viewModel.locatePathInTkManager(targetPath)
+                },
+                onClose = { musicPlayerPath = null }
+            )
+        }
+
+        hexComparePair?.let { (leftPath, rightPath) ->
+            HexCompareModal(
+                leftPath = leftPath,
+                rightPath = rightPath,
+                createBackup = prefs.createBakBackup,
+                onStatusMessage = { msg ->
+                    viewModel.postNotice("HEX Compare", msg)
+                },
+                onClose = { hexComparePair = null }
+            )
+        }
+
+        activeSqlitePath?.let { dbPath ->
+            SqliteEditorModal(
+                dbPath = dbPath,
+                onDismiss = { activeSqlitePath = null },
+                onStatusNotice = { msg -> viewModel.postNotice("SQLite Editor", msg) }
+            )
+        }
+
+        batchRenamePaths?.let { paths ->
+            BatchRenameModal(
+                selectedPaths = paths,
+                onDismiss = { batchRenamePaths = null },
+                onCompleted = { msg ->
+                    batchRenamePaths = null
+                    viewModel.clearSelection(uiState.activePane)
+                    viewModel.refreshBothPanes()
+                    viewModel.postNotice("Batch Rename", msg)
+                }
+            )
+        }
+
+        dexDiffPair?.let { (leftDex, rightDex) ->
+            val exportDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Extracted")
+            DexDiffModal(
+                leftPath = leftDex,
+                rightPath = rightDex,
+                exportDir = exportDir,
+                onDismiss = { dexDiffPair = null },
+                onNotice = { msg -> viewModel.postNotice("DEX Compare", msg) }
+            )
+        }
+
+        activeSoPath?.let { soPath ->
+            SoEditorModal(
+                soPath = soPath,
+                createBackup = prefs.createBakBackup,
+                onStatusNotice = { msg -> viewModel.postNotice("SO Editor", msg) },
+                onDismiss = { activeSoPath = null }
+            )
+        }
+
+        exportListTarget?.let { (targetPath, isArchive) ->
+            val exportDir = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "Extracted")
+            FileListExportModal(
+                targetPath = targetPath,
+                isArchive = isArchive,
+                exportDir = exportDir,
+                onStatusNotice = { msg -> viewModel.postNotice("Export File List", msg) },
+                onDismiss = { exportListTarget = null }
             )
         }
 
@@ -1000,7 +1243,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                         "RES_ANTI_CONFUSION" -> viewModel.apkSplitSuite.runResourcesOp(targetApk, ApkFunctionSuiteEngine.ResourceOpMode.ANTI_CONFUSION)
                         "RES_MINIFICATION" -> viewModel.apkSplitSuite.runResourcesOp(targetApk, ApkFunctionSuiteEngine.ResourceOpMode.MINIFICATION)
                         "XML_BATCH_REPLACE" -> viewModel.apkSplitSuite.openXmlBatchDialog(true)
-                        "XML_TRANSLATION_MODE" -> viewModel.tkTools.openApkEntryInBufferEditor(targetApk, "AndroidManifest.xml")
+                        "XML_TRANSLATION_MODE" -> viewModel.tkTools.openArscEditorDirect(targetApk, true)
                         "KILL_SIG" -> viewModel.apkSplitSuite.openKillSigDialog(true)
                         "APK_DATA_MULTIPLEX" -> viewModel.apkSplitSuite.runApkDataMultiplexing(targetApk)
                         "INJECT_DOC_PROVIDER" -> viewModel.apkSplitSuite.openInjectDialog("DOC_PROVIDER")
@@ -1049,7 +1292,9 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
 
         // MT Manager XML "Open with..." Radio Dialog (AndroidManifest.xml / res/*.xml)
         tkToolsState.pendingXmlOpenTarget?.let { (_, entryName) ->
-            val isVectorCandidate = entryName.startsWith("res/", true) && entryName.endsWith(".xml", true)
+            val lowerEntry = entryName.lowercase(java.util.Locale.US)
+            val isVectorCandidate = lowerEntry.endsWith(".xml") &&
+                (lowerEntry.startsWith("res/drawable") || lowerEntry.startsWith("res/mipmap"))
             MtXmlOpenWithDialog(
                 entryName = entryName,
                 isVectorCandidate = isVectorCandidate,

@@ -43,9 +43,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.FilterChip
+import com.example.core.TarArchiveEngine
 import com.example.data.AppPreferences
 import com.example.data.BookmarkRecord
 import com.example.data.StorageAccessMode
+import com.example.data.WebFileOpenMode
 import com.example.i18n.AppStrings
 import com.example.ui.components.Neon3DCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -231,7 +234,69 @@ fun PreferencesModal(
                         }
                     }
 
-                    // 4. App Security & Permissions Summary
+                    // 4. HTML / Markdown, MCP & Archive Engine (2.26.11)
+                    item {
+                        PrefGroupCard(title = "Editor, MCP & Archive Engine") {
+                            Text("HTML & Markdown default open behavior", fontSize = 12.sp, color = extras.textPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    WebFileOpenMode.ASK to "Ask",
+                                    WebFileOpenMode.EDIT to "Edit",
+                                    WebFileOpenMode.PREVIEW to "Preview"
+                                ).forEach { (mode, label) ->
+                                    FilterChip(
+                                        selected = prefs.webFileOpenMode == mode,
+                                        onClick = { onUpdatePrefs { it.copy(webFileOpenMode = mode) } },
+                                        label = { Text(label, fontSize = 11.5.sp) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            PrefToggleRow(
+                                label = "MCP compact mode (reduce token usage)",
+                                checked = prefs.mcpCompactMode,
+                                onCheckedChange = { c -> onUpdatePrefs { it.copy(mcpCompactMode = c) } }
+                            )
+                            Text("MCP Tools Page (toggle individual tools)", fontSize = 11.5.sp, color = extras.textMuted)
+                            val disabledSet = remember(prefs.mcpDisabledTools) {
+                                prefs.mcpDisabledTools.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                            }
+                            com.example.core.LanWebServerEngine.ALL_MCP_TOOLS.forEach { toolName ->
+                                val enabled = !disabledSet.contains(toolName)
+                                PrefToggleRow(
+                                    label = "Tool: $toolName",
+                                    checked = enabled,
+                                    onCheckedChange = { turnOn ->
+                                        val next = disabledSet.toMutableSet()
+                                        if (turnOn) next.remove(toolName) else next.add(toolName)
+                                        onUpdatePrefs { it.copy(mcpDisabledTools = next.sorted().joinToString(",")) }
+                                    }
+                                )
+                            }
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            OutlinedButton(
+                                onClick = {
+                                    val res = com.example.core.WorkspaceStorageEngine.resolveAndroidDataAccess(ctx, false)
+                                    if (res.safIntent != null) {
+                                        runCatching { ctx.startActivity(res.safIntent) }
+                                    }
+                                    android.widget.Toast.makeText(ctx, res.message, android.widget.Toast.LENGTH_LONG).show()
+                                },
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("prefs_coloros_data_btn")
+                            ) {
+                                Text("Android/data Access (SAF / Legacy Fallback)", fontSize = 11.5.sp)
+                            }
+                            Text(
+                                text = "Archive Engine: Multi-part TAR supported • 7-Zip compatibility ref v${TarArchiveEngine.SEVEN_ZIP_VERSION}",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                color = extras.primaryGlow
+                            )
+                        }
+                    }
+
+                    // 5. App Security & Permissions Summary
                     item {
                         PrefGroupCard(title = strings.prefOptionalPermissions) {
                             Text(

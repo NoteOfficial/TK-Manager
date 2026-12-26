@@ -98,6 +98,11 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.InsertDriveFile
+import com.example.data.WebFileOpenMode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -372,6 +377,8 @@ private fun ArscEntryRow(
 @Composable
 fun WebFunctionsDialog(
     filePath: String,
+    currentOpenMode: WebFileOpenMode = WebFileOpenMode.ASK,
+    onChangeOpenMode: (WebFileOpenMode) -> Unit = {},
     onEdit: (String) -> Unit,
     onPreview: (String) -> Unit,
     onDismiss: () -> Unit
@@ -379,27 +386,60 @@ fun WebFunctionsDialog(
     val extras = LocalNeonExtras.current
     val file = File(filePath)
     val rootDir = file.parent ?: "/"
+    val isMarkdown = file.name.endsWith(".md", true) || file.name.endsWith(".markdown", true)
+    var selectedMode by remember(currentOpenMode) { mutableStateOf(currentOpenMode) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = extras.surface,
+        shape = RoundedCornerShape(4.dp),
+        containerColor = extras.surfaceElevated,
         icon = { Icon(Icons.Filled.Language, contentDescription = null, tint = extras.primaryGlow, modifier = Modifier.size(28.dp)) },
-        title = { Text("Web Functions", color = extras.primaryGlow) },
+        title = {
+            Text(
+                if (isMarkdown) "Markdown Functions" else "Web Functions",
+                color = extras.textPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(file.name, fontWeight = FontWeight.Bold, color = extras.textPrimary)
-                Text("Root dir: $rootDir", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.5.sp, color = extras.textMuted)
+                Text("Root dir: $rootDir", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = extras.textMuted)
+                HorizontalDivider(color = extras.border.copy(alpha = 0.6f))
+                Text("Default opening mode", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = extras.primaryGlow)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        WebFileOpenMode.ASK to "Ask",
+                        WebFileOpenMode.EDIT to "Edit",
+                        WebFileOpenMode.PREVIEW to "Preview"
+                    ).forEach { (mode, label) ->
+                        FilterChip(
+                            selected = selectedMode == mode,
+                            onClick = {
+                                selectedMode = mode
+                                onChangeOpenMode(mode)
+                            },
+                            label = { Text(label, fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onEdit(filePath) }, modifier = Modifier.height(48.dp)) {
+                OutlinedButton(
+                    onClick = { onEdit(filePath) },
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier.height(48.dp)
+                ) {
                     Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("EDIT")
                 }
                 Button(
                     onClick = { onPreview(filePath) },
+                    shape = RoundedCornerShape(4.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
                     modifier = Modifier.height(48.dp)
                 ) {
@@ -415,17 +455,124 @@ fun WebFunctionsDialog(
     )
 }
 
+private fun renderMarkdownToHtml(md: String, isDark: Boolean): String {
+    val bg = if (isDark) "#0E1117" else "#FFFFFF"
+    val fg = if (isDark) "#E6EDF3" else "#1F2328"
+    val muted = if (isDark) "#8B949E" else "#656D76"
+    val card = if (isDark) "#161B22" else "#F6F8FA"
+    val accent = if (isDark) "#56CCF2" else "#0284C7"
+
+    fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    fun inline(s: String): String {
+        var r = esc(s)
+        r = r.replace(Regex("`([^`]+)`")) { "<code>${it.groupValues[1]}</code>" }
+        r = r.replace(Regex("\\*\\*([^*]+)\\*\\*")) { "<strong>${it.groupValues[1]}</strong>" }
+        r = r.replace(Regex("\\*([^*]+)\\*")) { "<em>${it.groupValues[1]}</em>" }
+        r = r.replace(Regex("\\[([^]]+)]\\(([^)]+)\\)")) { "<span style='color:$accent;text-decoration:underline'>${it.groupValues[1]}</span>" }
+        return r
+    }
+
+    val body = StringBuilder()
+    var inCode = false
+    for (line in md.lines()) {
+        val trim = line.trim()
+        if (trim.startsWith("```")) {
+            if (!inCode) {
+                body.append("<pre><code>")
+                inCode = true
+            } else {
+                body.append("</code></pre>")
+                inCode = false
+            }
+            continue
+        }
+        if (inCode) {
+            body.append(esc(line)).append('\n')
+            continue
+        }
+        when {
+            trim.startsWith("### ") -> body.append("<h3>").append(inline(trim.removePrefix("### "))).append("</h3>")
+            trim.startsWith("## ") -> body.append("<h2>").append(inline(trim.removePrefix("## "))).append("</h2>")
+            trim.startsWith("# ") -> body.append("<h1>").append(inline(trim.removePrefix("# "))).append("</h1>")
+            trim == "---" || trim == "***" -> body.append("<hr/>")
+            trim.startsWith("> ") -> body.append("<blockquote>").append(inline(trim.removePrefix("> "))).append("</blockquote>")
+            trim.startsWith("- ") || trim.startsWith("* ") -> body.append("<li>").append(inline(trim.drop(2))).append("</li>")
+            trim.isEmpty() -> body.append("<br/>")
+            else -> body.append("<p>").append(inline(line)).append("</p>")
+        }
+    }
+    if (inCode) body.append("</code></pre>")
+    return """<!DOCTYPE html><html><head><meta charset='utf-8'>
+<style>
+body{background:$bg;color:$fg;font-family:sans-serif;line-height:1.55;padding:16px;margin:0;word-wrap:break-word}
+h1,h2,h3{color:$accent;margin:14px 0 6px}
+pre{background:$card;padding:12px;border-radius:6px;overflow-x:auto;font-family:monospace;font-size:12.5px}
+code{background:$card;padding:2px 5px;border-radius:4px;font-family:monospace;font-size:12.5px}
+blockquote{border-left:3px solid $accent;margin:8px 0;padding:4px 12px;color:$muted}
+hr{border:none;border-top:1px solid $muted;margin:14px 0}
+li{margin-left:18px}
+p{margin:4px 0}
+</style></head><body>$body</body></html>"""
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun HtmlPreviewModal(
     state: HtmlPreviewState,
+    currentOpenMode: WebFileOpenMode = WebFileOpenMode.ASK,
+    onChangeOpenMode: (WebFileOpenMode) -> Unit = {},
     onEditHtml: (String) -> Unit,
     onClose: () -> Unit
 ) {
     val extras = LocalNeonExtras.current
+    var activeFilePath by remember(state.filePath) { mutableStateOf(state.filePath) }
+    var activeRootDir by remember(state.rootDir) { mutableStateOf(state.rootDir) }
+    var activeContent by remember(state.filePath, state.htmlContent) { mutableStateOf(state.htmlContent) }
+
     var showRaw by remember { mutableStateOf(false) }
+    var showSearchBar by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showFilePicker by remember { mutableStateOf(false) }
+    var showRootMenu by remember { mutableStateOf(false) }
+    var showModeMenu by remember { mutableStateOf(false) }
     var failedExternalCount by remember { mutableIntStateOf(0) }
     var reloadNonce by remember { mutableIntStateOf(0) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    val activeFile = remember(activeFilePath) { File(activeFilePath) }
+    val isMarkdown = activeFile.name.endsWith(".md", true) || activeFile.name.endsWith(".markdown", true)
+    val renderedHtml = remember(activeContent, isMarkdown, extras.isDark) {
+        if (isMarkdown) renderMarkdownToHtml(activeContent, extras.isDark) else activeContent
+    }
+
+    val siblingFiles = remember(activeRootDir) {
+        runCatching {
+            File(activeRootDir).listFiles()
+                ?.filter {
+                    it.isFile && (
+                        it.name.endsWith(".html", true) ||
+                            it.name.endsWith(".htm", true) ||
+                            it.name.endsWith(".md", true) ||
+                            it.name.endsWith(".markdown", true) ||
+                            it.name.endsWith(".svg", true)
+                        )
+                }
+                ?.sortedBy { it.name.lowercase(Locale.US) }
+                .orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    val rootChoices = remember(activeFilePath) {
+        val list = mutableListOf<String>()
+        var cursor: File? = File(activeFilePath).parentFile
+        repeat(3) {
+            if (cursor != null && cursor!!.exists()) {
+                list.add(cursor!!.absolutePath)
+                cursor = cursor!!.parentFile
+            }
+        }
+        list.distinct()
+    }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onClose)
@@ -442,41 +589,149 @@ fun HtmlPreviewModal(
                         .fillMaxWidth()
                         .height(56.dp)
                         .background(extras.surface)
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onClose, modifier = Modifier.testTag("html_preview_back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = extras.primaryGlow)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(File(state.filePath).name, style = MaterialTheme.typography.titleMedium, color = extras.textPrimary, maxLines = 1)
+                        Text(activeFile.name, style = MaterialTheme.typography.titleMedium, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (failedExternalCount > 0) "Offline fallback active • $failedExternalCount external resource(s) skipped"
-                            else "Offline Local Preview • file://${state.rootDir}/",
+                            if (failedExternalCount > 0) "Offline • $failedExternalCount ext skipped"
+                            else "${if (isMarkdown) "Markdown" else "HTML"} • $activeRootDir",
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             color = if (failedExternalCount > 0) extras.warningGlow else extras.successGlow,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    IconButton(onClick = { showSearchBar = !showSearchBar }, modifier = Modifier.testTag("html_preview_search_btn")) {
+                        Icon(Icons.Filled.Search, contentDescription = "Search", tint = if (showSearchBar) extras.primaryGlow else extras.textMuted)
+                    }
+                    Box {
+                        IconButton(onClick = { showFilePicker = true }, modifier = Modifier.testTag("html_preview_files_btn")) {
+                            Icon(Icons.Filled.InsertDriveFile, contentDescription = "Select file", tint = extras.textPrimary)
+                        }
+                        DropdownMenu(expanded = showFilePicker, onDismissRequest = { showFilePicker = false }) {
+                            if (siblingFiles.isEmpty()) {
+                                DropdownMenuItem(text = { Text("No HTML/MD files in folder") }, onClick = { showFilePicker = false })
+                            } else {
+                                siblingFiles.forEach { sf ->
+                                    DropdownMenuItem(
+                                        text = { Text(sf.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        onClick = {
+                                            showFilePicker = false
+                                            activeFilePath = sf.absolutePath
+                                            activeContent = runCatching { sf.readText() }.getOrDefault("")
+                                            failedExternalCount = 0
+                                            reloadNonce++
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { showRootMenu = true }, modifier = Modifier.testTag("html_preview_root_btn")) {
+                            Icon(Icons.Filled.FolderOpen, contentDescription = "Switch root directory", tint = extras.textPrimary)
+                        }
+                        DropdownMenu(expanded = showRootMenu, onDismissRequest = { showRootMenu = false }) {
+                            rootChoices.forEach { root ->
+                                DropdownMenuItem(
+                                    text = { Text(root, fontSize = 11.5.sp, fontFamily = JetBrainsMonoFontFamily) },
+                                    onClick = {
+                                        showRootMenu = false
+                                        activeRootDir = root
+                                        reloadNonce++
+                                    }
+                                )
+                            }
+                        }
                     }
                     IconButton(onClick = { showRaw = !showRaw }) {
                         Icon(Icons.Filled.Code, contentDescription = "Source", tint = if (showRaw) extras.primaryGlow else extras.textMuted)
                     }
-                    IconButton(onClick = { onEditHtml(state.filePath) }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Edit HTML", tint = extras.secondaryGlow)
+                    IconButton(onClick = { onEditHtml(activeFilePath) }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit file", tint = extras.secondaryGlow)
                     }
-                    IconButton(onClick = {
-                        failedExternalCount = 0
-                        reloadNonce++
-                    }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Reload", tint = extras.textPrimary)
+                    Box {
+                        IconButton(onClick = { showModeMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Open mode options", tint = extras.textPrimary)
+                        }
+                        DropdownMenu(expanded = showModeMenu, onDismissRequest = { showModeMenu = false }) {
+                            listOf(
+                                WebFileOpenMode.ASK to "Open mode: Ask every time",
+                                WebFileOpenMode.EDIT to "Open mode: Edit directly",
+                                WebFileOpenMode.PREVIEW to "Open mode: Preview directly"
+                            ).forEach { (mode, label) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            (if (currentOpenMode == mode) "✓ " else "") + label,
+                                            color = if (currentOpenMode == mode) extras.primaryGlow else extras.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        showModeMenu = false
+                                        onChangeOpenMode(mode)
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Reload preview") },
+                                onClick = {
+                                    showModeMenu = false
+                                    activeContent = runCatching { activeFile.readText() }.getOrDefault(activeContent)
+                                    failedExternalCount = 0
+                                    reloadNonce++
+                                }
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = extras.border)
 
+                if (showSearchBar) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(extras.surfaceElevated)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { q ->
+                                searchQuery = q
+                                webViewRef?.findAllAsync(q)
+                            },
+                            placeholder = { Text("Find in page...", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("html_preview_search_input")
+                        )
+                        IconButton(onClick = { webViewRef?.findNext(false) }) {
+                            Icon(Icons.Filled.ArrowUpward, contentDescription = "Previous match", tint = extras.primaryGlow)
+                        }
+                        IconButton(onClick = { webViewRef?.findNext(true) }) {
+                            Icon(Icons.Filled.ArrowDownward, contentDescription = "Next match", tint = extras.primaryGlow)
+                        }
+                        IconButton(onClick = {
+                            searchQuery = ""
+                            webViewRef?.clearMatches()
+                            showSearchBar = false
+                        }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Close search", tint = extras.textMuted)
+                        }
+                    }
+                    HorizontalDivider(color = extras.border)
+                }
+
                 if (showRaw) {
                     Text(
-                        text = state.htmlContent,
+                        text = activeContent,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 12.sp,
                         color = extras.textPrimary,
@@ -487,12 +742,18 @@ fun HtmlPreviewModal(
                     )
                 } else {
                     AndroidView(
-                        modifier = Modifier.fillMaxSize().background(Color.White),
+                        modifier = Modifier.fillMaxSize().background(if (extras.isDark) Color(0xFF0E1117) else Color.White),
                         factory = { ctx ->
-                            val canonicalRoot = runCatching { File(state.rootDir).canonicalPath }.getOrDefault(state.rootDir)
-                            val rootPrefix = if (canonicalRoot.endsWith(File.separator)) canonicalRoot else (canonicalRoot + File.separator)
                             WebView(ctx).apply {
+                                webViewRef = this
+                                val bgInt = if (extras.isDark) android.graphics.Color.parseColor("#0E1117") else android.graphics.Color.WHITE
+                                setBackgroundColor(bgInt)
                                 settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadWithOverviewMode = true
+                                settings.useWideViewPort = true
+                                settings.builtInZoomControls = true
+                                settings.displayZoomControls = false
                                 settings.allowFileAccess = true
                                 settings.allowContentAccess = false
                                 @Suppress("DEPRECATION")
@@ -502,6 +763,8 @@ fun HtmlPreviewModal(
                                 settings.blockNetworkLoads = true
                                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                 settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                                // Prevent white screen on GPUs where hardware-accelerated WebView layers fail
+                                setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
                                 webViewClient = object : WebViewClient() {
                                     private fun isAllowedLocalUri(uri: Uri?): Boolean {
                                         if (uri == null) return false
@@ -509,8 +772,10 @@ fun HtmlPreviewModal(
                                         if (scheme == "about" || scheme == "data") return true
                                         if (scheme != "file") return false
                                         val path = uri.path ?: return false
+                                        val canonRoot = runCatching { File(activeRootDir).canonicalPath }.getOrDefault(activeRootDir)
+                                        val prefix = if (canonRoot.endsWith(File.separator)) canonRoot else (canonRoot + File.separator)
                                         val targetCanon = runCatching { File(path).canonicalPath }.getOrNull() ?: return false
-                                        return targetCanon == canonicalRoot || targetCanon.startsWith(rootPrefix)
+                                        return targetCanon == canonRoot || targetCanon.startsWith(prefix)
                                     }
 
                                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -547,13 +812,33 @@ fun HtmlPreviewModal(
                                             failedExternalCount++
                                         }
                                     }
+
+                                    override fun onRenderProcessGone(
+                                        view: WebView?,
+                                        detail: android.webkit.RenderProcessGoneDetail?
+                                    ): Boolean {
+                                        reloadNonce++
+                                        return true
+                                    }
+
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        view?.setBackgroundColor(bgInt)
+                                    }
                                 }
                             }
                         },
                         update = { webView ->
-                            val base = "file://${state.rootDir.trimEnd('/')}/"
-                            webView.tag = reloadNonce
-                            webView.loadDataWithBaseURL(base, state.htmlContent, "text/html", "UTF-8", null)
+                            webViewRef = webView
+                            val base = "file://${activeRootDir.trimEnd('/')}/"
+                            val key = "$reloadNonce|$activeFilePath|$activeRootDir|${renderedHtml.hashCode()}|${extras.isDark}"
+                            if (webView.tag != key) {
+                                webView.tag = key
+                                val bgInt = if (extras.isDark) android.graphics.Color.parseColor("#0E1117") else android.graphics.Color.WHITE
+                                webView.setBackgroundColor(bgInt)
+                                val safeHtml = renderedHtml.ifBlank { "<html><body style='padding:16px'>Empty document</body></html>" }
+                                webView.loadDataWithBaseURL(base, safeHtml, "text/html", "UTF-8", null)
+                            }
                         }
                     )
                 }

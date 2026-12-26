@@ -349,12 +349,12 @@ private fun SplitMergerPane(
                             Icon(
                                 imageVector = Icons.Filled.FolderOpen,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = if (extras.isDark) extras.background else Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
                                 text = "Select split APK to Merge/AntiSplit",
-                                color = Color.White,
+                                color = if (extras.isDark) extras.background else Color.White,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                                 maxLines = 1,
@@ -369,7 +369,7 @@ private fun SplitMergerPane(
                             .fillMaxWidth()
                             .height(50.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (extras.isDark) Color(0xFF424242) else extras.surface)
+                            .background(extras.surfaceElevated)
                             .border(
                                 width = 0.8.dp,
                                 color = extras.border,

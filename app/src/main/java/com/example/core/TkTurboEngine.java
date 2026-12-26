@@ -336,7 +336,16 @@ public final class TkTurboEngine {
     private static List<WorkspaceStorageEngine.FileEntry> listWithLegacyIo(File dir, boolean showHidden) {
         File[] children = dir.listFiles();
         if (children == null || children.length == 0) {
-            return Collections.emptyList();
+            try {
+                File canonical = dir.getCanonicalFile();
+                if (!canonical.equals(dir)) {
+                    children = canonical.listFiles();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (children == null || children.length == 0) {
+            return listWithShellFallback(dir, showHidden);
         }
         List<WorkspaceStorageEngine.FileEntry> entries = new ArrayList<>(children.length);
         for (File f : children) {
@@ -360,6 +369,51 @@ public final class TkTurboEngine {
             ));
         }
         return entries;
+    }
+
+    /**
+     * Fallback for Rockchip / quirky Android vendor kernels where File.listFiles() and NIO
+     * DirectoryStream return null or empty despite the directory being readable.
+     */
+    private static List<WorkspaceStorageEngine.FileEntry> listWithShellFallback(File dir, boolean showHidden) {
+        if (dir == null || !dir.exists() || !dir.isDirectory()) {
+            return Collections.emptyList();
+        }
+        List<WorkspaceStorageEngine.FileEntry> out = new ArrayList<>();
+        java.lang.Process proc = null;
+        try {
+            proc = new ProcessBuilder("ls", "-a1", "--", dir.getAbsolutePath())
+                    .redirectErrorStream(false)
+                    .start();
+            try (java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(proc.getInputStream()))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    String name = line.trim();
+                    if (name.isEmpty() || ".".equals(name) || "..".equals(name)) continue;
+                    boolean hidden = name.startsWith(".");
+                    if (!showHidden && hidden && !".recycle".equals(name)) continue;
+                    File f = new File(dir, name);
+                    boolean isDir = f.isDirectory();
+                    out.add(new WorkspaceStorageEngine.FileEntry(
+                            name,
+                            f.getPath(),
+                            isDir,
+                            isDir ? 0L : f.length(),
+                            f.lastModified(),
+                            extractExtension(name, isDir),
+                            hidden,
+                            f.canWrite(),
+                            0
+                    ));
+                }
+            }
+            proc.waitFor();
+        } catch (Throwable ignored) {
+        } finally {
+            if (proc != null) proc.destroy();
+        }
+        return out;
     }
 
     private static String extractExtension(String name, boolean isDir) {

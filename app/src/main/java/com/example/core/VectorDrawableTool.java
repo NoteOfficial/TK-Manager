@@ -3,15 +3,17 @@ package com.example.core;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RectF;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -19,9 +21,61 @@ import java.util.regex.Pattern;
 
 /**
  * Pure Java / Android Canvas utility to convert Android VectorDrawable XML (<vector>)
- * into real SVG text, preview Bitmap, or exported PNG file.
+ * into accurate SVG text, preview Bitmap, or exported PNG file.
+ * Supports nested <group> transforms, exact SVG elliptical arc endpoint-to-center math,
+ * fillType (nonZero/evenOdd), strokeLineCap, strokeLineJoin, and alpha attributes.
  */
 public final class VectorDrawableTool {
+
+    public static final class GroupTransform {
+        public final float rotation;
+        public final float pivotX;
+        public final float pivotY;
+        public final float scaleX;
+        public final float scaleY;
+        public final float translateX;
+        public final float translateY;
+
+        public GroupTransform(float rotation, float pivotX, float pivotY,
+                              float scaleX, float scaleY, float translateX, float translateY) {
+            this.rotation = rotation;
+            this.pivotX = pivotX;
+            this.pivotY = pivotY;
+            this.scaleX = scaleX;
+            this.scaleY = scaleY;
+            this.translateX = translateX;
+            this.translateY = translateY;
+        }
+
+        public Matrix toMatrix() {
+            Matrix m = new Matrix();
+            m.preTranslate(translateX + pivotX, translateY + pivotY);
+            m.preRotate(rotation);
+            m.preScale(scaleX, scaleY);
+            m.preTranslate(-pivotX, -pivotY);
+            return m;
+        }
+
+        public String toSvgTransform() {
+            StringBuilder sb = new StringBuilder();
+            if (translateX != 0f || translateY != 0f) {
+                sb.append(String.format(Locale.US, "translate(%.3f %.3f) ", translateX, translateY));
+            }
+            if (pivotX != 0f || pivotY != 0f) {
+                sb.append(String.format(Locale.US, "translate(%.3f %.3f) ", pivotX, pivotY));
+            }
+            if (rotation != 0f) {
+                sb.append(String.format(Locale.US, "rotate(%.3f) ", rotation));
+            }
+            if (scaleX != 1f || scaleY != 1f) {
+                sb.append(String.format(Locale.US, "scale(%.3f %.3f) ", scaleX, scaleY));
+            }
+            if (pivotX != 0f || pivotY != 0f) {
+                sb.append(String.format(Locale.US, "translate(%.3f %.3f)", -pivotX, -pivotY));
+            }
+            return sb.toString().trim();
+        }
+    }
 
     public static final class VectorModel {
         public final boolean valid;
@@ -50,14 +104,26 @@ public final class VectorDrawableTool {
         public final String strokeColor;
         public final float strokeWidth;
         public final float fillAlpha;
+        public final float strokeAlpha;
+        public final String fillType;
+        public final String strokeLineCap;
+        public final String strokeLineJoin;
+        public final List<GroupTransform> groupChain;
 
         public VectorPathItem(String pathData, String fillColor, String strokeColor,
-                              float strokeWidth, float fillAlpha) {
+                              float strokeWidth, float fillAlpha, float strokeAlpha,
+                              String fillType, String strokeLineCap, String strokeLineJoin,
+                              List<GroupTransform> groupChain) {
             this.pathData = pathData;
             this.fillColor = fillColor;
             this.strokeColor = strokeColor;
             this.strokeWidth = strokeWidth;
             this.fillAlpha = fillAlpha;
+            this.strokeAlpha = strokeAlpha;
+            this.fillType = fillType;
+            this.strokeLineCap = strokeLineCap;
+            this.strokeLineJoin = strokeLineJoin;
+            this.groupChain = groupChain;
         }
     }
 
@@ -74,16 +140,42 @@ public final class VectorDrawableTool {
             int hPx = Math.max(24, Math.min(2048, (int) parseFloatAttr(xml, "height", vpH)));
 
             List<VectorPathItem> paths = new ArrayList<>();
-            Matcher m = Pattern.compile("<path\\b[^>]*?>", Pattern.DOTALL).matcher(xml);
+            Deque<GroupTransform> groupStack = new ArrayDeque<>();
+            Matcher m = Pattern.compile("<(group|path|/group)\\b[^>]*?>", Pattern.DOTALL).matcher(xml);
             while (m.find()) {
                 String tag = m.group();
-                String d = parseStringAttr(tag, "pathData");
-                if (d == null || d.trim().isEmpty()) continue;
-                String fill = parseStringAttr(tag, "fillColor");
-                String stroke = parseStringAttr(tag, "strokeColor");
-                float sw = parseFloatAttr(tag, "strokeWidth", 0f);
-                float alpha = parseFloatAttr(tag, "fillAlpha", 1f);
-                paths.add(new VectorPathItem(d.trim(), fill, stroke, sw, alpha));
+                String kind = m.group(1);
+                if ("group".equals(kind)) {
+                    GroupTransform gt = new GroupTransform(
+                            parseFloatAttr(tag, "rotation", 0f),
+                            parseFloatAttr(tag, "pivotX", 0f),
+                            parseFloatAttr(tag, "pivotY", 0f),
+                            parseFloatAttr(tag, "scaleX", 1f),
+                            parseFloatAttr(tag, "scaleY", 1f),
+                            parseFloatAttr(tag, "translateX", 0f),
+                            parseFloatAttr(tag, "translateY", 0f)
+                    );
+                    if (!tag.trim().endsWith("/>")) {
+                        groupStack.addLast(gt);
+                    }
+                } else if ("/group".equals(kind)) {
+                    if (!groupStack.isEmpty()) groupStack.removeLast();
+                } else if ("path".equals(kind)) {
+                    String d = parseStringAttr(tag, "pathData");
+                    if (d == null || d.trim().isEmpty()) continue;
+                    String fill = parseStringAttr(tag, "fillColor");
+                    String stroke = parseStringAttr(tag, "strokeColor");
+                    float sw = parseFloatAttr(tag, "strokeWidth", 0f);
+                    float alpha = parseFloatAttr(tag, "fillAlpha", 1f);
+                    float sAlpha = parseFloatAttr(tag, "strokeAlpha", 1f);
+                    String fillType = parseStringAttr(tag, "fillType");
+                    String cap = parseStringAttr(tag, "strokeLineCap");
+                    String join = parseStringAttr(tag, "strokeLineJoin");
+                    paths.add(new VectorPathItem(
+                            d.trim(), fill, stroke, sw, alpha, sAlpha,
+                            fillType, cap, join, new ArrayList<>(groupStack)
+                    ));
+                }
             }
             if (paths.isEmpty()) {
                 return new VectorModel(false, "Vector XML contains no <path> data elements.", vpW, vpH, wPx, hPx, paths);
@@ -102,9 +194,17 @@ public final class VectorDrawableTool {
         StringBuilder sb = new StringBuilder();
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.append(String.format(Locale.US,
-                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\" viewBox=\"0 0 %.2f %.2f\">\n",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\" viewBox=\"0 0 %.3f %.3f\">\n",
                 model.widthPx, model.heightPx, model.viewportWidth, model.viewportHeight));
         for (VectorPathItem p : model.paths) {
+            int openGroups = 0;
+            for (GroupTransform gt : p.groupChain) {
+                String tf = gt.toSvgTransform();
+                if (!tf.isEmpty()) {
+                    sb.append("  <g transform=\"").append(tf).append("\">\n");
+                    openGroups++;
+                }
+            }
             sb.append("  <path d=\"").append(escapeAttr(p.pathData)).append("\"");
             if (p.fillColor != null && !p.fillColor.isEmpty() && !p.fillColor.startsWith("@")) {
                 sb.append(" fill=\"").append(toSvgColor(p.fillColor)).append("\"");
@@ -115,13 +215,27 @@ public final class VectorDrawableTool {
             } else {
                 sb.append(" fill=\"#808080\"");
             }
+            if (p.fillType != null && p.fillType.equalsIgnoreCase("evenOdd")) {
+                sb.append(" fill-rule=\"evenodd\"");
+            }
             if (p.strokeColor != null && !p.strokeColor.isEmpty() && !p.strokeColor.startsWith("@")) {
                 sb.append(" stroke=\"").append(toSvgColor(p.strokeColor)).append("\"");
+                String sop = toSvgOpacity(p.strokeColor, p.strokeAlpha);
+                if (sop != null) sb.append(" stroke-opacity=\"").append(sop).append("\"");
                 if (p.strokeWidth > 0f) {
-                    sb.append(String.format(Locale.US, " stroke-width=\"%.2f\"", p.strokeWidth));
+                    sb.append(String.format(Locale.US, " stroke-width=\"%.3f\"", p.strokeWidth));
+                }
+                if (p.strokeLineCap != null && !p.strokeLineCap.isEmpty()) {
+                    sb.append(" stroke-linecap=\"").append(escapeAttr(p.strokeLineCap.toLowerCase(Locale.US))).append("\"");
+                }
+                if (p.strokeLineJoin != null && !p.strokeLineJoin.isEmpty()) {
+                    sb.append(" stroke-linejoin=\"").append(escapeAttr(p.strokeLineJoin.toLowerCase(Locale.US))).append("\"");
                 }
             }
             sb.append(" />\n");
+            for (int i = 0; i < openGroups; i++) {
+                sb.append("  </g>\n");
+            }
         }
         sb.append("</svg>\n");
         return sb.toString();
@@ -145,6 +259,13 @@ public final class VectorDrawableTool {
         for (VectorPathItem item : model.paths) {
             Path path = parseSvgPath(item.pathData);
             if (path == null) continue;
+            if (item.fillType != null && item.fillType.equalsIgnoreCase("evenOdd")) {
+                path.setFillType(Path.FillType.EVEN_ODD);
+            }
+            canvas.save();
+            for (GroupTransform gt : item.groupChain) {
+                canvas.concat(gt.toMatrix());
+            }
             if (item.fillColor != null && !item.fillColor.isEmpty()) {
                 int c = parseAndroidColor(item.fillColor, Color.parseColor("#888888"));
                 int a = (int) (Color.alpha(c) * Math.max(0f, Math.min(1f, item.fillAlpha)));
@@ -154,11 +275,15 @@ public final class VectorDrawableTool {
             }
             if (item.strokeColor != null && !item.strokeColor.isEmpty() && item.strokeWidth > 0f) {
                 int sc = parseAndroidColor(item.strokeColor, Color.parseColor("#888888"));
+                int sa = (int) (Color.alpha(sc) * Math.max(0f, Math.min(1f, item.strokeAlpha)));
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(item.strokeWidth);
-                paint.setColor(sc);
+                paint.setStrokeCap(parseCap(item.strokeLineCap));
+                paint.setStrokeJoin(parseJoin(item.strokeLineJoin));
+                paint.setColor((sa << 24) | (sc & 0x00FFFFFF));
                 canvas.drawPath(path, paint);
             }
+            canvas.restore();
         }
         return bmp;
     }
@@ -292,29 +417,29 @@ public final class VectorDrawableTool {
                         cx = x; cy = y;
                         break;
                     }
+                    case 'T': case 't': {
+                        float x1 = (lastCmd == 'Q' || lastCmd == 'q' || lastCmd == 'T' || lastCmd == 't')
+                                ? 2 * cx - lastCtrlX : cx;
+                        float y1 = (lastCmd == 'Q' || lastCmd == 'q' || lastCmd == 'T' || lastCmd == 't')
+                                ? 2 * cy - lastCtrlY : cy;
+                        float x = Float.parseFloat(tokens.get(i++));
+                        float y = Float.parseFloat(tokens.get(i++));
+                        if (cmd == 't') { x += cx; y += cy; }
+                        path.quadTo(x1, y1, x, y);
+                        lastCtrlX = x1; lastCtrlY = y1;
+                        cx = x; cy = y;
+                        break;
+                    }
                     case 'A': case 'a': {
                         float rx = Float.parseFloat(tokens.get(i++));
                         float ry = Float.parseFloat(tokens.get(i++));
-                        float rot = Float.parseFloat(tokens.get(i++));
-                        float la = Float.parseFloat(tokens.get(i++));
-                        float sw = Float.parseFloat(tokens.get(i++));
+                        float xAxisRot = Float.parseFloat(tokens.get(i++));
+                        boolean largeArc = Float.parseFloat(tokens.get(i++)) != 0f;
+                        boolean sweep = Float.parseFloat(tokens.get(i++)) != 0f;
                         float x = Float.parseFloat(tokens.get(i++));
                         float y = Float.parseFloat(tokens.get(i++));
                         if (cmd == 'a') { x += cx; y += cy; }
-                        // Approximate small/simple arc smoothly with line or oval fallback
-                        float mx = (cx + x) / 2f;
-                        float my = (cy + y) / 2f;
-                        RectF oval = new RectF(mx - rx, my - ry, mx + rx, my + ry);
-                        if (Math.abs(rx) > 0.01f && Math.abs(ry) > 0.01f && la == 0f && rot == 0f) {
-                            double a1 = Math.toDegrees(Math.atan2(cy - my, cx - mx));
-                            double a2 = Math.toDegrees(Math.atan2(y - my, x - mx));
-                            double sweep = a2 - a1;
-                            if (sw > 0f && sweep < 0) sweep += 360;
-                            if (sw == 0f && sweep > 0) sweep -= 360;
-                            path.arcTo(oval, (float) a1, (float) sweep);
-                        } else {
-                            path.lineTo(x, y);
-                        }
+                        drawSvgArc(path, cx, cy, x, y, Math.abs(rx), Math.abs(ry), xAxisRot, largeArc, sweep);
                         cx = x; cy = y;
                         break;
                     }
@@ -333,6 +458,110 @@ public final class VectorDrawableTool {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    /**
+     * Proper SVG elliptical arc endpoint-to-center parameterization (W3C SVG 1.1 Appendix F.6)
+     * approximated with exact cubic Bezier segments so rotated/large arcs align precisely.
+     */
+    private static void drawSvgArc(Path p, double x0, double y0, double x1, double y1,
+                                   double a, double b, double thetaDeg, boolean isMoreThanHalf, boolean isPositiveArc) {
+        double thetaD = Math.toRadians(thetaDeg);
+        double cosTheta = Math.cos(thetaD);
+        double sinTheta = Math.sin(thetaD);
+        double x0p = (x0 * cosTheta + y0 * sinTheta) / Math.max(a, 1e-6);
+        double y0p = (-x0 * sinTheta + y0 * cosTheta) / Math.max(b, 1e-6);
+        double x1p = (x1 * cosTheta + y1 * sinTheta) / Math.max(a, 1e-6);
+        double y1p = (-x1 * sinTheta + y1 * cosTheta) / Math.max(b, 1e-6);
+
+        double dx = x0p - x1p;
+        double dy = y0p - y1p;
+        double xm = (x0p + x1p) / 2.0;
+        double ym = (y0p + y1p) / 2.0;
+        double dsq = dx * dx + dy * dy;
+        if (dsq == 0.0 || a == 0.0 || b == 0.0) {
+            p.lineTo((float) x1, (float) y1);
+            return;
+        }
+        double disc = 1.0 / dsq - 1.0 / 4.0;
+        if (disc < 0.0) {
+            float adjust = (float) (Math.sqrt(dsq) / 1.99999);
+            drawSvgArc(p, x0, y0, x1, y1, a * adjust, b * adjust, thetaDeg, isMoreThanHalf, isPositiveArc);
+            return;
+        }
+        double s = Math.sqrt(disc);
+        double sdx = s * dx;
+        double sdy = s * dy;
+        double cx, cy;
+        if (isMoreThanHalf == isPositiveArc) {
+            cx = xm - sdy;
+            cy = ym + sdx;
+        } else {
+            cx = xm + sdy;
+            cy = ym - sdx;
+        }
+        double eta0 = Math.atan2(y0p - cy, x0p - cx);
+        double eta1 = Math.atan2(y1p - cy, x1p - cx);
+        double sweep = eta1 - eta0;
+        if (isPositiveArc != (sweep >= 0)) {
+            if (sweep > 0) sweep -= Math.PI * 2;
+            else sweep += Math.PI * 2;
+        }
+        cx *= a;
+        cy *= b;
+        double tcx = cx;
+        cx = cx * cosTheta - cy * sinTheta;
+        cy = tcx * sinTheta + cy * cosTheta;
+
+        int numSegments = Math.max(1, (int) Math.ceil(Math.abs(sweep * 4.0 / Math.PI)));
+        double angleIncrement = sweep / numSegments;
+        double eta = eta0;
+        double curX = x0;
+        double curY = y0;
+        double cosT = Math.cos(thetaD);
+        double sinT = Math.sin(thetaD);
+        double aCosTheta = a * cosT;
+        double aSinTheta = a * sinT;
+        double bSinTheta = -b * sinT;
+        double bCosTheta = b * cosT;
+        double dotX = -a * Math.sin(eta);
+        double dotY = b * Math.cos(eta);
+        double dx1 = aCosTheta * dotX + bSinTheta * dotY;
+        double dy1 = aSinTheta * dotX + bCosTheta * dotY;
+
+        for (int i = 0; i < numSegments; i++) {
+            double eta2 = eta + angleIncrement;
+            double sinEta2 = Math.sin(eta2);
+            double cosEta2 = Math.cos(eta2);
+            double e2x = cx + aCosTheta * cosEta2 + bSinTheta * sinEta2;
+            double e2y = cy + aSinTheta * cosEta2 + bCosTheta * sinEta2;
+            double ep2x = -aCosTheta * sinEta2 + bSinTheta * cosEta2;
+            double ep2y = -aSinTheta * sinEta2 + bCosTheta * cosEta2;
+            double tanDiff2 = Math.tan((eta2 - eta) / 2.0);
+            double alpha = Math.sin(eta2 - eta) * (Math.sqrt(4.0 + 3.0 * tanDiff2 * tanDiff2) - 1.0) / 3.0;
+            double q1x = curX + alpha * dx1;
+            double q1y = curY + alpha * dy1;
+            double q2x = e2x - alpha * ep2x;
+            double q2y = e2y - alpha * ep2y;
+            p.cubicTo((float) q1x, (float) q1y, (float) q2x, (float) q2y, (float) e2x, (float) e2y);
+            eta = eta2;
+            curX = e2x;
+            curY = e2y;
+            dx1 = ep2x;
+            dy1 = ep2y;
+        }
+    }
+
+    private static Paint.Cap parseCap(String cap) {
+        if ("round".equalsIgnoreCase(cap)) return Paint.Cap.ROUND;
+        if ("square".equalsIgnoreCase(cap)) return Paint.Cap.SQUARE;
+        return Paint.Cap.BUTT;
+    }
+
+    private static Paint.Join parseJoin(String join) {
+        if ("round".equalsIgnoreCase(join)) return Paint.Join.ROUND;
+        if ("bevel".equalsIgnoreCase(join)) return Paint.Join.BEVEL;
+        return Paint.Join.MITER;
     }
 
     private static List<String> tokenizePath(String d) {
@@ -369,7 +598,7 @@ public final class VectorDrawableTool {
 
     private static String toSvgColor(String androidColor) {
         if (!androidColor.startsWith("#")) return androidColor;
-        if (androidColor.length() == 9) { // #AARRGGBB -> #RRGGBB
+        if (androidColor.length() == 9) {
             return "#" + androidColor.substring(3);
         }
         return androidColor;

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Upload
@@ -85,29 +86,47 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.ReadOnlyComposable
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalNeonExtras
 import com.example.viewmodel.EditorKind
 import com.example.viewmodel.TextBufferTab
 import java.io.File
 import java.util.Locale
 
 internal object MtEditorColors {
-    val TopBar = Color(0xFF212121)
-    val SubBar = Color(0xFF2B2B2B)
-    val BodyBg = Color(0xFF303030)
-    val GutterDivider = Color(0xFF424242)
-    val MenuBg = Color(0xFF333333)
-    val DialogBg = Color(0xFF3B3B3B)
-    val ActiveDrawerRow = Color(0xFF3C3C3C)
-    val AccentBlue = Color(0xFF2196F3)
-    val AccentBlueSoft = Color(0xFF1B96F3)
-    val BrushOrange = Color(0xFFE06C28)
-    val AmberResults = Color(0xFFE6A23C)
-    val TextPrimary = Color(0xFFEBEBEB)
-    val TextCode = Color(0xFFDCDCDC)
-    val TextMuted = Color(0xFF9A9A9A)
-    val TextDisabled = Color(0xFF6B6B6B)
-    val LineNum = Color(0xFF8E8E8E)
+    val TopBar: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.surface
+    val SubBar: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.surfaceElevated
+    val BodyBg: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.background
+    val GutterDivider: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.border
+    val MenuBg: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.surface
+    val DialogBg: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.surfaceElevated
+    val ActiveDrawerRow: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.primaryGlow.copy(alpha = 0.16f)
+    val AccentBlue: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.primaryGlow
+    val AccentBlueSoft: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.primaryGlow
+    val BrushOrange: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.secondaryGlow
+    val AmberResults: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.warningGlow
+    val TextPrimary: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.textPrimary
+    val TextCode: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.textPrimary
+    val TextMuted: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.textMuted
+    val TextDisabled: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.textMuted.copy(alpha = 0.45f)
+    val LineNum: Color
+        @Composable @ReadOnlyComposable get() = LocalNeonExtras.current.textMuted.copy(alpha = 0.72f)
     val SynTag = Color(0xFFD6A954)
     val SynAttr = Color(0xFFB088D8)
     val SynString = Color(0xFF72B886)
@@ -342,7 +361,10 @@ internal fun MtEditorEditMenu(
     onDecreaseIndent: () -> Unit,
     onToggleComment: () -> Unit,
     onReformatCode: () -> Unit,
-    onCustomize: () -> Unit
+    onCustomize: () -> Unit,
+    onMinifyCode: (() -> Unit)? = null,
+    onQuickTransferText: (() -> Unit)? = null,
+    onOpenColorPicker: (() -> Unit)? = null
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -362,6 +384,15 @@ internal fun MtEditorEditMenu(
         MtEditorMenuRow(Icons.Filled.FormatIndentDecrease, "Decrease Indent", enabled = editable) { onDismiss(); onDecreaseIndent() }
         MtEditorMenuRow(Icons.Filled.Tag, "Toggle comment", enabled = editable) { onDismiss(); onToggleComment() }
         MtEditorMenuRow(Icons.Filled.FormatPaint, "Reformat code", enabled = editable) { onDismiss(); onReformatCode() }
+        if (onMinifyCode != null) {
+            MtEditorMenuRow(Icons.Filled.FormatPaint, "Minify code", enabled = editable) { onDismiss(); onMinifyCode() }
+        }
+        if (onQuickTransferText != null) {
+            MtEditorMenuRow(Icons.Filled.SwapHoriz, "Text Quick Transfer (LAN)") { onDismiss(); onQuickTransferText() }
+        }
+        if (onOpenColorPicker != null) {
+            MtEditorMenuRow(Icons.Filled.FormatPaint, "Adaptive Color Picker") { onDismiss(); onOpenColorPicker() }
+        }
         MtEditorMenuRow(Icons.Filled.Settings, "Customize") { onDismiss(); onCustomize() }
     }
 }

@@ -925,7 +925,7 @@ private fun ProfileInfoDialogHost(
                     // Highlighted Developer Identity Banner
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = if (extras.isDark) Color(0xFF333333) else extras.surface,
+                        color = extras.surface,
                         modifier = Modifier
                             .fillMaxWidth()
                             .border(0.8.dp, extras.border, RoundedCornerShape(6.dp))
@@ -972,6 +972,49 @@ private fun ProfileInfoDialogHost(
                         }
                     }
 
+                    // Tappable Account Info row toggling visibility of Account ID & Email
+                    var showAccountDetails by remember { mutableStateOf(false) }
+                    Surface(
+                        onClick = { showAccountDetails = !showAccountDetails },
+                        shape = RoundedCornerShape(4.dp),
+                        color = extras.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
+                            .testTag("profile_account_toggle_row")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Account",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extras.textPrimary
+                                )
+                                Text(
+                                    if (showAccountDetails) "Tap to hide" else "Tap to show",
+                                    fontSize = 10.5.sp,
+                                    color = extras.primaryGlow,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Text(
+                                text = if (showAccountDetails) "ID: tk_official_110  •  ${ProfileIdentityGuard.LOCKED_DEV_EMAIL}"
+                                else "ID: ••••••••  •  ••••••@••••.com",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                color = extras.textMuted
+                            )
+                        }
+                    }
+
                     // Bio / Details
                     Text(
                         "Developer From Bangladesh building practical file management, APK editing, and media tools.",
@@ -999,7 +1042,7 @@ private fun ProfileInfoDialogHost(
                             },
                             interactionSource = appBtnInteraction,
                             shape = RoundedCornerShape(6.dp),
-                            color = if (extras.isDark) Color(0xFF333333) else extras.surfaceElevated,
+                            color = extras.surface,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .border(0.8.dp, extras.border, RoundedCornerShape(6.dp))

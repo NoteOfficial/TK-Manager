@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.WbSunny
@@ -108,6 +109,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.core.UiAnalysisEngine
 import com.example.core.WorkspaceStorageEngine
 import com.example.service.ActivityRecordTracker
 import com.example.ui.components.AppPreviewIcon
@@ -141,35 +143,35 @@ private data class MtDrawerColors(
     val divider: Color
 )
 
-private fun mtDrawerColors(isDark: Boolean): MtDrawerColors = if (isDark) {
+private fun mtDrawerColors(extras: com.example.ui.theme.NeonThemeExtras): MtDrawerColors = if (extras.isDark) {
     MtDrawerColors(
-        headerBg = Color(0xFF212121),
-        drawerBg = Color(0xFF303030),
-        sectionBg = Color(0xFF2A2A2A),
-        popupBg = Color(0xFF333333),
-        iconCircleBg = Color(0xFF1D1D1D),
-        iconTint = Color(0xFFEEEEEE),
-        titleText = Color(0xFFEDEDED),
-        subText = Color(0xFF9C9C9C),
-        sectionText = Color(0xFF9E9E9E),
-        blueBar = Color(0xFF1B96F3),
-        barTrack = Color(0xFF474747),
-        divider = Color(0xFF232323)
+        headerBg = extras.surface,
+        drawerBg = extras.background,
+        sectionBg = extras.surfaceElevated,
+        popupBg = extras.surfaceElevated,
+        iconCircleBg = extras.surface,
+        iconTint = extras.primaryGlow,
+        titleText = extras.textPrimary,
+        subText = extras.textMuted,
+        sectionText = extras.textMuted,
+        blueBar = extras.primaryGlow,
+        barTrack = extras.border,
+        divider = extras.border
     )
 } else {
     MtDrawerColors(
-        headerBg = Color(0xFFF3F4F6),
-        drawerBg = Color(0xFFFFFFFF),
-        sectionBg = Color(0xFFECEFF3),
-        popupBg = Color(0xFFFFFFFF),
-        iconCircleBg = Color(0xFFE5E7EB),
-        iconTint = Color(0xFF374151),
-        titleText = Color(0xFF1F2937),
-        subText = Color(0xFF6B7280),
-        sectionText = Color(0xFF6B7280),
-        blueBar = Color(0xFF1976D2),
-        barTrack = Color(0xFFD1D5DB),
-        divider = Color(0xFFE5E7EB)
+        headerBg = extras.surfaceElevated,
+        drawerBg = extras.surface,
+        sectionBg = extras.surfaceElevated,
+        popupBg = extras.surface,
+        iconCircleBg = extras.surfaceElevated,
+        iconTint = extras.primaryGlow,
+        titleText = extras.textPrimary,
+        subText = extras.textMuted,
+        sectionText = extras.textMuted,
+        blueBar = extras.primaryGlow,
+        barTrack = extras.border,
+        divider = extras.border
     )
 }
 
@@ -199,7 +201,7 @@ fun TkDrawerSheetContent(
     onCloseDrawer: () -> Unit
 ) {
     val extras = LocalNeonExtras.current
-    val dc = remember(extras.isDark) { mtDrawerColors(extras.isDark) }
+    val dc = remember(extras) { mtDrawerColors(extras) }
     var showDrawerMenu by remember { mutableStateOf(false) }
     var showAddLocalDialog by remember { mutableStateOf(false) }
     var addLocalInput by remember { mutableStateOf("") }
@@ -494,6 +496,18 @@ fun TkDrawerSheetContent(
                     item(key = "tool_remote") {
                         MtDrawerToolRow(Icons.Filled.WifiTethering, "Remote Manager", dc) {
                             onOpenTool(TkSidebarTool.REMOTE_MANAGEMENT)
+                            onCloseDrawer()
+                        }
+                    }
+                    item(key = "tool_quick_transfer") {
+                        MtDrawerToolRow(Icons.Filled.SwapHoriz, "Quick Transfer (LAN)", dc) {
+                            onOpenTool(TkSidebarTool.QUICK_TRANSFER)
+                            onCloseDrawer()
+                        }
+                    }
+                    item(key = "tool_sftp_ssh") {
+                        MtDrawerToolRow(Icons.Filled.Storage, "SFTP / SSH Terminal", dc) {
+                            onOpenTool(TkSidebarTool.SFTP_SSH)
                             onCloseDrawer()
                         }
                     }
@@ -871,7 +885,15 @@ fun TkSidebarToolModal(
     onExtractApp: (InstalledAppItem) -> Unit,
     onDismissExtractFinished: () -> Unit,
     onLocatePath: (String) -> Unit,
-    onRequestOverlayPerm: () -> Unit
+    onRequestOverlayPerm: () -> Unit,
+    mcpDisabledTools: String = "",
+    onUpdateMcpDisabledTools: (String) -> Unit = {},
+    sftpProfilesJson: String = "",
+    onSaveSftpProfilesJson: (String) -> Unit = {},
+    customWorkspaceDir: String = "",
+    quickTransferInitialFile: String? = null,
+    onOpenSshTerminal: (String, String) -> Unit = { _, _ -> },
+    onStatusNotice: (String) -> Unit = {}
 ) {
     val tool = toolsState.activeSidebarTool
     if (tool == TkSidebarTool.NONE) return
@@ -905,6 +927,8 @@ fun TkSidebarToolModal(
                         text = when (tool) {
                             TkSidebarTool.PLUGIN_MANAGER -> "Plugin Manager"
                             TkSidebarTool.REMOTE_MANAGEMENT -> "Remote Management"
+                            TkSidebarTool.QUICK_TRANSFER -> "Quick Transfer (LAN)"
+                            TkSidebarTool.SFTP_SSH -> "SFTP / SSH Terminal"
                             TkSidebarTool.SCREEN_COLOR_PICKER -> "Screen Color Picker"
                             TkSidebarTool.EXTRACT_APK -> "Extract APK"
                             TkSidebarTool.ACTIVITY_RECORD -> "Activity Record (Current Activity Extra)"
@@ -919,7 +943,22 @@ fun TkSidebarToolModal(
 
                 when (tool) {
                     TkSidebarTool.PLUGIN_MANAGER -> PluginManagerBody(toolsState, onCreatePlugin, onTogglePlugin)
-                    TkSidebarTool.REMOTE_MANAGEMENT -> RemoteManagementBody(toolsState, onToggleRemoteServer)
+                    TkSidebarTool.REMOTE_MANAGEMENT -> RemoteManagementBody(
+                        toolsState = toolsState,
+                        onToggleServer = onToggleRemoteServer,
+                        mcpDisabledTools = mcpDisabledTools,
+                        onUpdateMcpDisabledTools = onUpdateMcpDisabledTools
+                    )
+                    TkSidebarTool.QUICK_TRANSFER -> QuickTransferToolBody(
+                        initialFilePath = quickTransferInitialFile,
+                        customWorkspaceDir = customWorkspaceDir,
+                        onStatusNotice = onStatusNotice
+                    )
+                    TkSidebarTool.SFTP_SSH -> SftpSshToolBody(
+                        sftpProfilesJson = sftpProfilesJson,
+                        onSaveProfilesJson = onSaveSftpProfilesJson,
+                        onOpenSshTerminal = onOpenSshTerminal
+                    )
                     TkSidebarTool.SCREEN_COLOR_PICKER -> ScreenColorPickerBody()
                     TkSidebarTool.EXTRACT_APK -> ExtractApkToolBody(installedApps, onInspectAppDetail, onExtractApp)
                     TkSidebarTool.ACTIVITY_RECORD -> ActivityRecordBody(onRequestOverlayPerm)
@@ -1072,68 +1111,167 @@ private fun PluginManagerBody(
 @Composable
 private fun RemoteManagementBody(
     toolsState: TkToolsState,
-    onToggleServer: (Int) -> Unit
+    onToggleServer: (Int) -> Unit,
+    mcpDisabledTools: String = "",
+    onUpdateMcpDisabledTools: (String) -> Unit = {}
 ) {
     val extras = LocalNeonExtras.current
     val context = LocalContext.current
     val rs = toolsState.remoteServer
     var portStr by remember { mutableStateOf("8080") }
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Server & Logs, 1 = Tools, 2 = Help & API
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Neon3DCard(
-            taskState = if (rs.isRunning) TaskVisualState.SUCCESS else TaskVisualState.IDLE,
-            cornerRadius = 16.dp
+    val disabledSet = remember(mcpDisabledTools) {
+        mcpDisabledTools.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        NeonSegmentBar(
+            items = listOf("SERVICE", "TOOLS", "TIPS & API"),
+            selectedIndex = activeTab,
+            onSelect = { activeTab = it }
+        )
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("LAN HTTP File Server", style = MaterialTheme.typography.titleMedium, color = extras.textPrimary)
-                Text(
-                    text = if (rs.isRunning) "Open in browser on same Wi-Fi (token protected):\n${rs.url}" else "Serve /storage/emulated/0/TK Managerv0/ over local Wi-Fi with a per-session access token (keystores & recycle bin blocked).",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 12.sp,
-                    color = if (rs.isRunning) extras.successGlow else extras.textMuted
-                )
-                if (rs.isRunning && rs.url.isNotBlank()) {
-                    OutlinedButton(
-                        onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Remote URL", rs.url))
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+            if (activeTab == 0) {
+                item {
+                    Neon3DCard(
+                        taskState = if (rs.isRunning) TaskVisualState.SUCCESS else TaskVisualState.IDLE,
+                        cornerRadius = 4.dp
                     ) {
-                        Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Tokenized LAN URL", tint = extras.primaryGlow)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Copy Tokenized URL", color = extras.primaryGlow, fontWeight = FontWeight.SemiBold)
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("LAN HTTP & MCP Service", style = MaterialTheme.typography.titleMedium, color = extras.textPrimary)
+                            Text(
+                                text = if (rs.isRunning) "URL (token protected):\n${rs.url}" else "Serves workspace files, bookmarks, clipboard sync, MCP tools, and HTTP upload/download over local Wi-Fi.",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.5.sp,
+                                color = if (rs.isRunning) extras.successGlow else extras.textMuted
+                            )
+                            if (rs.isRunning && rs.url.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("MCP Remote URL", rs.url))
+                                    },
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Tokenized LAN URL", tint = extras.primaryGlow)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Copy Tokenized URL", color = extras.primaryGlow, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            OutlinedTextField(
+                                value = portStr,
+                                onValueChange = { portStr = it.filter { c -> c.isDigit() } },
+                                label = { Text("Port (e.g. 8080)") },
+                                enabled = !rs.isRunning,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = { onToggleServer(portStr.toIntOrNull() ?: 8080) },
+                                shape = RoundedCornerShape(4.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (rs.isRunning) extras.warningGlow else extras.primaryGlow
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("mcp_server_toggle_btn")
+                            ) {
+                                Text(
+                                    text = if (rs.isRunning) "Stop MCP Server" else "Start MCP & Remote Server",
+                                    color = extras.background,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                "Requests: ${rs.requestCount} • Compact Token Mode: ${if (rs.compactMode) "ON" else "OFF"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extras.textMuted
+                            )
+                        }
                     }
                 }
-                OutlinedTextField(
-                    value = portStr,
-                    onValueChange = { portStr = it.filter { c -> c.isDigit() } },
-                    label = { Text("Port (e.g. 8080)") },
-                    enabled = !rs.isRunning,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    onClick = { onToggleServer(portStr.toIntOrNull() ?: 8080) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (rs.isRunning) extras.warningGlow else extras.primaryGlow
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Text(
-                        text = if (rs.isRunning) "Stop Server" else "Start Remote Server",
-                        color = extras.background,
-                        fontWeight = FontWeight.Bold
-                    )
+                item {
+                    Neon3DCard(cornerRadius = 4.dp) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Real-Time MCP Logs", style = MaterialTheme.typography.titleSmall, color = extras.secondaryGlow)
+                            if (rs.recentLogs.isEmpty()) {
+                                Text(rs.lastLog, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = extras.textMuted)
+                            } else {
+                                rs.recentLogs.take(40).forEach { line ->
+                                    Text(line, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.textPrimary)
+                                }
+                            }
+                        }
+                    }
                 }
-                Text("Requests served: ${rs.requestCount} • ${rs.lastLog}", style = MaterialTheme.typography.bodySmall, color = extras.textMuted)
+            } else if (activeTab == 1) {
+                item {
+                    Neon3DCard(cornerRadius = 4.dp) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("MCP Tools Control", style = MaterialTheme.typography.titleSmall, color = extras.primaryGlow)
+                            Text(
+                                "Enable or disable individual MCP tools exposed to remote AI clients.",
+                                fontSize = 11.5.sp,
+                                color = extras.textMuted
+                            )
+                            HorizontalDivider(color = extras.border, modifier = Modifier.padding(vertical = 4.dp))
+                            com.example.core.LanWebServerEngine.ALL_MCP_TOOLS.forEach { toolName ->
+                                val enabled = !disabledSet.contains(toolName)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .padding(horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        toolName,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 12.sp,
+                                        color = if (enabled) extras.textPrimary else extras.textMuted,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Switch(
+                                        checked = enabled,
+                                        onCheckedChange = { checked ->
+                                            val next = disabledSet.toMutableSet()
+                                            if (checked) next.remove(toolName) else next.add(toolName)
+                                            onUpdateMcpDisabledTools(next.sorted().joinToString(","))
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Neon3DCard(cornerRadius = 4.dp) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("HTTP Dashboard & MCP Endpoints", style = MaterialTheme.typography.titleSmall, color = extras.primaryGlow)
+                            Text("• GET  /mcp/tools  — List enabled MCP tools", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.textPrimary)
+                            Text("• POST /mcp/call   — Invoke device_info, text/hex search & replace, apk_session_diff, etc.", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.textPrimary)
+                            Text("• GET  /bookmarks  — Saved folder bookmarks JSON", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.successGlow)
+                            Text("• GET/POST /clipboard — Read or write phone clipboard", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.successGlow)
+                            Text("• GET  /files/download?path=<rel>  — PC download", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.textPrimary)
+                            Text("• POST /files/upload?path=<rel>    — PC upload (max 64 MB)", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.textPrimary)
+                            HorizontalDivider(color = extras.border, modifier = Modifier.padding(vertical = 4.dp))
+                            Text("Operation Tips", style = MaterialTheme.typography.titleSmall, color = extras.secondaryGlow)
+                            Text("1. Open the tokenized URL in a PC browser on the same Wi-Fi to browse folders, edit clipboard, and use bookmarks.", fontSize = 11.5.sp, color = extras.textMuted)
+                            Text("2. Keep your browser theme synced with the app (MT-style dark/light CSS is applied automatically).", fontSize = 11.5.sp, color = extras.textMuted)
+                            Text("3. Short obfuscated Java/Smali class names (1–3 chars like a, R, A$1) are fully accepted by MCP tools.", fontSize = 11.5.sp, color = extras.textMuted)
+                        }
+                    }
+                }
             }
         }
     }
@@ -1472,43 +1610,209 @@ private fun DetailKv(label: String, value: String) {
 @Composable
 private fun ActivityRecordBody(@Suppress("UNUSED_PARAMETER") onRequestOverlayPerm: () -> Unit) {
     val extras = LocalNeonExtras.current
+    val context = LocalContext.current
     val trackerState by ActivityRecordTracker.state.collectAsStateWithLifecycle()
+    val uiLogs by UiAnalysisEngine.activityLogs.collectAsStateWithLifecycle()
+    val layoutNodes by UiAnalysisEngine.layoutSnapshot.collectAsStateWithLifecycle()
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Activity Logs, 1 = Layout Inspector
+    var selectedNode by remember { mutableStateOf<UiAnalysisEngine.LayoutNode?>(null) }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Neon3DCard(cornerRadius = 14.dp) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Activity Tracker", style = MaterialTheme.typography.titleSmall, color = extras.primaryGlow)
-                    Text(
-                        "Tracks active screens inside the app without requiring Accessibility or Overlay permissions.",
-                        fontSize = 11.5.sp,
-                        color = extras.textMuted
-                    )
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Hide Notification", color = extras.textPrimary)
-                        Switch(checked = trackerState.hideNotification, onCheckedChange = { ActivityRecordTracker.setHideNotification(it) })
+    // Pressing Back first dismisses any active selection/overlay in Layout Inspector cleanly
+    BackHandler(enabled = selectedNode != null) {
+        selectedNode = null
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        NeonSegmentBar(
+            items = listOf("ACTIVITY LOG", "LAYOUT INSPECTOR"),
+            selectedIndex = activeTab,
+            onSelect = {
+                activeTab = it
+                if (it != 1) selectedNode = null
+            }
+        )
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (activeTab == 0) {
+                item {
+                    Neon3DCard(cornerRadius = 4.dp) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("UI Analysis & Activity Logging", style = MaterialTheme.typography.titleSmall, color = extras.primaryGlow)
+                            Text(
+                                "Live in-app Activity & screen event tracker without requiring Accessibility or Overlay permissions.",
+                                fontSize = 11.5.sp,
+                                color = extras.textMuted
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Hide Notification", color = extras.textPrimary)
+                                Switch(checked = trackerState.hideNotification, onCheckedChange = { ActivityRecordTracker.setHideNotification(it) })
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("UI Logs", UiAnalysisEngine.formatLogsForExport()))
+                                    },
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) { Text("Copy Logs", fontSize = 11.5.sp) }
+                                OutlinedButton(
+                                    onClick = { UiAnalysisEngine.clearLogs() },
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) { Text("Clear", fontSize = 11.5.sp) }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Neon3DCard(taskState = TaskVisualState.SUCCESS, cornerRadius = 4.dp) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Active Package / Class Info", style = MaterialTheme.typography.titleSmall, color = extras.successGlow)
+                            Text("Package: ${trackerState.currentPackage}", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, color = extras.textPrimary)
+                            Text("Class: ${trackerState.currentClass}", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, color = extras.primaryGlow)
+                        }
+                    }
+                }
+
+                items(uiLogs) { entry ->
+                    Neon3DCard(cornerRadius = 4.dp) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "[${entry.timestamp}] ${entry.component} • ${entry.event}",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = extras.primaryGlow
+                            )
+                            if (entry.detail.isNotBlank()) {
+                                Text(entry.detail, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, color = extras.textMuted)
+                            }
+                        }
+                    }
+                }
+
+                items(trackerState.history) { entry ->
+                    Text(entry, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = extras.textMuted, modifier = Modifier.padding(horizontal = 4.dp))
+                }
+            } else {
+                item {
+                    Button(
+                        onClick = {
+                            selectedNode = null
+                            val act = context as? android.app.Activity
+                            UiAnalysisEngine.inspectCurrentLayout(act)
+                        },
+                        shape = RoundedCornerShape(4.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("ui_inspect_layout_btn")
+                    ) {
+                        Text("Inspect Current View Hierarchy", color = extras.background, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (layoutNodes.isEmpty()) {
+                    item {
+                        Text(
+                            "Tap 'Inspect Current View Hierarchy' to capture live view bounds, IDs, visibility, and text previews.",
+                            fontSize = 12.sp,
+                            color = extras.textMuted,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                } else {
+                    items(layoutNodes) { node ->
+                        val isSelected = selectedNode == node
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = (node.depth.coerceAtMost(8) * 10).dp)
+                                .background(
+                                    if (isSelected) extras.primaryGlow.copy(alpha = 0.14f) else extras.surface,
+                                    RoundedCornerShape(4.dp)
+                                )
+                                .border(
+                                    if (isSelected) 1.2.dp else 0.6.dp,
+                                    if (isSelected) extras.primaryGlow else extras.border,
+                                    RoundedCornerShape(4.dp)
+                                )
+                                .clickable { selectedNode = if (isSelected) null else node }
+                                .padding(8.dp)
+                        ) {
+                            Text(
+                                buildString {
+                                    append(node.className)
+                                    if (node.resourceId.isNotBlank()) append(" #${node.resourceId}")
+                                    if (node.isClickable) append(" [clickable]")
+                                },
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = extras.primaryGlow
+                            )
+                            Text(
+                                "${node.bounds} • ${node.visibility}",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                color = extras.textMuted
+                            )
+                            if (node.textPreview.isNotBlank()) {
+                                Text("\"${node.textPreview}\"", fontSize = 10.5.sp, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }
         }
 
-        item {
-            Neon3DCard(taskState = TaskVisualState.SUCCESS, cornerRadius = 14.dp) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Active Package / Class Info", style = MaterialTheme.typography.titleSmall, color = extras.successGlow)
-                    Text("Package: ${trackerState.currentPackage}", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, color = extras.textPrimary)
-                    Text("Class: ${trackerState.currentClass}", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, color = extras.primaryGlow)
+        // Docked, non-overlapping action bar for selected Layout Inspector node
+        selectedNode?.let { node ->
+            HorizontalDivider(color = extras.primaryGlow, thickness = 1.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(extras.surfaceElevated)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    "${node.className}${if (node.resourceId.isNotBlank()) " #${node.resourceId}" else ""} (${node.bounds})",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = extras.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val summary = "${node.className} id=${node.resourceId} bounds=${node.bounds} vis=${node.visibility} text=${node.textPreview}"
+                            cm.setPrimaryClip(ClipData.newPlainText("Layout Node", summary))
+                        },
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text("Copy Details", fontSize = 11.5.sp, color = extras.primaryGlow) }
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Bounds", node.bounds))
+                        },
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.height(48.dp)
+                    ) { Text("Bounds", fontSize = 11.5.sp, color = extras.primaryGlow) }
+                    IconButton(onClick = { selectedNode = null }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear selection", tint = extras.textMuted)
+                    }
                 }
             }
-        }
-
-        items(trackerState.history) { entry ->
-            Text(entry, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.5.sp, color = extras.textMuted, modifier = Modifier.padding(horizontal = 4.dp))
         }
     }
 }

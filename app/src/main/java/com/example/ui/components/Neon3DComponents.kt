@@ -250,7 +250,7 @@ fun Neon3DCard(
     val extras = LocalNeonExtras.current
     val flatRadius = if (cornerRadius > 8.dp) 6.dp else cornerRadius
     val shape = RoundedCornerShape(flatRadius)
-    val bgColor = if (extras.isDark) Color(0xFF383838) else extras.surfaceElevated
+    val bgColor = extras.surfaceElevated
     val borderColor = when (taskState) {
         TaskVisualState.RUNNING -> extras.primaryGlow.copy(alpha = 0.65f)
         TaskVisualState.SUCCESS -> extras.successGlow.copy(alpha = 0.55f)
@@ -279,9 +279,9 @@ fun NeonSegmentBar(
     modifier: Modifier = Modifier
 ) {
     val extras = LocalNeonExtras.current
-    val barBg = if (extras.isDark) Color(0xFF2B2B2B) else extras.surface
-    val activeText = if (extras.isDark) Color.White else extras.primaryGlow
-    val inactiveText = if (extras.isDark) Color(0xFFA0A0A0) else extras.textMuted
+    val barBg = extras.surface
+    val activeText = extras.primaryGlow
+    val inactiveText = extras.textMuted
     val indicatorPos by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = tween(
@@ -503,8 +503,8 @@ fun Neon3DGlassPopup(
 ) {
     val extras = LocalNeonExtras.current
     val accent = extras.glowForState(popup.taskState)
-    val dialogBg = if (extras.isDark) Color(0xFF424242) else extras.surfaceElevated
-    val titleColor = if (extras.isDark) Color.White else extras.textPrimary
+    val dialogBg = extras.surfaceElevated
+    val titleColor = extras.textPrimary
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -537,7 +537,7 @@ fun Neon3DGlassPopup(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(4.dp))
-                            .background(if (extras.isDark) Color(0xFF333333) else extras.background)
+                            .background(extras.surface)
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -615,8 +615,8 @@ fun Neon3DGlassDialog(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
     val extras = LocalNeonExtras.current
-    val dialogBg = if (extras.isDark) Color(0xFF424242) else extras.surfaceElevated
-    val titleColor = if (extras.isDark) Color.White else extras.textPrimary
+    val dialogBg = extras.surfaceElevated
+    val titleColor = extras.textPrimary
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -669,8 +669,8 @@ fun ScanReportGlassPopup(
 ) {
     val extras = LocalNeonExtras.current
     val statusColor = if (report.success) extras.successGlow else extras.warningGlow
-    val dialogBg = if (extras.isDark) Color(0xFF424242) else extras.surfaceElevated
-    val boxBg = if (extras.isDark) Color(0xFF333333) else extras.background
+    val dialogBg = extras.surfaceElevated
+    val boxBg = extras.surface
     val context = androidx.compose.ui.platform.LocalContext.current
 
     Dialog(
@@ -682,7 +682,9 @@ fun ScanReportGlassPopup(
             color = dialogBg,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.92f)
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(
                 modifier = Modifier.padding(top = 20.dp, start = 20.dp, end = 20.dp, bottom = 10.dp),
@@ -693,7 +695,7 @@ fun ScanReportGlassPopup(
                         report.operationTitle,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (extras.isDark) Color.White else extras.textPrimary
+                        color = extras.textPrimary
                     )
                     Text(
                         text = "${if (report.success) "SCAN PASSED" else "SCAN FAILED"} • ${report.stageReached.name} • ${report.elapsedMs}ms",

@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -69,12 +70,14 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.core.CodeFormatEngine
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.viewmodel.EditorKind
 import com.example.viewmodel.TextBufferTab
@@ -156,10 +159,14 @@ fun MultiBufferTextEditorOverlay(
     var showReplaceLineDialog by remember { mutableStateOf(false) }
     var replaceLineDraft by remember { mutableStateOf("") }
     var showCustomizeDialog by remember { mutableStateOf(false) }
+    var showQuickTransferDialog by remember { mutableStateOf(false) }
+    var showColorPicker by remember { mutableStateOf(false) }
 
     var fontSizeSp by remember { mutableFloatStateOf(13f) }
     var tabWidth by remember { mutableIntStateOf(4) }
-    var showBrushFab by remember { mutableStateOf(true) }
+    var showBrushFab by remember { mutableStateOf(false) }
+    var formatError by remember(active.id) { mutableStateOf<CodeFormatEngine.FormatResult?>(null) }
+    var formatErrorWasMinify by remember(active.id) { mutableStateOf(false) }
 
     val lineHeightSp = remember(fontSizeSp) { (fontSizeSp * 1.46f).coerceAtLeast(16f) }
     val editorVerticalScroll = rememberScrollState()
@@ -263,15 +270,30 @@ fun MultiBufferTextEditorOverlay(
             ?: "/storage/emulated/0/Download"
     }
 
-    fun reformatCurrentBuffer() {
+    fun runCodeTransform(minify: Boolean, strict: Boolean) {
         if (!canEdit) return
-        val formatted = if (ext == "json") {
-            prettyFormatJsonSafe(fieldValue.text, tabWidth)
+        val res = if (minify) {
+            CodeFormatEngine.minify(fieldValue.text, active.title, strict)
         } else {
-            prettyFormatXmlSafe(fieldValue.text, tabWidth)
+            CodeFormatEngine.format(fieldValue.text, active.title, strict)
         }
-        applyTextMutation(formatted, 0)
-        scrollToLine(1)
+        if (res.success) {
+            formatError = null
+            applyTextMutation(res.output, 0)
+            scrollToLine(1)
+        } else {
+            formatErrorWasMinify = minify
+            formatError = res
+            if (res.errorLine > 0) scrollToLine(res.errorLine)
+        }
+    }
+
+    fun reformatCurrentBuffer() {
+        runCodeTransform(minify = false, strict = true)
+    }
+
+    fun minifyCurrentBuffer() {
+        runCodeTransform(minify = true, strict = true)
     }
 
     Dialog(onDismissRequest = onMinimize, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -343,7 +365,7 @@ fun MultiBufferTextEditorOverlay(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Undo,
                                 contentDescription = "Undo",
-                                tint = if (canEdit && undoStack.isNotEmpty()) Color.White else MtEditorColors.TextDisabled,
+                                tint = if (canEdit && undoStack.isNotEmpty()) MtEditorColors.TextPrimary else MtEditorColors.TextDisabled,
                                 modifier = Modifier.size(23.dp)
                             )
                         }
@@ -363,7 +385,7 @@ fun MultiBufferTextEditorOverlay(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Redo,
                                 contentDescription = "Redo",
-                                tint = if (canEdit && redoStack.isNotEmpty()) Color.White else MtEditorColors.TextDisabled,
+                                tint = if (canEdit && redoStack.isNotEmpty()) MtEditorColors.TextPrimary else MtEditorColors.TextDisabled,
                                 modifier = Modifier.size(23.dp)
                             )
                         }
@@ -487,6 +509,9 @@ fun MultiBufferTextEditorOverlay(
                                     applyTextMutation(fieldValue.text.replaceRange(s, e, toggled), s + toggled.length)
                                 },
                                 onReformatCode = { reformatCurrentBuffer() },
+                                onMinifyCode = { minifyCurrentBuffer() },
+                                onQuickTransferText = { showQuickTransferDialog = true },
+                                onOpenColorPicker = { showColorPicker = true },
                                 onCustomize = { showCustomizeDialog = true }
                             )
                         }
@@ -594,8 +619,49 @@ fun MultiBufferTextEditorOverlay(
                         )
                     }
 
+                    // Strict-mode format/minify error banner with optional permissive fallback
+                    formatError?.let { err ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF4A2525))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Ln ${err.errorLine}, Col ${err.errorCol}: ${err.errorMessage}",
+                                fontSize = 11.sp,
+                                color = Color(0xFFFFD6D6),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (err.recoverable) {
+                                TextButton(
+                                    onClick = { runCodeTransform(minify = formatErrorWasMinify, strict = false) },
+                                    modifier = Modifier.testTag("editor_format_permissive_btn")
+                                ) {
+                                    Text("Force", color = Color(0xFFFFC107), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            TextButton(onClick = { formatError = null }) {
+                                Text("Hide", color = Color.White, fontSize = 11.sp)
+                            }
+                        }
+                    }
+
                     // 3. Code Editor Body (#303030) with Line-Number Gutter & Vertical Divider
                     val lines = remember(fieldValue.text) { fieldValue.text.split('\n') }
+                    val alignedLineHeightStyle = remember {
+                        LineHeightStyle(
+                            alignment = LineHeightStyle.Alignment.Proportional,
+                            trim = LineHeightStyle.Trim.None
+                        )
+                    }
+                    val flatPlatformTextStyle = remember {
+                        PlatformTextStyle(includeFontPadding = false)
+                    }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         Row(
                             modifier = Modifier
@@ -612,12 +678,16 @@ fun MultiBufferTextEditorOverlay(
                                     val isCurrent = i == lineNum
                                     Text(
                                         text = i.toString(),
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = (fontSizeSp - 1.5f).coerceAtLeast(9.5f).sp,
-                                        lineHeight = lineHeightSp.sp,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isCurrent) Color.White else MtEditorColors.LineNum,
-                                        textAlign = TextAlign.End,
+                                        style = TextStyle(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = (fontSizeSp - 1.5f).coerceAtLeast(9.5f).sp,
+                                            lineHeight = lineHeightSp.sp,
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isCurrent) MtEditorColors.TextPrimary else MtEditorColors.LineNum,
+                                            textAlign = TextAlign.End,
+                                            platformStyle = flatPlatformTextStyle,
+                                            lineHeightStyle = alignedLineHeightStyle
+                                        ),
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -666,7 +736,9 @@ fun MultiBufferTextEditorOverlay(
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = fontSizeSp.sp,
                                         lineHeight = lineHeightSp.sp,
-                                        color = MtEditorColors.TextCode
+                                        color = MtEditorColors.TextCode,
+                                        platformStyle = flatPlatformTextStyle,
+                                        lineHeightStyle = alignedLineHeightStyle
                                     ),
                                     cursorBrush = SolidColor(MtEditorColors.AccentBlue),
                                     modifier = Modifier
@@ -752,7 +824,7 @@ fun MultiBufferTextEditorOverlay(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (canEdit) Color.White else MtEditorColors.TextDisabled
+                                    color = if (canEdit) MtEditorColors.TextPrimary else MtEditorColors.TextDisabled
                                 )
                             }
                         }
@@ -936,6 +1008,26 @@ fun MultiBufferTextEditorOverlay(
         )
     }
 
+    if (showQuickTransferDialog) {
+        val sel = fieldValue.selection
+        val payload = if (sel.start != sel.end) {
+            fieldValue.text.substring(minOf(sel.start, sel.end), maxOf(sel.start, sel.end))
+        } else {
+            fieldValue.text
+        }
+        QuickTransferTextDialog(
+            textToSend = payload,
+            onInsertReceivedText = { incoming ->
+                if (canEdit) {
+                    val s = minOf(fieldValue.selection.start, fieldValue.selection.end).coerceIn(0, fieldValue.text.length)
+                    val e = maxOf(fieldValue.selection.start, fieldValue.selection.end).coerceIn(0, fieldValue.text.length)
+                    applyTextMutation(fieldValue.text.replaceRange(s, e, incoming), s + incoming.length)
+                }
+            },
+            onDismiss = { showQuickTransferDialog = false }
+        )
+    }
+
     if (showExportDialog) {
         val baseName = File(active.title).nameWithoutExtension.ifBlank { "export" }
         MtEditorPathDialog(
@@ -955,6 +1047,35 @@ fun MultiBufferTextEditorOverlay(
             tab = active,
             content = fieldValue.text,
             onDismiss = { showStatsDialog = false }
+        )
+    }
+
+    if (showColorPicker) {
+        val detected = remember(fieldValue.text, fieldValue.selection.start) {
+            detectColorTokenAt(fieldValue.text, fieldValue.selection.start)
+        }
+        AdaptiveColorPickerDialog(
+            initial = detected,
+            onApply = { replacement, replaceRange ->
+                if (canEdit) {
+                    if (replaceRange != null) {
+                        val s = replaceRange.first.coerceIn(0, fieldValue.text.length)
+                        val e = (replaceRange.last + 1).coerceIn(s, fieldValue.text.length)
+                        applyTextMutation(
+                            fieldValue.text.replaceRange(s, e, replacement),
+                            s + replacement.length
+                        )
+                    } else {
+                        val s = minOf(fieldValue.selection.start, fieldValue.selection.end).coerceIn(0, fieldValue.text.length)
+                        val e = maxOf(fieldValue.selection.start, fieldValue.selection.end).coerceIn(s, fieldValue.text.length)
+                        applyTextMutation(
+                            fieldValue.text.replaceRange(s, e, replacement),
+                            s + replacement.length
+                        )
+                    }
+                }
+            },
+            onDismiss = { showColorPicker = false }
         )
     }
 
@@ -1102,45 +1223,187 @@ private class SyntaxHighlightTransformation(
     private val ext: String,
     private val kind: EditorKind
 ) : VisualTransformation {
+    private var lastHash: Int = 0
+    private var lastLen: Int = -1
+    private var lastResult: AnnotatedString? = null
+
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
-        if (raw.length > 60_000) return TransformedText(text, OffsetMapping.Identity)
+        val hash = raw.hashCode()
+        val cached = lastResult
+        if (cached != null && lastLen == raw.length && lastHash == hash) {
+            return TransformedText(cached, OffsetMapping.Identity)
+        }
 
         val builder = AnnotatedString.Builder(raw)
-        fun applyPattern(regex: String, style: SpanStyle, flags: Int = Pattern.MULTILINE) {
-            val m = Pattern.compile(regex, flags).matcher(raw)
+        val largeThreshold = 45_000
+        val windowSize = 22_000
+        if (raw.length > largeThreshold) {
+            // Fast head + tail windowed highlighting keeps scrolling to the end of large files instant
+            highlightRange(builder, raw, 0, windowSize.coerceAtMost(raw.length))
+            val tailStart = (raw.length - windowSize).coerceAtLeast(windowSize)
+            if (tailStart < raw.length) {
+                highlightRange(builder, raw, tailStart, raw.length)
+            }
+        } else {
+            highlightRange(builder, raw, 0, raw.length)
+        }
+
+        val styled = builder.toAnnotatedString()
+        lastHash = hash
+        lastLen = raw.length
+        lastResult = styled
+        return TransformedText(styled, OffsetMapping.Identity)
+    }
+
+    private fun highlightRange(builder: AnnotatedString.Builder, raw: String, startOffset: Int, endOffset: Int) {
+        val slice = if (startOffset == 0 && endOffset == raw.length) raw else raw.substring(startOffset, endOffset)
+        if (ext == "lua" || ext == "aly") {
+            highlightLuaFast(builder, slice, startOffset)
+            return
+        }
+
+        fun applyPattern(pattern: Pattern, style: SpanStyle) {
+            val m = pattern.matcher(slice)
             var count = 0
-            while (m.find() && count < 2000) {
-                builder.addStyle(style, m.start(), m.end())
+            while (m.find() && count < 1500) {
+                builder.addStyle(style, startOffset + m.start(), startOffset + m.end())
                 count++
             }
         }
 
         when {
             kind == EditorKind.AXML || ext in setOf("xml", "axml", "html", "htm", "svg") -> {
-                applyPattern("<\\?xml|\\?>", SpanStyle(color = MtEditorColors.SynDecl))
-                applyPattern("</?[A-Za-z0-9_:-]+|/?>", SpanStyle(color = MtEditorColors.SynTag))
-                applyPattern("[A-Za-z0-9_:-]+(?==)", SpanStyle(color = MtEditorColors.SynAttr))
-                applyPattern("\"[^\"]*\"", SpanStyle(color = MtEditorColors.SynString))
-                applyPattern("<!--.*?-->", SpanStyle(color = MtEditorColors.SynComment, fontStyle = FontStyle.Italic), Pattern.DOTALL)
+                applyPattern(PAT_XML_DECL, STYLE_DECL)
+                applyPattern(PAT_XML_TAG, STYLE_TAG)
+                applyPattern(PAT_XML_ATTR, STYLE_ATTR)
+                applyPattern(PAT_DQUOTE_STR, STYLE_STRING)
+                applyPattern(PAT_XML_COMMENT, STYLE_COMMENT)
             }
             ext == "json" -> {
-                applyPattern("\"[^\"]+\"\\s*:", SpanStyle(color = MtEditorColors.SynTag))
-                applyPattern(":\\s*\"[^\"]*\"", SpanStyle(color = MtEditorColors.SynString))
-                applyPattern("\\b(true|false|null)\\b", SpanStyle(color = MtEditorColors.SynDecl, fontWeight = FontWeight.SemiBold))
+                applyPattern(PAT_JSON_KEY, STYLE_TAG)
+                applyPattern(PAT_JSON_STR, STYLE_STRING)
+                applyPattern(PAT_JSON_LIT, STYLE_DECL_BOLD)
             }
             ext in setOf("py", "php", "sh", "bash") -> {
-                applyPattern("\\b(def|class|import|from|return|if|else|elif|for|while|function|echo|public|private|true|false|null|None)\\b", SpanStyle(color = MtEditorColors.SynKeyword))
-                applyPattern("\"[^\"]*\"|'[^']*'", SpanStyle(color = MtEditorColors.SynString))
-                applyPattern("(#|//).*$", SpanStyle(color = MtEditorColors.SynComment, fontStyle = FontStyle.Italic))
+                applyPattern(PAT_SCRIPT_KW, STYLE_KEYWORD)
+                applyPattern(PAT_ANY_STR, STYLE_STRING)
+                applyPattern(PAT_HASH_SLASH_COMMENT, STYLE_COMMENT)
             }
             ext == "smali" || kind == EditorKind.DEX_SMALI -> {
-                applyPattern("\\.(class|super|source|method|end method|field|locals|registers|line|param|prologue)\\b", SpanStyle(color = MtEditorColors.SynKeyword))
-                applyPattern("\\b[vp][0-9]+\\b", SpanStyle(color = MtEditorColors.SynAttr))
-                applyPattern("\"[^\"]*\"", SpanStyle(color = MtEditorColors.SynString))
-                applyPattern("#.*$", SpanStyle(color = MtEditorColors.SynComment, fontStyle = FontStyle.Italic))
+                applyPattern(PAT_SMALI_KW, STYLE_KEYWORD)
+                applyPattern(PAT_SMALI_REG, STYLE_ATTR)
+                applyPattern(PAT_DQUOTE_STR, STYLE_STRING)
+                applyPattern(PAT_HASH_COMMENT, STYLE_COMMENT)
             }
         }
-        return TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
+    }
+
+    private fun highlightLuaFast(builder: AnnotatedString.Builder, s: String, baseOffset: Int) {
+        val n = s.length
+        var i = 0
+        while (i < n) {
+            val c = s[i]
+            // Comments: -- and --[[ ... ]]
+            if (c == '-' && i + 1 < n && s[i + 1] == '-') {
+                val start = i
+                if (i + 3 < n && s[i + 2] == '[' && s[i + 3] == '[') {
+                    val close = s.indexOf("]]", i + 4)
+                    i = if (close >= 0) close + 2 else n
+                } else {
+                    val nl = s.indexOf('\n', i + 2)
+                    i = if (nl >= 0) nl else n
+                }
+                builder.addStyle(STYLE_COMMENT, baseOffset + start, baseOffset + i)
+                continue
+            }
+            // Long bracket string: [[ ... ]]
+            if (c == '[' && i + 1 < n && s[i + 1] == '[') {
+                val start = i
+                val close = s.indexOf("]]", i + 2)
+                i = if (close >= 0) close + 2 else n
+                builder.addStyle(STYLE_STRING, baseOffset + start, baseOffset + i)
+                continue
+            }
+            // Quoted string: '...' or "..."
+            if (c == '"' || c == '\'') {
+                val quote = c
+                val start = i
+                i++
+                while (i < n) {
+                    val ch = s[i]
+                    if (ch == '\\' && i + 1 < n) {
+                        i += 2
+                    } else if (ch == quote || ch == '\n') {
+                        if (ch == quote) i++
+                        break
+                    } else {
+                        i++
+                    }
+                }
+                builder.addStyle(STYLE_STRING, baseOffset + start, baseOffset + i)
+                continue
+            }
+            // Numbers
+            if (c in '0'..'9') {
+                val start = i
+                i++
+                while (i < n && (s[i].isLetterOrDigit() || s[i] == '.')) i++
+                builder.addStyle(STYLE_DECL, baseOffset + start, baseOffset + i)
+                continue
+            }
+            // Identifiers & Keywords
+            if (c.isLetter() || c == '_') {
+                val start = i
+                i++
+                while (i < n && (s[i].isLetterOrDigit() || s[i] == '_')) i++
+                val word = s.substring(start, i)
+                when {
+                    word in LUA_KEYWORDS -> builder.addStyle(STYLE_KEYWORD, baseOffset + start, baseOffset + i)
+                    word in LUA_BUILTINS -> builder.addStyle(STYLE_ATTR, baseOffset + start, baseOffset + i)
+                }
+                continue
+            }
+            i++
+        }
+    }
+
+    private companion object {
+        val STYLE_DECL = SpanStyle(color = MtEditorColors.SynDecl)
+        val STYLE_DECL_BOLD = SpanStyle(color = MtEditorColors.SynDecl, fontWeight = FontWeight.SemiBold)
+        val STYLE_TAG = SpanStyle(color = MtEditorColors.SynTag)
+        val STYLE_ATTR = SpanStyle(color = MtEditorColors.SynAttr)
+        val STYLE_STRING = SpanStyle(color = MtEditorColors.SynString)
+        val STYLE_KEYWORD = SpanStyle(color = MtEditorColors.SynKeyword)
+        val STYLE_COMMENT = SpanStyle(color = MtEditorColors.SynComment, fontStyle = FontStyle.Italic)
+
+        val PAT_XML_DECL: Pattern = Pattern.compile("<\\?xml|\\?>", Pattern.MULTILINE)
+        val PAT_XML_TAG: Pattern = Pattern.compile("</?[A-Za-z0-9_:-]+|/?>", Pattern.MULTILINE)
+        val PAT_XML_ATTR: Pattern = Pattern.compile("[A-Za-z0-9_:-]+(?==)", Pattern.MULTILINE)
+        val PAT_DQUOTE_STR: Pattern = Pattern.compile("\"[^\"]*\"", Pattern.MULTILINE)
+        val PAT_XML_COMMENT: Pattern = Pattern.compile("<!--.*?-->", Pattern.DOTALL)
+
+        val PAT_JSON_KEY: Pattern = Pattern.compile("\"[^\"]+\"\\s*:", Pattern.MULTILINE)
+        val PAT_JSON_STR: Pattern = Pattern.compile(":\\s*\"[^\"]*\"", Pattern.MULTILINE)
+        val PAT_JSON_LIT: Pattern = Pattern.compile("\\b(true|false|null)\\b", Pattern.MULTILINE)
+
+        val PAT_SCRIPT_KW: Pattern = Pattern.compile("\\b(def|class|import|from|return|if|else|elif|for|while|function|echo|public|private|true|false|null|None)\\b", Pattern.MULTILINE)
+        val PAT_ANY_STR: Pattern = Pattern.compile("\"[^\"]*\"|'[^']*'", Pattern.MULTILINE)
+        val PAT_HASH_SLASH_COMMENT: Pattern = Pattern.compile("(#|//).*$", Pattern.MULTILINE)
+
+        val PAT_SMALI_KW: Pattern = Pattern.compile("\\.(class|super|source|method|end method|field|locals|registers|line|param|prologue)\\b", Pattern.MULTILINE)
+        val PAT_SMALI_REG: Pattern = Pattern.compile("\\b[vp][0-9]+\\b", Pattern.MULTILINE)
+        val PAT_HASH_COMMENT: Pattern = Pattern.compile("#.*$", Pattern.MULTILINE)
+
+        val LUA_KEYWORDS = hashSetOf(
+            "and", "break", "do", "else", "elseif", "end", "false", "for",
+            "function", "goto", "if", "in", "local", "nil", "not", "or",
+            "repeat", "return", "then", "true", "until", "while", "import", "require"
+        )
+        val LUA_BUILTINS = hashSetOf(
+            "print", "pairs", "ipairs", "next", "tonumber", "tostring", "type",
+            "string", "table", "math", "os", "io", "coroutine", "pcall", "xpcall",
+            "activity", "service", "loadlayout", "import", "luajava", "this"
+        )
     }
 }

@@ -104,17 +104,18 @@ private sealed class DexTreeRow {
 
 @Composable
 internal fun DexFolderTile(sizeDp: Dp = 30.dp) {
+    val extras = LocalNeonExtras.current
     Box(
         modifier = Modifier
             .size(sizeDp)
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF454545)),
+            .background(extras.surfaceElevated),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Filled.Folder,
             contentDescription = null,
-            tint = Color(0xFFEAEAEA),
+            tint = extras.textPrimary.copy(alpha = 0.88f),
             modifier = Modifier.size(sizeDp * 0.62f)
         )
     }
@@ -125,8 +126,10 @@ internal fun DexFlatCheckbox(
     checked: Boolean,
     onToggle: () -> Unit,
     label: String,
-    labelColor: Color = Color(0xFFEBEBEB)
+    labelColor: Color = Color.Unspecified
 ) {
+    val extras = LocalNeonExtras.current
+    val resolvedLabelColor = if (labelColor == Color.Unspecified) extras.textPrimary else labelColor
     Row(
         modifier = Modifier
             .minimumInteractiveComponentSize()
@@ -138,10 +141,10 @@ internal fun DexFlatCheckbox(
             modifier = Modifier
                 .size(18.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(if (checked) Color(0xFF2196F3) else Color.Transparent)
+                .background(if (checked) extras.primaryGlow else Color.Transparent)
                 .border(
                     width = 1.6.dp,
-                    color = if (checked) Color(0xFF2196F3) else Color(0xFFB0B0B0),
+                    color = if (checked) extras.primaryGlow else extras.textMuted,
                     shape = RoundedCornerShape(2.dp)
                 ),
             contentAlignment = Alignment.Center
@@ -150,7 +153,7 @@ internal fun DexFlatCheckbox(
                 Icon(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = if (extras.isDark) extras.background else Color.White,
                     modifier = Modifier.size(13.dp)
                 )
             }
@@ -160,7 +163,7 @@ internal fun DexFlatCheckbox(
             text = label,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
-            color = labelColor
+            color = resolvedLabelColor
         )
     }
 }
@@ -173,6 +176,7 @@ internal fun DexExplorerPackageTree(
     classOriginMap: Map<String, String> = emptyMap(),
     showOriginBadge: Boolean = false
 ) {
+    val extras = LocalNeonExtras.current
     val expandedPrefixes = remember { mutableStateMapOf<String, Boolean>() }
     var expandEpoch by remember { mutableIntStateOf(0) }
 
@@ -221,7 +225,7 @@ internal fun DexExplorerPackageTree(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF303030))
+            .background(extras.background)
     ) {
         items(
             rows,
@@ -249,7 +253,7 @@ internal fun DexExplorerPackageTree(
                         Icon(
                             imageVector = if (isExp) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = if (isExp) "Collapse" else "Expand",
-                            tint = Color(0xFFA0A0A0),
+                            tint = extras.textMuted,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -259,7 +263,7 @@ internal fun DexExplorerPackageTree(
                             text = row.name,
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Normal,
-                            color = Color(0xFFEBEBEB),
+                            color = extras.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -280,12 +284,12 @@ internal fun DexExplorerPackageTree(
                             .padding(start = (28 + row.depth * 18).dp, end = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DexCircleBadge("C", Color(0xFF1E88E5), sizeDp = 28.dp)
+                        DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 28.dp)
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = row.cls.simpleName,
                             fontSize = 14.5.sp,
-                            color = Color(0xFFEBEBEB),
+                            color = extras.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -297,7 +301,7 @@ internal fun DexExplorerPackageTree(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF64B5F6)
+                                color = extras.primaryGlow
                             )
                         }
                     }
@@ -314,6 +318,7 @@ internal fun DexSearchResultsTree(
     isMultiDexActive: Boolean,
     onOpenClass: (String) -> Unit
 ) {
+    val extras = LocalNeonExtras.current
     val grouped = remember(hits) {
         val map = linkedMapOf<String, MutableList<SmaliDexEngine.SearchHit>>()
         for (h in hits) {
@@ -331,7 +336,7 @@ internal fun DexSearchResultsTree(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF303030))
+            .background(extras.background)
     ) {
         grouped.forEach { (pkgName, pkgHits) ->
             item(key = "sr_pkg_$pkgName") {
@@ -345,7 +350,7 @@ internal fun DexSearchResultsTree(
                     Icon(
                         imageVector = Icons.Filled.SubdirectoryArrowRight,
                         contentDescription = null,
-                        tint = Color(0xFF9A9A9A),
+                        tint = extras.textMuted,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -355,7 +360,7 @@ internal fun DexSearchResultsTree(
                         text = pkgName,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFFEBEBEB),
+                        color = extras.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -380,14 +385,14 @@ internal fun DexSearchResultsTree(
                         .padding(start = 36.dp, end = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    DexCircleBadge("C", Color(0xFF1E88E5), sizeDp = 28.dp)
+                    DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 28.dp)
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = simpleName,
                                 fontSize = 14.5.sp,
-                                color = Color(0xFFEBEBEB),
+                                color = extras.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
@@ -397,7 +402,7 @@ internal fun DexSearchResultsTree(
                                     text = hitTag,
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 10.sp,
-                                    color = Color(0xFF64B5F6),
+                                    color = extras.primaryGlow,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -407,7 +412,7 @@ internal fun DexSearchResultsTree(
                                 text = hit.preview,
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
-                                color = Color(0xFF9A9A9A),
+                                color = extras.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -478,12 +483,13 @@ internal fun DexNavigationPopupDialog(
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth(0.90f)
                 .heightIn(max = 560.dp)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -569,7 +575,7 @@ internal fun DexNavigationPopupDialog(
                     }
                 }
 
-                HorizontalDivider(color = Color(0xFF555555), thickness = 0.8.dp)
+                HorizontalDivider(color = extras.border, thickness = 0.8.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -577,14 +583,14 @@ internal fun DexNavigationPopupDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = { onDismiss(); onSwitchTab() }) {
-                        Text("SWITCH", color = Color(0xFF2196F3), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Text("SWITCH", color = extras.primaryGlow, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     TextButton(onClick = { onDismiss(); onOpenPreferences() }) {
-                        Text("PREFERENCES", color = Color(0xFF2196F3), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Text("PREFERENCES", color = extras.primaryGlow, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     }
                     TextButton(onClick = onDismiss) {
-                        Text("CLOSE", color = Color(0xFF2196F3), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Text("CLOSE", color = extras.primaryGlow, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     }
                 }
             }
@@ -654,28 +660,30 @@ internal fun DexMemberActionMenuDialog(
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.84f)
+            modifier = Modifier
+                .fillMaxWidth(0.84f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(modifier = Modifier.padding(vertical = 10.dp)) {
                 Text(
                     "Menu",
                     fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = extras.textPrimary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                 )
                 Text(
                     symbol.title,
                     fontSize = 12.sp,
-                    color = Color(0xFF2196F3),
+                    color = extras.primaryGlow,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)
                 )
-                HorizontalDivider(color = Color(0xFF555555), thickness = 0.8.dp, modifier = Modifier.padding(vertical = 4.dp))
+                HorizontalDivider(color = extras.border, thickness = 0.8.dp, modifier = Modifier.padding(vertical = 4.dp))
                 actions.forEach { (label, action) ->
                     Row(
                         modifier = Modifier
@@ -688,7 +696,7 @@ internal fun DexMemberActionMenuDialog(
                             .padding(horizontal = 20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(label, fontSize = 14.5.sp, color = Color(0xFFEBEBEB))
+                        Text(label, fontSize = 14.5.sp, color = extras.textPrimary)
                     }
                 }
             }
@@ -720,7 +728,8 @@ internal fun DexMtSearchDialog(
     var showTypeMenu by remember { mutableStateOf(false) }
     val favorites = remember { mutableStateOf(listOf("https://", "MainActivity", "CONTROL_URL")) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
-    val accentBlue = Color(0xFF2196F3)
+    val extras = LocalNeonExtras.current
+    val accentBlue = extras.primaryGlow
 
     val scopeLabels = mapOf(
         SmaliDexEngine.SearchScope.SMALI to "Smali",
@@ -735,11 +744,12 @@ internal fun DexMtSearchDialog(
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth(0.88f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
                 .testTag("dex_mt_search_dialog")
         ) {
             Column(
@@ -748,11 +758,11 @@ internal fun DexMtSearchDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Search", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Search", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
 
-                // Text to find + blue underline + history dropdown (with "My favorites")
+                // Text to find + accent underline + history dropdown (with "My favorites")
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text("Text to find", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = Color(0xFFDADADA))
+                    Text("Text to find", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = extras.textMuted)
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -760,7 +770,7 @@ internal fun DexMtSearchDialog(
                                 value = findQuery,
                                 onValueChange = { findQuery = it },
                                 singleLine = true,
-                                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                                textStyle = TextStyle(color = extras.textPrimary, fontSize = 15.sp),
                                 cursorBrush = SolidColor(accentBlue),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -785,13 +795,13 @@ internal fun DexMtSearchDialog(
                                 Icon(
                                     imageVector = Icons.Filled.ArrowDropDown,
                                     contentDescription = "Search history",
-                                    tint = Color(0xFFDADADA)
+                                    tint = extras.textMuted
                                 )
                             }
                             DropdownMenu(
                                 expanded = showHistoryMenu,
                                 onDismissRequest = { showHistoryMenu = false },
-                                containerColor = Color(0xFF333333),
+                                containerColor = extras.surface,
                                 modifier = Modifier.width(260.dp)
                             ) {
                                 DropdownMenuItem(
@@ -827,7 +837,7 @@ internal fun DexMtSearchDialog(
                                             ) {
                                                 Text(
                                                     text = h,
-                                                    color = Color(0xFFEBEBEB),
+                                                    color = extras.textPrimary,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f)
@@ -840,7 +850,7 @@ internal fun DexMtSearchDialog(
                                                         Icon(
                                                             imageVector = Icons.Filled.Close,
                                                             contentDescription = "Delete",
-                                                            tint = Color(0xFFB0B0B0),
+                                                            tint = extras.textMuted,
                                                             modifier = Modifier.size(16.dp)
                                                         )
                                                     }
@@ -865,7 +875,7 @@ internal fun DexMtSearchDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Path", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = Color(0xFFDADADA))
+                        Text("Path", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = extras.textMuted)
                         DexFlatCheckbox(
                             checked = excludeList,
                             onToggle = { excludeList = !excludeList },
@@ -877,7 +887,7 @@ internal fun DexMtSearchDialog(
                         value = path,
                         onValueChange = { path = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        textStyle = TextStyle(color = extras.textPrimary, fontSize = 15.sp),
                         cursorBrush = SolidColor(accentBlue),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -887,7 +897,7 @@ internal fun DexMtSearchDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(Color(0xFF9A9A9A))
+                            .background(extras.border)
                     )
                 }
 
@@ -900,7 +910,7 @@ internal fun DexMtSearchDialog(
                         text = "Search type",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFFEBEBEB),
+                        color = extras.textPrimary,
                         modifier = Modifier.width(102.dp)
                     )
                     Box(modifier = Modifier.weight(1f)) {
@@ -916,25 +926,25 @@ internal fun DexMtSearchDialog(
                                 text = scopeLabels[scopeSel] ?: scopeSel.name,
                                 fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White
+                                color = extras.textPrimary
                             )
                             Icon(
                                 imageVector = Icons.Filled.ArrowDropDown,
                                 contentDescription = null,
-                                tint = Color(0xFFDADADA)
+                                tint = extras.textMuted
                             )
                         }
                         DropdownMenu(
                             expanded = showTypeMenu,
                             onDismissRequest = { showTypeMenu = false },
-                            containerColor = Color(0xFF333333)
+                            containerColor = extras.surface
                         ) {
                             SmaliDexEngine.SearchScope.entries.forEach { sc ->
                                 DropdownMenuItem(
                                     text = {
                                         Text(
                                             text = scopeLabels[sc] ?: sc.name,
-                                            color = if (sc == scopeSel) accentBlue else Color(0xFFEBEBEB),
+                                            color = if (sc == scopeSel) accentBlue else extras.textPrimary,
                                             fontWeight = if (sc == scopeSel) FontWeight.Bold else FontWeight.Normal
                                         )
                                     },
@@ -993,65 +1003,68 @@ internal fun DexMtReplaceDialog(
     var useRegex by remember { mutableStateOf(false) }
     var searchType by remember { mutableStateOf("String") }
     var showTypeMenu by remember { mutableStateOf(false) }
-    val accentBlue = Color(0xFF2196F3)
+    val extras = LocalNeonExtras.current
+    val accentBlue = extras.primaryGlow
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.88f)
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(
                 modifier = Modifier.padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Replace", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Replace", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
                 Column {
-                    Text("Text to find", fontSize = 13.sp, color = Color(0xFFDADADA))
+                    Text("Text to find", fontSize = 13.sp, color = extras.textMuted)
                     BasicTextField(
                         value = findTxt,
                         onValueChange = { findTxt = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        textStyle = TextStyle(color = extras.textPrimary, fontSize = 15.sp),
                         cursorBrush = SolidColor(accentBlue),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                     )
                     Box(modifier = Modifier.fillMaxWidth().height(1.5.dp).background(accentBlue))
                 }
                 Column {
-                    Text("Replace with", fontSize = 13.sp, color = Color(0xFFDADADA))
+                    Text("Replace with", fontSize = 13.sp, color = extras.textMuted)
                     BasicTextField(
                         value = replaceTxt,
                         onValueChange = { replaceTxt = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        textStyle = TextStyle(color = extras.textPrimary, fontSize = 15.sp),
                         cursorBrush = SolidColor(accentBlue),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                     )
-                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF9A9A9A)))
+                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(extras.border))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Search type", fontSize = 14.sp, color = Color(0xFFEBEBEB), modifier = Modifier.width(102.dp))
+                    Text("Search type", fontSize = 14.sp, color = extras.textPrimary, modifier = Modifier.width(102.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().height(48.dp).clickable { showTypeMenu = true },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(searchType, fontSize = 14.5.sp, color = Color.White)
-                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Color(0xFFDADADA))
+                            Text(searchType, fontSize = 14.5.sp, color = extras.textPrimary)
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = extras.textMuted)
                         }
                         DropdownMenu(
                             expanded = showTypeMenu,
                             onDismissRequest = { showTypeMenu = false },
-                            containerColor = Color(0xFF333333)
+                            containerColor = extras.surface
                         ) {
                             listOf("Smali", "String").forEach { t ->
                                 DropdownMenuItem(
-                                    text = { Text(t, color = Color(0xFFEBEBEB)) },
+                                    text = { Text(t, color = extras.textPrimary) },
                                     onClick = { searchType = t; showTypeMenu = false }
                                 )
                             }
@@ -1086,24 +1099,27 @@ internal fun DexStringEditDialog(
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val extras = LocalNeonExtras.current
     var draft by remember(original, currentValue) { mutableStateOf(currentValue) }
-    val accentBlue = Color(0xFF2196F3)
+    val accentBlue = extras.primaryGlow
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.88f)
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(modifier = Modifier.padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp)) {
-                Text("Edit", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Edit", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
                 Spacer(modifier = Modifier.height(12.dp))
                 BasicTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                    textStyle = TextStyle(color = extras.textPrimary, fontSize = 15.sp),
                     cursorBrush = SolidColor(accentBlue),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 180.dp)
                 )
@@ -1141,7 +1157,8 @@ internal fun DexStringFilterDialog(
     onApply: (String, Boolean, Boolean, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val accentBlue = Color(0xFF2196F3)
+    val extras = LocalNeonExtras.current
+    val accentBlue = extras.primaryGlow
     var q by remember { mutableStateOf(initialQuery) }
     var mc by remember { mutableStateOf(initialMatchCase) }
     var rx by remember { mutableStateOf(initialRegex) }
@@ -1150,23 +1167,25 @@ internal fun DexStringFilterDialog(
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.88f)
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(
                 modifier = Modifier.padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Filter", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Filter", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text("Text to filter", fontSize = 13.sp, color = Color(0xFFDADADA))
+                    Text("Text to filter", fontSize = 13.sp, color = extras.textMuted)
                     BasicTextField(
                         value = q,
                         onValueChange = { q = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        textStyle = TextStyle(color = extras.textPrimary, fontSize = 15.sp),
                         cursorBrush = SolidColor(accentBlue),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                     )
@@ -1177,7 +1196,7 @@ internal fun DexStringFilterDialog(
                 DexFlatCheckbox(ex, { ex = !ex }, "Exactly match")
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { onApply("", false, false, false); onDismiss() }) {
-                        Text("CLEAR", color = Color(0xFFB5B5B5), fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                        Text("CLEAR", color = extras.textMuted, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                     TextButton(onClick = onDismiss) {
                         Text("CANCEL", color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
@@ -1193,14 +1212,17 @@ internal fun DexStringFilterDialog(
 
 @Composable
 internal fun DexCompilingProgressDialog(label: String) {
-    val accentBlue = Color(0xFF2196F3)
+    val extras = LocalNeonExtras.current
+    val accentBlue = extras.primaryGlow
     Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.84f)
+            modifier = Modifier
+                .fillMaxWidth(0.84f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Row(
                 modifier = Modifier.padding(22.dp),
@@ -1209,8 +1231,8 @@ internal fun DexCompilingProgressDialog(label: String) {
             ) {
                 CircularProgressIndicator(color = accentBlue, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
                 Column {
-                    Text("Compiling...", fontSize = 15.5.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                    Text(label, fontSize = 12.5.sp, color = Color(0xFFBDBDBD))
+                    Text("Compiling...", fontSize = 15.5.sp, fontWeight = FontWeight.Medium, color = extras.textPrimary)
+                    Text(label, fontSize = 12.5.sp, color = extras.textMuted)
                 }
             }
         }

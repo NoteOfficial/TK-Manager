@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.media.MediaMetadataRetriever
 import android.os.StatFs
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
@@ -246,6 +247,46 @@ object ApkIconLoader {
         return null
     }
 
+    fun getMemoryCachedAudioThumb(filePath: String, fileSize: Long, lastMod: Long): ImageBitmap? {
+        val key = "aud|$filePath|$fileSize|$lastMod"
+        return synchronized(iconCache) { iconCache.get(key) }
+    }
+
+    suspend fun loadAudioAlbumArtCached(context: Context, filePath: String, fileSize: Long, lastMod: Long): ImageBitmap? {
+        val key = "aud|$filePath|$fileSize|$lastMod"
+        synchronized(iconCache) {
+            iconCache.get(key)?.let { return it }
+            if (failedKeys.contains(key)) return null
+        }
+        val disk = readDiskThumb(context, key)
+        if (disk != null) {
+            val img = disk.asImageBitmap()
+            synchronized(iconCache) { iconCache.put(key, img) }
+            return img
+        }
+        val bmp = extractGate.withPermit {
+            val mmr = MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(filePath)
+                val art = mmr.embeddedPicture ?: return@withPermit null
+                val raw = BitmapFactory.decodeByteArray(art, 0, art.size) ?: return@withPermit null
+                Bitmap.createScaledBitmap(raw, 96, 96, true)
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { mmr.release() }
+            }
+        }
+        if (bmp != null) {
+            writeDiskThumb(context, key, bmp)
+            val img = bmp.asImageBitmap()
+            synchronized(iconCache) { iconCache.put(key, img) }
+            return img
+        }
+        synchronized(iconCache) { failedKeys.add(key) }
+        return null
+    }
+
     private fun extractApkIconBitmap(context: Context, apkPath: String): Bitmap? {
         return runCatching {
             val pm = context.packageManager
@@ -422,6 +463,50 @@ fun ImageThumbnailBadge(
                 contentDescription = "Image",
                 tint = Color.White,
                 modifier = Modifier.size(sizeDp * 0.60f)
+            )
+        }
+    }
+}
+
+@Composable
+fun AudioThumbnailBadge(
+    filePath: String,
+    fileSize: Long,
+    lastModified: Long,
+    sizeDp: Dp
+) {
+    val context = LocalContext.current
+    val thumb by produceState<ImageBitmap?>(
+        initialValue = ApkIconLoader.getMemoryCachedAudioThumb(filePath, fileSize, lastModified),
+        key1 = "aud|$filePath|$fileSize|$lastModified"
+    ) {
+        if (value != null) return@produceState
+        value = withContext(Dispatchers.IO) {
+            ApkIconLoader.loadAudioAlbumArtCached(context, filePath, fileSize, lastModified)
+        }
+    }
+    if (thumb != null) {
+        Image(
+            bitmap = thumb!!,
+            contentDescription = "Audio album art",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(sizeDp)
+                .clip(RoundedCornerShape(7.dp))
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(sizeDp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(Color(0xFFD81B60)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.AudioFile,
+                contentDescription = "Audio",
+                tint = Color.White,
+                modifier = Modifier.size(sizeDp * 0.58f)
             )
         }
     }

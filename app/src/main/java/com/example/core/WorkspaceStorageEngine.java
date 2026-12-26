@@ -251,6 +251,77 @@ public final class WorkspaceStorageEngine {
         return TkTurboEngine.readDirectoryFast(dirPath, showHidden, false);
     }
 
+    public static boolean isAndroidDataPath(String path) {
+        if (path == null) return false;
+        String norm = path.replace('\\', '/').toLowerCase(Locale.US);
+        return norm.contains("/android/data") || norm.contains("/android/obb");
+    }
+
+    /**
+     * Builds a dedicated SAF OpenDocumentTree intent targeting Android/data for ColorOS 17 / Android 14+.
+     */
+    public static android.content.Intent createAndroidDataSafIntent(boolean obb) {
+        String encoded = obb ? "primary%3AAndroid%2Fobb" : "primary%3AAndroid%2Fdata";
+        Uri initialUri = Uri.parse("content://com.android.externalstorage.documents/document/" + encoded);
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, initialUri);
+        }
+        return intent;
+    }
+
+    public static final class AndroidDataAccessResult {
+        public final String mode; // "LEGACY_DIRECT", "PERSISTED_SAF", "LAUNCH_SAF", "UNAVAILABLE"
+        public final android.content.Intent safIntent;
+        public final String message;
+
+        public AndroidDataAccessResult(String mode, android.content.Intent safIntent, String message) {
+            this.mode = mode;
+            this.safIntent = safIntent;
+            this.message = message;
+        }
+    }
+
+    /**
+     * Checks Android/data (or obb) access: prefers SAF when supported by the system,
+     * and automatically falls back to existing persisted SAF grants or legacy direct read
+     * authorization if the device firmware restricts SAF for Android/data.
+     */
+    public static AndroidDataAccessResult resolveAndroidDataAccess(Context context, boolean obb) {
+        String rel = obb ? "Android/obb" : "Android/data";
+        File direct = new File(Environment.getExternalStorageDirectory(), rel);
+        // 1. Check already persisted SAF grant
+        try {
+            List<android.content.UriPermission> perms = context.getContentResolver().getPersistedUriPermissions();
+            String match = obb ? "android%2fobb" : "android%2fdata";
+            for (android.content.UriPermission p : perms) {
+                if (p.isReadPermission() && p.getUri().toString().toLowerCase(Locale.US).contains(match)) {
+                    return new AndroidDataAccessResult("PERSISTED_SAF", null, "Using existing SAF grant for " + rel);
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        // 2. Check if system supports SAF picker for Android/data
+        android.content.Intent intent = createAndroidDataSafIntent(obb);
+        boolean safSupported = intent.resolveActivity(context.getPackageManager()) != null;
+        if (safSupported) {
+            return new AndroidDataAccessResult("LAUNCH_SAF", intent, "Launching SAF authorization for " + rel);
+        }
+
+        // 3. Fallback to legacy direct authorization if readable
+        if (direct.exists() && direct.canRead() && direct.listFiles() != null) {
+            return new AndroidDataAccessResult("LEGACY_DIRECT", null, "SAF unsupported — using existing legacy access for " + rel);
+        }
+        if (hasAllFilesPermission(context)) {
+            return new AndroidDataAccessResult("LEGACY_DIRECT", null, "SAF unsupported — using existing All-Files legacy grant for " + rel);
+        }
+        return new AndroidDataAccessResult("UNAVAILABLE", null, "System does not support SAF for " + rel + " and no legacy grant is active.");
+    }
+
     public static List<FileEntry> listSafTree(Context context, Uri treeUri) {
         DocumentFile root = DocumentFile.fromTreeUri(context, treeUri);
         if (root == null || !root.exists()) {

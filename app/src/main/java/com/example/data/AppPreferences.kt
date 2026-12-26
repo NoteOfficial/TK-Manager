@@ -29,6 +29,16 @@ enum class StorageAccessMode {
     ALL_FILES_FIRST, SAF_PREFERRED
 }
 
+enum class WebFileOpenMode {
+    ASK, EDIT, PREVIEW
+}
+
+enum class TkRowDensity(val label: String) {
+    COMPACT("Small"),
+    STANDARD("Medium"),
+    COMFORTABLE("Large")
+}
+
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val language: AppLanguage = AppLanguage.ENGLISH,
@@ -63,7 +73,21 @@ data class AppPreferences(
     val showHiddenFiles: Boolean = true,
     val sortModeName: String = "NAME_ASC",
     val showLocalSection: Boolean = true,
-    val showToolsSection: Boolean = true
+    val showToolsSection: Boolean = true,
+    // 2.26.11 Feature Settings
+    val webFileOpenMode: WebFileOpenMode = WebFileOpenMode.ASK,
+    val mcpCompactMode: Boolean = true,
+    val apkRenamePattern: String = "{name}_v{ver}_{code}",
+    val mcpDisabledTools: String = "",
+    val sftpProfilesJson: String = "",
+    // TK Manager Sizing & Display Customization
+    val tkRowDensity: TkRowDensity = TkRowDensity.STANDARD,
+    val tkIconScale: Float = 1.0f,
+    val tkFontScale: Float = 1.0f,
+    val tkShowFileSize: Boolean = true,
+    val tkShowFileDate: Boolean = true,
+    val tkShowHeaderDiskUsage: Boolean = true,
+    val tkShowPermissionBadge: Boolean = false
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -97,6 +121,18 @@ class PreferencesRepository(private val context: Context) {
         val SORT_MODE_NAME = stringPreferencesKey("sort_mode_name")
         val SHOW_LOCAL_SECTION = booleanPreferencesKey("show_local_section")
         val SHOW_TOOLS_SECTION = booleanPreferencesKey("show_tools_section")
+        val WEB_FILE_OPEN_MODE = stringPreferencesKey("web_file_open_mode")
+        val MCP_COMPACT_MODE = booleanPreferencesKey("mcp_compact_mode")
+        val APK_RENAME_PATTERN = stringPreferencesKey("apk_rename_pattern")
+        val MCP_DISABLED_TOOLS = stringPreferencesKey("mcp_disabled_tools")
+        val SFTP_PROFILES_JSON = stringPreferencesKey("sftp_profiles_json")
+        val TK_ROW_DENSITY = stringPreferencesKey("tk_row_density")
+        val TK_ICON_SCALE = floatPreferencesKey("tk_icon_scale")
+        val TK_FONT_SCALE = floatPreferencesKey("tk_font_scale")
+        val TK_SHOW_FILE_SIZE = booleanPreferencesKey("tk_show_file_size")
+        val TK_SHOW_FILE_DATE = booleanPreferencesKey("tk_show_file_date")
+        val TK_SHOW_HEADER_DISK = booleanPreferencesKey("tk_show_header_disk")
+        val TK_SHOW_PERM_BADGE = booleanPreferencesKey("tk_show_perm_badge")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -130,7 +166,21 @@ class PreferencesRepository(private val context: Context) {
             showHiddenFiles = prefs[Keys.SHOW_HIDDEN_FILES] ?: true,
             sortModeName = prefs[Keys.SORT_MODE_NAME] ?: "NAME_ASC",
             showLocalSection = prefs[Keys.SHOW_LOCAL_SECTION] ?: true,
-            showToolsSection = prefs[Keys.SHOW_TOOLS_SECTION] ?: true
+            showToolsSection = prefs[Keys.SHOW_TOOLS_SECTION] ?: true,
+            webFileOpenMode = runCatching { WebFileOpenMode.valueOf(prefs[Keys.WEB_FILE_OPEN_MODE] ?: "ASK") }
+                .getOrDefault(WebFileOpenMode.ASK),
+            mcpCompactMode = prefs[Keys.MCP_COMPACT_MODE] ?: true,
+            apkRenamePattern = prefs[Keys.APK_RENAME_PATTERN] ?: "{name}_v{ver}_{code}",
+            mcpDisabledTools = prefs[Keys.MCP_DISABLED_TOOLS] ?: "",
+            sftpProfilesJson = prefs[Keys.SFTP_PROFILES_JSON] ?: "",
+            tkRowDensity = runCatching { TkRowDensity.valueOf(prefs[Keys.TK_ROW_DENSITY] ?: "STANDARD") }
+                .getOrDefault(TkRowDensity.STANDARD),
+            tkIconScale = (prefs[Keys.TK_ICON_SCALE] ?: 1.0f).coerceIn(0.80f, 1.30f),
+            tkFontScale = (prefs[Keys.TK_FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
+            tkShowFileSize = prefs[Keys.TK_SHOW_FILE_SIZE] ?: true,
+            tkShowFileDate = prefs[Keys.TK_SHOW_FILE_DATE] ?: true,
+            tkShowHeaderDiskUsage = prefs[Keys.TK_SHOW_HEADER_DISK] ?: true,
+            tkShowPermissionBadge = prefs[Keys.TK_SHOW_PERM_BADGE] ?: false
         )
     }
 
@@ -166,7 +216,21 @@ class PreferencesRepository(private val context: Context) {
                 showHiddenFiles = prefs[Keys.SHOW_HIDDEN_FILES] ?: true,
                 sortModeName = prefs[Keys.SORT_MODE_NAME] ?: "NAME_ASC",
                 showLocalSection = prefs[Keys.SHOW_LOCAL_SECTION] ?: true,
-                showToolsSection = prefs[Keys.SHOW_TOOLS_SECTION] ?: true
+                showToolsSection = prefs[Keys.SHOW_TOOLS_SECTION] ?: true,
+                webFileOpenMode = runCatching { WebFileOpenMode.valueOf(prefs[Keys.WEB_FILE_OPEN_MODE] ?: "ASK") }
+                    .getOrDefault(WebFileOpenMode.ASK),
+                mcpCompactMode = prefs[Keys.MCP_COMPACT_MODE] ?: true,
+                apkRenamePattern = prefs[Keys.APK_RENAME_PATTERN] ?: "{name}_v{ver}_{code}",
+                mcpDisabledTools = prefs[Keys.MCP_DISABLED_TOOLS] ?: "",
+                sftpProfilesJson = prefs[Keys.SFTP_PROFILES_JSON] ?: "",
+                tkRowDensity = runCatching { TkRowDensity.valueOf(prefs[Keys.TK_ROW_DENSITY] ?: "STANDARD") }
+                    .getOrDefault(TkRowDensity.STANDARD),
+                tkIconScale = (prefs[Keys.TK_ICON_SCALE] ?: 1.0f).coerceIn(0.80f, 1.30f),
+                tkFontScale = (prefs[Keys.TK_FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
+                tkShowFileSize = prefs[Keys.TK_SHOW_FILE_SIZE] ?: true,
+                tkShowFileDate = prefs[Keys.TK_SHOW_FILE_DATE] ?: true,
+                tkShowHeaderDiskUsage = prefs[Keys.TK_SHOW_HEADER_DISK] ?: true,
+                tkShowPermissionBadge = prefs[Keys.TK_SHOW_PERM_BADGE] ?: false
             )
             val next = transform(current)
             prefs[Keys.THEME_MODE] = next.themeMode.name
@@ -198,6 +262,18 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.SORT_MODE_NAME] = next.sortModeName
             prefs[Keys.SHOW_LOCAL_SECTION] = next.showLocalSection
             prefs[Keys.SHOW_TOOLS_SECTION] = next.showToolsSection
+            prefs[Keys.WEB_FILE_OPEN_MODE] = next.webFileOpenMode.name
+            prefs[Keys.MCP_COMPACT_MODE] = next.mcpCompactMode
+            prefs[Keys.APK_RENAME_PATTERN] = next.apkRenamePattern
+            prefs[Keys.MCP_DISABLED_TOOLS] = next.mcpDisabledTools
+            prefs[Keys.SFTP_PROFILES_JSON] = next.sftpProfilesJson
+            prefs[Keys.TK_ROW_DENSITY] = next.tkRowDensity.name
+            prefs[Keys.TK_ICON_SCALE] = next.tkIconScale
+            prefs[Keys.TK_FONT_SCALE] = next.tkFontScale
+            prefs[Keys.TK_SHOW_FILE_SIZE] = next.tkShowFileSize
+            prefs[Keys.TK_SHOW_FILE_DATE] = next.tkShowFileDate
+            prefs[Keys.TK_SHOW_HEADER_DISK] = next.tkShowHeaderDiskUsage
+            prefs[Keys.TK_SHOW_PERM_BADGE] = next.tkShowPermissionBadge
             saveBootCache(context, next.themeMode, next.language)
         }
     }

@@ -226,7 +226,13 @@ public final class SmaliDexEngine {
         if ("037".equals(dexVer)) return 24;
         if ("038".equals(dexVer)) return 26;
         if ("039".equals(dexVer)) return 28;
+        if ("040".equals(dexVer)) return 30;
+        if ("041".equals(dexVer)) return 35;
         return 28;
+    }
+
+    public static List<DexInspector.MultiDexSegment> inspectDex041Container(byte[] dexBytes) {
+        return DexInspector.listMultiDexSegments(dexBytes);
     }
 
     public static DexModelInfo loadDexModel(byte[] dexBytes) {
@@ -236,7 +242,8 @@ public final class SmaliDexEngine {
         }
         try {
             String ver = new String(dexBytes, 4, 3, StandardCharsets.US_ASCII);
-            DexBackedDexFile dex = getOrParseDex(dexBytes, apiLevelForDexVersion(ver));
+            byte[] primaryBytes = "041".equals(ver) ? DexInspector.extractDexSegment(dexBytes, 0) : dexBytes;
+            DexBackedDexFile dex = getOrParseDex(primaryBytes, apiLevelForDexVersion(ver));
             List<DexClassInfo> classList = new ArrayList<>(dex.getClassSection().size());
             for (ClassDef cd : dex.getClasses()) {
                 String desc = cd.getType();
@@ -340,6 +347,38 @@ public final class SmaliDexEngine {
                     "Disassembled " + count + " .smali file(s)", count, WorkspaceStorageEngine.computeDirectorySize(outDir));
         } catch (Throwable t) {
             return new WorkspaceStorageEngine.OperationResult(false, "", "Dex2Smali failed: " + t.getMessage(), 0, 0L);
+        }
+    }
+
+    /**
+     * Disassembles a DEX into a DexProjectStorage (flat SHA-256 sharded keys + LRU cache)
+     * to prevent path-length failures on deeply nested or long obfuscated class names.
+     */
+    public static WorkspaceStorageEngine.OperationResult disassembleDexToProjectStorage(
+            byte[] dexBytes, File projectsRoot, String projectId, CompilationOpts opts
+    ) {
+        try {
+            DexModelInfo model = loadDexModel(dexBytes);
+            if (!model.valid) {
+                return new WorkspaceStorageEngine.OperationResult(false, "", model.errorMessage, 0, 0L);
+            }
+            DexProjectStorage storage = new DexProjectStorage(projectsRoot, projectId);
+            int count = 0;
+            for (DexClassInfo cls : model.classes) {
+                String smali = disassembleClassToSmali(dexBytes, cls.descriptor, opts);
+                if (smali != null && !smali.isEmpty()) {
+                    storage.putClassSmali(cls.descriptor, smali);
+                    count++;
+                }
+            }
+            storage.flushIndex();
+            return new WorkspaceStorageEngine.OperationResult(
+                    true, storage.getProjectDir().getAbsolutePath(),
+                    "Indexed " + count + " classes in sharded project cache", count,
+                    WorkspaceStorageEngine.computeDirectorySize(storage.getProjectDir())
+            );
+        } catch (Throwable t) {
+            return new WorkspaceStorageEngine.OperationResult(false, "", "Project cache failed: " + t.getMessage(), 0, 0L);
         }
     }
 

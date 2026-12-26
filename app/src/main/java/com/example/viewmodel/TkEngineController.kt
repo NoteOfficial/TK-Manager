@@ -12,6 +12,8 @@ import com.example.core.AxmlParser
 import com.example.core.LanWebServerEngine
 import com.example.core.RootAndInstallerEngine
 import com.example.core.SmaliDexEngine
+import com.example.core.TarArchiveEngine
+import com.example.core.UiAnalysisEngine
 import com.example.core.WorkspaceStorageEngine
 import com.example.core.ZipArchiveEngine
 import com.example.data.AppPreferences
@@ -94,9 +96,12 @@ class TkEngineController(
     // ---- Sidebar Drawer Tools ----
 
     fun openSidebarTool(tool: TkSidebarTool) {
+        UiAnalysisEngine.record("Tool", "Opened sidebar tool: ${tool.name}")
         _state.update { it.copy(activeSidebarTool = tool) }
         if (tool == TkSidebarTool.PLUGIN_MANAGER) {
             loadPluginSchemes()
+        } else if (tool == TkSidebarTool.REMOTE_MANAGEMENT) {
+            refreshRemoteServerLogs()
         }
     }
 
@@ -182,18 +187,61 @@ class TkEngineController(
     }
 
     fun toggleRemoteServer(port: Int = 8080) {
+        lanServer.setAppContext(app)
+        lanServer.setCompactMode(getPrefs().mcpCompactMode)
+        val disabled = getPrefs().mcpDisabledTools
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        lanServer.setDisabledTools(disabled)
         if (lanServer.isRunning()) {
             lanServer.stop()
+            UiAnalysisEngine.record("MCP", "Stopped remote LAN/MCP server")
         } else {
             val root = WorkspaceStorageEngine.resolveWorkspaceRoot(getPrefs().customWorkspaceDir)
             if (!root.exists()) root.mkdirs()
+            UiAnalysisEngine.record("MCP", "Starting LAN/MCP server on port $port (compact=${getPrefs().mcpCompactMode})")
             scope.launch(Dispatchers.IO) {
                 lanServer.start(root, port) { running, url, count, log ->
+                    val compact = getPrefs().mcpCompactMode
                     _state.update {
-                        it.copy(remoteServer = RemoteServerState(running, url, count, log))
+                        it.copy(
+                            remoteServer = RemoteServerState(
+                                isRunning = running,
+                                url = url,
+                                requestCount = count,
+                                lastLog = log,
+                                recentLogs = lanServer.recentLogs,
+                                compactMode = compact
+                            )
+                        )
                     }
                 }
             }
+        }
+    }
+
+    fun syncRemoteServerConfig(disabledToolsCsv: String, bookmarkPaths: List<String>, isDarkTheme: Boolean) {
+        val disabled = disabledToolsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        lanServer.setDisabledTools(disabled)
+        lanServer.setBookmarks(bookmarkPaths)
+        lanServer.setDarkWebTheme(isDarkTheme)
+    }
+
+    fun updateMcpCompactMode(compact: Boolean) {
+        lanServer.setCompactMode(compact)
+        _state.update { it.copy(remoteServer = it.remoteServer.copy(compactMode = compact)) }
+    }
+
+    fun refreshRemoteServerLogs() {
+        _state.update {
+            it.copy(
+                remoteServer = it.remoteServer.copy(
+                    recentLogs = lanServer.recentLogs,
+                    compactMode = getPrefs().mcpCompactMode
+                )
+            )
         }
     }
 
@@ -305,7 +353,12 @@ class TkEngineController(
             onTaskState(TaskVisualState.RUNNING)
             val tabRes = withContext(Dispatchers.IO) {
                 runCatching {
-                    val f = File(path)
+                    val rawFile = File(path)
+                    val f = when {
+                        rawFile.exists() -> rawFile
+                        else -> runCatching { rawFile.canonicalFile }.getOrDefault(rawFile)
+                    }
+                    val resolvedPath = f.absolutePath
                     val ext = f.extension.lowercase(Locale.US)
                     val kind = forceKind ?: when {
                         ext == "xml" -> EditorKind.AXML
@@ -316,23 +369,23 @@ class TkEngineController(
                     }
                     when (kind) {
                         EditorKind.HEX -> {
-                            val bytes = WorkspaceStorageEngine.readFileBytes(path, 32 * 1024)
-                            TextBufferTab("file:$path:hex", f.name, "Hex View (${bytes.size} B)", EditorKind.HEX, formatHex(bytes), path, editable = false)
+                            val bytes = WorkspaceStorageEngine.readFileBytes(resolvedPath, 32 * 1024)
+                            TextBufferTab("file:$resolvedPath:hex", f.name, "Hex View (${bytes.size} B)", EditorKind.HEX, formatHex(bytes), resolvedPath, editable = false)
                         }
                         EditorKind.AXML -> {
-                            val bytes = WorkspaceStorageEngine.readFileBytes(path, 2 * 1024 * 1024)
+                            val bytes = WorkspaceStorageEngine.readFileBytes(resolvedPath, 2 * 1024 * 1024)
                             if (bytes.size >= 4 && bytes[0] == 0x03.toByte()) {
                                 val parsed = AxmlParser.parse(bytes)
-                                TextBufferTab("file:$path", f.name, "Binary AXML", EditorKind.AXML,
-                                    if (parsed.valid) parsed.xmlText else parsed.errorMessage, path, editable = true)
+                                TextBufferTab("file:$resolvedPath", f.name, "Binary AXML", EditorKind.AXML,
+                                    if (parsed.valid) parsed.xmlText else parsed.errorMessage, resolvedPath, editable = true)
                             } else {
-                                TextBufferTab("file:$path", f.name, "XML • ${f.length()} B", EditorKind.CODE,
-                                    WorkspaceStorageEngine.readTextFile(path, 1024 * 1024), path, editable = true)
+                                TextBufferTab("file:$resolvedPath", f.name, "XML • ${f.length()} B", EditorKind.CODE,
+                                    WorkspaceStorageEngine.readTextFile(resolvedPath, 1024 * 1024), resolvedPath, editable = true)
                             }
                         }
                         else -> {
-                            val text = WorkspaceStorageEngine.readTextFile(path, 1024 * 1024)
-                            TextBufferTab("file:$path", f.name, "${ext.uppercase(Locale.US)} • ${f.length()} B", EditorKind.CODE, text, path, editable = true)
+                            val text = WorkspaceStorageEngine.readTextFile(resolvedPath, 1024 * 1024)
+                            TextBufferTab("file:$resolvedPath", f.name, "${ext.uppercase(Locale.US)} • ${f.length()} B", EditorKind.CODE, text, resolvedPath, editable = true)
                         }
                     }
                 }
@@ -647,20 +700,36 @@ class TkEngineController(
                             }
                         }
                         buf.filePath != null -> {
-                            val f = File(buf.filePath)
-                            if (!f.exists()) error("File no longer exists")
-                            if (buf.kind == EditorKind.HEX) {
-                                formatHex(WorkspaceStorageEngine.readFileBytes(buf.filePath, 32 * 1024))
-                            } else if (buf.kind == EditorKind.AXML) {
-                                val bytes = WorkspaceStorageEngine.readFileBytes(buf.filePath, 2 * 1024 * 1024)
-                                if (bytes.size >= 4 && bytes[0] == 0x03.toByte()) {
-                                    val parsed = AxmlParser.parse(bytes)
-                                    if (parsed.valid) parsed.xmlText else parsed.errorMessage
+                            val rawFile = File(buf.filePath)
+                            val f = when {
+                                rawFile.exists() -> rawFile
+                                else -> runCatching { rawFile.canonicalFile }.getOrDefault(rawFile)
+                            }
+                            if (!f.exists()) {
+                                // Keep newly created/scratch or temporarily unavailable local buffers open
+                                // instead of falsely treating them as deleted.
+                                if (buf.subtitle == "New Text File" || !rawFile.isAbsolute) {
+                                    buf.content
+                                } else if (f.parentFile?.exists() == true && f.parentFile?.listFiles()?.any { it.name == f.name } == true) {
+                                    WorkspaceStorageEngine.readTextFile(f.absolutePath, 1024 * 1024)
                                 } else {
-                                    WorkspaceStorageEngine.readTextFile(buf.filePath, 1024 * 1024)
+                                    error("Cannot access file right now: ${f.name}")
                                 }
                             } else {
-                                WorkspaceStorageEngine.readTextFile(buf.filePath, 1024 * 1024)
+                                val targetPath = f.absolutePath
+                                if (buf.kind == EditorKind.HEX) {
+                                    formatHex(WorkspaceStorageEngine.readFileBytes(targetPath, 32 * 1024))
+                                } else if (buf.kind == EditorKind.AXML) {
+                                    val bytes = WorkspaceStorageEngine.readFileBytes(targetPath, 2 * 1024 * 1024)
+                                    if (bytes.size >= 4 && bytes[0] == 0x03.toByte()) {
+                                        val parsed = AxmlParser.parse(bytes)
+                                        if (parsed.valid) parsed.xmlText else parsed.errorMessage
+                                    } else {
+                                        WorkspaceStorageEngine.readTextFile(targetPath, 1024 * 1024)
+                                    }
+                                } else {
+                                    WorkspaceStorageEngine.readTextFile(targetPath, 1024 * 1024)
+                                }
                             }
                         }
                         else -> buf.content
@@ -768,6 +837,115 @@ class TkEngineController(
     fun virtualApkForPane(pane: ActivePane): VirtualApkState? {
         val st = _state.value
         return if (pane == ActivePane.LEFT) st.leftVirtualApk else st.rightVirtualApk
+    }
+
+    fun refreshVirtualApk(pane: ActivePane = getActivePane()) {
+        val current = virtualApkForPane(pane) ?: return
+        val preservePrefix = current.currentFolderPrefix
+        val apkPath = current.apkPath
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val listing = withContext(Dispatchers.IO) { ZipArchiveEngine.listArchiveEntries(apkPath) }
+            if (!listing.valid) {
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("Refresh Failed", listing.errorMessage, TaskVisualState.WARNING_FAIL))
+                return@launch
+            }
+            val dexList = listing.entries.filter { !it.isDirectory && it.name.matches(Regex("classes[0-9]*\\.dex")) }
+                .map { it.name }.sorted()
+            val prefixStillValid = preservePrefix.isEmpty() || listing.entries.any { it.name.startsWith(preservePrefix) }
+            val nextPrefix = if (prefixStillValid) preservePrefix else ""
+            onTaskState(TaskVisualState.IDLE)
+            _state.update { st ->
+                val cur = if (pane == ActivePane.LEFT) st.leftVirtualApk else st.rightVirtualApk
+                val updated = (cur ?: VirtualApkState(apkPath = apkPath)).copy(
+                    apkPath = apkPath,
+                    currentFolderPrefix = nextPrefix,
+                    allEntries = listing.entries,
+                    dexFiles = dexList
+                )
+                if (pane == ActivePane.LEFT) st.copy(leftVirtualApk = updated)
+                else st.copy(rightVirtualApk = updated)
+            }
+            onNotice("Refreshed", "${File(apkPath).name} • ${listing.entries.size} entries", InAppNoticeKind.INFO)
+        }
+    }
+
+    fun extractVirtualEntryToDir(apkPath: String, entryPath: String, isFolder: Boolean, destDirPath: String) {
+        scope.launch {
+            val label = entryPath.trimEnd('/').substringAfterLast('/')
+            onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Extracting", "$label → ${File(destDirPath).name}"))
+            val res = withContext(Dispatchers.IO) {
+                ZipArchiveEngine.extractEntryOrFolder(apkPath, entryPath, isFolder, destDirPath)
+            }
+            onProgress(null)
+            val visual = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(visual)
+            onPopup(GlassPopupState(if (res.success) "Extracted" else "Extract Failed", res.message, visual))
+            if (res.success) onRefreshPanes()
+        }
+    }
+
+    fun deleteVirtualEntry(apkPath: String, entryPath: String, isFolder: Boolean, pane: ActivePane) {
+        val prefs = getPrefs()
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val res = withContext(Dispatchers.IO) {
+                ZipArchiveEngine.deleteEntryOrFolder(apkPath, entryPath, isFolder, prefs.createBakBackup)
+            }
+            val visual = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(visual)
+            if (res.success) {
+                onNotice("Deleted", res.message, InAppNoticeKind.INFO)
+                refreshVirtualApk(pane)
+                onRefreshPanes()
+            } else {
+                onPopup(GlassPopupState("Delete Failed", res.message, visual))
+            }
+        }
+    }
+
+    fun renameVirtualEntry(apkPath: String, oldPath: String, newName: String, isFolder: Boolean, pane: ActivePane) {
+        val prefs = getPrefs()
+        scope.launch {
+            onTaskState(TaskVisualState.RUNNING)
+            val res = withContext(Dispatchers.IO) {
+                ZipArchiveEngine.renameEntryOrFolder(apkPath, oldPath, newName, isFolder, prefs.createBakBackup)
+            }
+            val visual = if (res.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(visual)
+            if (res.success) {
+                onNotice("Renamed", res.message, InAppNoticeKind.INFO)
+                refreshVirtualApk(pane)
+                onRefreshPanes()
+            } else {
+                onPopup(GlassPopupState("Rename Failed", res.message, visual))
+            }
+        }
+    }
+
+    fun extractVirtualEntryToTemp(apkPath: String, entryName: String, onReady: (String) -> Unit) {
+        scope.launch {
+            val shortName = entryName.substringAfterLast('/')
+            onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Opening", "Extracting $shortName..."))
+            val outPath = withContext(Dispatchers.IO) {
+                val safeTag = apkPath.hashCode().toUInt().toString(16)
+                val cacheRoot = File(app.cacheDir, "vapk_preview/$safeTag")
+                cacheRoot.mkdirs()
+                val res = ZipArchiveEngine.extractEntryOrFolder(apkPath, entryName, false, cacheRoot.absolutePath)
+                if (res.success && File(res.outputPath).exists()) res.outputPath else null
+            }
+            onProgress(null)
+            if (outPath != null) {
+                onTaskState(TaskVisualState.IDLE)
+                onReady(outPath)
+            } else {
+                onTaskState(TaskVisualState.WARNING_FAIL)
+                onPopup(GlassPopupState("Open Failed", "Could not extract $shortName", TaskVisualState.WARNING_FAIL))
+            }
+        }
     }
 
     private fun dexSortKey(name: String): Int {
@@ -1000,7 +1178,7 @@ class TkEngineController(
                                 modelInfo = model,
                                 activeTab = if (mode == DexOpenMode.TRANSLATION_MODE) DexEditorTab.STRINGS else DexEditorTab.EXPLORER,
                                 translationMode = mode == DexOpenMode.TRANSLATION_MODE,
-                                showMultiDexPicker = apkPath != null && dexFiles.size > 1,
+                                showMultiDexPicker = apkPath != null && dexFiles.size > 1 && mode != DexOpenMode.DEX_EDITOR,
                                 dexBytesByEntry = merged.bytesByEntry,
                                 dexModelsByEntry = merged.modelsByEntry,
                                 classOriginMap = merged.classOriginMap,
@@ -1724,6 +1902,11 @@ class TkEngineController(
         _state.update { it.copy(pendingArscOpenTarget = null) }
     }
 
+    fun openArscEditorDirect(apkPath: String, translationMode: Boolean) {
+        _state.update { it.copy(pendingArscOpenTarget = apkPath to null) }
+        openArscEditor(translationMode)
+    }
+
     fun openArscEditor(translationMode: Boolean) {
         val target = _state.value.pendingArscOpenTarget ?: return
         _state.update { it.copy(pendingArscOpenTarget = null) }
@@ -1868,9 +2051,11 @@ class TkEngineController(
 
     fun openHtmlOfflinePreview(filePath: String) {
         _state.update { it.copy(pendingHtmlFile = null) }
+        UiAnalysisEngine.record("Preview", "Opened web/markdown preview: ${File(filePath).name}")
         scope.launch {
             val content = withContext(Dispatchers.IO) {
-                runCatching { WorkspaceStorageEngine.readTextFile(filePath, 1024 * 1024) }.getOrDefault("<h3>Unable to load HTML</h3>")
+                runCatching { WorkspaceStorageEngine.readTextFile(filePath, 2 * 1024 * 1024) }
+                    .getOrDefault("<h3>Unable to load file</h3>")
             }
             val rootDir = File(filePath).parent ?: "/"
             _state.update { it.copy(htmlPreview = HtmlPreviewState(filePath, rootDir, content)) }
@@ -1879,6 +2064,37 @@ class TkEngineController(
 
     fun closeHtmlPreview() {
         _state.update { it.copy(htmlPreview = null) }
+    }
+
+    fun extractTarArchive(tarPath: String) {
+        scope.launch {
+            val file = File(tarPath)
+            onTaskState(TaskVisualState.RUNNING)
+            onProgress(MtProgressState("Opening TAR", "Extracting ${file.name} (multi-part supported)..."))
+            val res = withContext(Dispatchers.IO) {
+                val baseName = file.name
+                    .replace(Regex("\\.tar\\.(part[a-z]{2,4}|\\d{3,4})$", RegexOption.IGNORE_CASE), "")
+                    .removeSuffix(".tar")
+                    .ifBlank { "tar_extracted" }
+                val destDir = File(file.parentFile ?: file, "${baseName}_extracted")
+                val entriesCount = runCatching { TarArchiveEngine.listEntries(file).size }.getOrDefault(0)
+                val ex = TarArchiveEngine.extractTo(file, destDir)
+                Triple(ex, destDir.absolutePath, entriesCount)
+            }
+            onProgress(null)
+            val (ex, outPath, entriesCount) = res
+            val vs = if (ex.success) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
+            onTaskState(vs)
+            UiAnalysisEngine.record("TAR", "${file.name} -> ${ex.message} (7z ref v${TarArchiveEngine.SEVEN_ZIP_VERSION})")
+            onPopup(
+                GlassPopupState(
+                    title = if (ex.success) "TAR Extracted" else "TAR Extraction Failed",
+                    message = "${ex.message}\nParts: ${ex.partCount} • Entries: $entriesCount\nOutput: $outPath",
+                    taskState = vs
+                )
+            )
+            onRefreshPanes()
+        }
     }
 
     // ---- Unified Search + Match List + Bulk Replace All ----

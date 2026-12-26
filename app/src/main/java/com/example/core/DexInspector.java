@@ -67,6 +67,57 @@ public final class DexInspector {
         }
     }
 
+    public static final class MultiDexSegment {
+        public final int index;
+        public final int offset;
+        public final int fileSize;
+        public final String version;
+
+        public MultiDexSegment(int index, int offset, int fileSize, String version) {
+            this.index = index;
+            this.offset = offset;
+            this.fileSize = fileSize;
+            this.version = version;
+        }
+    }
+
+    public static List<MultiDexSegment> listMultiDexSegments(byte[] data) {
+        List<MultiDexSegment> segments = new ArrayList<>();
+        if (data == null || data.length < 112) return segments;
+        ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        int offset = 0;
+        int idx = 0;
+        while (offset + 112 <= data.length && idx < 32) {
+            if (data[offset] != 'd' || data[offset + 1] != 'e' || data[offset + 2] != 'x'
+                    || data[offset + 3] != '\n' || data[offset + 7] != 0) {
+                break;
+            }
+            String ver = new String(data, offset + 4, 3, StandardCharsets.US_ASCII);
+            int fileSize = buf.getInt(offset + 32);
+            if (fileSize < 112 || offset + fileSize > data.length) {
+                fileSize = data.length - offset;
+            }
+            segments.add(new MultiDexSegment(idx, offset, fileSize, ver));
+            idx++;
+            // DEX 041 multi-dex containers concatenate subsequent DEX files right after file_size
+            if (!"041".equals(ver)) break;
+            int nextOff = offset + fileSize;
+            if (nextOff >= data.length) break;
+            offset = nextOff;
+        }
+        return segments;
+    }
+
+    public static byte[] extractDexSegment(byte[] container, int index) {
+        List<MultiDexSegment> segs = listMultiDexSegments(container);
+        if (index < 0 || index >= segs.size()) return container;
+        MultiDexSegment s = segs.get(index);
+        if (s.offset == 0 && s.fileSize == container.length) return container;
+        byte[] out = new byte[s.fileSize];
+        System.arraycopy(container, s.offset, out, 0, Math.min(s.fileSize, container.length - s.offset));
+        return out;
+    }
+
     private DexInspector() {}
 
     public static DexSummary inspect(byte[] data, int maxItemsPerList) {

@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,7 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ClearAll
@@ -361,6 +362,7 @@ fun DexOpenWithDialog(
     onSelectMode: (DexOpenMode) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val extras = LocalNeonExtras.current
     val options = listOf(
         DexOpenMode.DEX_EDITOR_PLUS to "Dex Editor plus",
         DexOpenMode.DEX_EDITOR to "Dex Editor",
@@ -371,29 +373,33 @@ fun DexOpenWithDialog(
         DexOpenMode.DECRYPT_DEX_STRINGS to "Decrypt dex strings",
         DexOpenMode.TRANSLATION_MODE to "Translation mode"
     )
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
-            shadowElevation = 10.dp,
+            color = extras.surfaceElevated,
+            shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth(0.84f)
                 .clip(RoundedCornerShape(4.dp))
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
                 .testTag("dex_open_with_dialog")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 20.dp, bottom = 10.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = 20.dp, bottom = 12.dp)
             ) {
                 Text(
                     text = "Open with...",
                     fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    color = extras.textPrimary,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
@@ -403,20 +409,21 @@ fun DexOpenWithDialog(
                             .fillMaxWidth()
                             .height(52.dp)
                             .clickable { onSelectMode(mode) }
-                            .padding(horizontal = 24.dp),
+                            .padding(horizontal = 24.dp)
+                            .testTag("dex_open_opt_${mode.name.lowercase(java.util.Locale.US)}"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(22.dp)
-                                .border(2.dp, Color(0xFFB5B5B5), CircleShape)
+                                .border(2.dp, extras.textMuted, CircleShape)
                         )
-                        Spacer(modifier = Modifier.width(18.dp))
+                        Spacer(modifier = Modifier.width(22.dp))
                         Text(
                             text = label,
-                            fontSize = 15.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xFFEDEDED),
+                            color = extras.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -432,57 +439,109 @@ fun ArscOpenWithDialog(
     onOpenArsc: (translationMode: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val options = listOf(
+    val extras = LocalNeonExtras.current
+    val scope = rememberCoroutineScope()
+    val tabs = listOf("EDITOR", "TOOLS")
+    val editorOptions = listOf(
         "Arsc Editor plus" to false,
-        "Arsc Editor" to false,
+        "Arsc Editor" to false
+    )
+    val toolOptions = listOf(
         "Translation mode" to true,
         "Resource querier" to false
     )
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
             modifier = Modifier
-                .fillMaxWidth(0.84f)
+                .fillMaxWidth(0.86f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
                 .testTag("arsc_open_with_dialog")
         ) {
-            Column(modifier = Modifier.padding(top = 22.dp, start = 24.dp, end = 24.dp, bottom = 14.dp)) {
+            Column(modifier = Modifier.padding(top = 18.dp, bottom = 12.dp)) {
                 Text(
                     text = "Open with...",
                     fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    color = extras.textPrimary,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
                 )
-                Spacer(modifier = Modifier.height(14.dp))
-                options.forEachIndexed { idx, (label, trans) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { onOpenArsc(trans) }
-                            .testTag("arsc_open_opt_$idx"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tabs.forEachIndexed { idx, label ->
+                        val selected = pagerState.currentPage == idx
+                        Column(
                             modifier = Modifier
-                                .size(22.dp)
-                                .border(
-                                    width = 2.dp,
-                                    color = Color(0xFFB5B5B5),
-                                    shape = CircleShape
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { scope.launch { pagerState.animateScrollToPage(idx) } }
+                                .testTag("arsc_open_tab_$idx"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) extras.primaryGlow else extras.textMuted
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.7f)
+                                    .height(2.dp)
+                                    .background(if (selected) extras.primaryGlow else Color.Transparent)
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = extras.border, thickness = 0.8.dp)
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxWidth()
+                ) { page ->
+                    val list = if (page == 0) editorOptions else toolOptions
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        list.forEachIndexed { idx, (label, trans) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .clickable { onOpenArsc(trans) }
+                                    .padding(horizontal = 24.dp)
+                                    .testTag("arsc_open_opt_${page}_$idx"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .border(
+                                            width = 2.dp,
+                                            color = extras.textMuted,
+                                            shape = CircleShape
+                                        )
                                 )
-                        )
-                        Spacer(modifier = Modifier.width(24.dp))
-                        Text(
-                            text = label,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFFF5F5F5)
-                        )
+                                Spacer(modifier = Modifier.width(20.dp))
+                                Text(
+                                    text = label,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = extras.textPrimary
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -524,6 +583,7 @@ fun DexEditorPlusModal(
     onBackupDex: () -> Unit = {},
     onSaveAsProject: () -> Unit = {}
 ) {
+    val extras = LocalNeonExtras.current
     val clipboard = LocalClipboardManager.current
     val density = LocalDensity.current
     val smaliScope = rememberCoroutineScope()
@@ -646,7 +706,7 @@ fun DexEditorPlusModal(
             }
         }
         Surface(
-            color = MtEditorColors.BodyBg,
+            color = extras.background,
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
@@ -661,12 +721,12 @@ fun DexEditorPlusModal(
                         val lineNo = smaliFieldValue.text.substring(0, cursorPos).count { it == '\n' } + 1
                         val colNo = cursorPos - smaliFieldValue.text.lastIndexOf('\n', (cursorPos - 1).coerceAtLeast(0)).let { if (cursorPos == 0 || it == -1) -1 else it }
 
-                        // Top Bar (#212121, 56.dp): ☰ | Explore | Undo | Redo | Save | Edit | ⋮
+                        // Top Bar (56.dp): ☰ | Explore | Undo | Redo | Save | Edit | ⋮
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(56.dp)
-                                .background(MtEditorColors.TopBar)
+                                .background(extras.surface)
                                 .padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -674,14 +734,14 @@ fun DexEditorPlusModal(
                                 onClick = { showSmaliDrawer = true },
                                 modifier = Modifier.testTag("smali_nav_btn")
                             ) {
-                                Icon(Icons.Filled.Menu, contentDescription = "Open classes", tint = MtEditorColors.TextPrimary)
+                                Icon(Icons.Filled.Menu, contentDescription = "Open classes", tint = extras.textPrimary)
                             }
                             Spacer(modifier = Modifier.weight(1f))
                             IconButton(
                                 onClick = { showSmaliNavPopup = true },
                                 modifier = Modifier.testTag("smali_explore_nav_btn")
                             ) {
-                                Icon(Icons.Filled.Explore, contentDescription = "Navigation (C/F/M)", tint = MtEditorColors.TextPrimary)
+                                Icon(Icons.Filled.Explore, contentDescription = "Navigation (C/F/M)", tint = extras.textPrimary)
                             }
                             IconButton(
                                 enabled = smaliUndoStack.isNotEmpty(),
@@ -697,7 +757,7 @@ fun DexEditorPlusModal(
                                 Icon(
                                     Icons.AutoMirrored.Filled.Undo,
                                     contentDescription = "Undo",
-                                    tint = if (smaliUndoStack.isNotEmpty()) MtEditorColors.TextPrimary else MtEditorColors.TextDisabled
+                                    tint = if (smaliUndoStack.isNotEmpty()) extras.textPrimary else extras.textMuted.copy(alpha = 0.45f)
                                 )
                             }
                             IconButton(
@@ -714,21 +774,21 @@ fun DexEditorPlusModal(
                                 Icon(
                                     Icons.AutoMirrored.Filled.Redo,
                                     contentDescription = "Redo",
-                                    tint = if (smaliRedoStack.isNotEmpty()) MtEditorColors.TextPrimary else MtEditorColors.TextDisabled
+                                    tint = if (smaliRedoStack.isNotEmpty()) extras.textPrimary else extras.textMuted.copy(alpha = 0.45f)
                                 )
                             }
                             IconButton(
                                 onClick = onCompileSmali,
                                 modifier = Modifier.testTag("dex_compile_btn")
                             ) {
-                                Icon(Icons.Filled.Save, contentDescription = "Save & Compile", tint = MtEditorColors.TextPrimary)
+                                Icon(Icons.Filled.Save, contentDescription = "Save & Compile", tint = extras.textPrimary)
                             }
                             Box {
                                 IconButton(
                                     onClick = { showSmaliEditMenu = true },
                                     modifier = Modifier.testTag("smali_edit_menu_btn")
                                 ) {
-                                    Icon(Icons.Filled.Edit, contentDescription = "Edit actions", tint = MtEditorColors.TextPrimary)
+                                    Icon(Icons.Filled.Edit, contentDescription = "Edit actions", tint = extras.textPrimary)
                                 }
                                 MtEditorEditMenu(
                                     expanded = showSmaliEditMenu,
@@ -821,31 +881,31 @@ fun DexEditorPlusModal(
                                     onClick = { showSmaliOverflowMenu = true },
                                     modifier = Modifier.testTag("smali_overflow_btn")
                                 ) {
-                                    Icon(Icons.Filled.MoreVert, contentDescription = "Smali Menu", tint = MtEditorColors.TextPrimary)
+                                    Icon(Icons.Filled.MoreVert, contentDescription = "Smali Menu", tint = extras.textPrimary)
                                 }
                                 DropdownMenu(
                                     expanded = showSmaliOverflowMenu,
                                     onDismissRequest = { showSmaliOverflowMenu = false },
-                                    containerColor = MtEditorColors.MenuBg
+                                    containerColor = extras.surface
                                 ) {
-                                    DropdownMenuItem(text = { Text("Search", color = MtEditorColors.TextPrimary) }, onClick = { showSmaliOverflowMenu = false; showSmaliInlineSearch = !showSmaliInlineSearch })
-                                    DropdownMenuItem(text = { Text("Navigation (C / F / M)", color = MtEditorColors.TextPrimary) }, onClick = { showSmaliOverflowMenu = false; showSmaliNavPopup = true })
-                                    DropdownMenuItem(text = { Text("Jump to line", color = MtEditorColors.TextPrimary) }, onClick = { showSmaliOverflowMenu = false; smaliShowJumpDialog = true })
-                                    DropdownMenuItem(text = { Text("Soft wrap: ${if (smaliSoftWrap) "ON" else "OFF"}", color = MtEditorColors.TextPrimary) }, onClick = { showSmaliOverflowMenu = false; smaliSoftWrap = !smaliSoftWrap })
-                                    DropdownMenuItem(text = { Text("Read-only mode: ${if (smaliReadOnly) "ON" else "OFF"}", color = MtEditorColors.TextPrimary) }, onClick = { showSmaliOverflowMenu = false; smaliReadOnly = !smaliReadOnly })
-                                    DropdownMenuItem(text = { Text("Copy Smali", color = MtEditorColors.TextPrimary) }, onClick = { showSmaliOverflowMenu = false; clipboard.setText(AnnotatedString(activeSmaliTab.smaliContent)) })
-                                    DropdownMenuItem(text = { Text("Preferences", color = MtEditorColors.TextPrimary) }, onClick = { showSmaliOverflowMenu = false; onOpenPreferences() })
-                                    DropdownMenuItem(text = { Text("Close", color = MtEditorColors.TextPrimary) }, onClick = { showSmaliOverflowMenu = false; onCloseSmaliTab(state.activeSmaliIndex) })
+                                    DropdownMenuItem(text = { Text("Search", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; showSmaliInlineSearch = !showSmaliInlineSearch })
+                                    DropdownMenuItem(text = { Text("Navigation (C / F / M)", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; showSmaliNavPopup = true })
+                                    DropdownMenuItem(text = { Text("Jump to line", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; smaliShowJumpDialog = true })
+                                    DropdownMenuItem(text = { Text("Soft wrap: ${if (smaliSoftWrap) "ON" else "OFF"}", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; smaliSoftWrap = !smaliSoftWrap })
+                                    DropdownMenuItem(text = { Text("Read-only mode: ${if (smaliReadOnly) "ON" else "OFF"}", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; smaliReadOnly = !smaliReadOnly })
+                                    DropdownMenuItem(text = { Text("Copy Smali", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; clipboard.setText(AnnotatedString(activeSmaliTab.smaliContent)) })
+                                    DropdownMenuItem(text = { Text("Preferences", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; onOpenPreferences() })
+                                    DropdownMenuItem(text = { Text("Close", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; onCloseSmaliTab(state.activeSmaliIndex) })
                                 }
                             }
                         }
 
-                        // Sub-header (#2B2B2B, 28.dp): class simple name | line:col ...
+                        // Sub-header (28.dp): class simple name | line:col ...
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(28.dp)
-                                .background(MtEditorColors.SubBar)
+                                .background(extras.surfaceElevated)
                                 .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -853,7 +913,7 @@ fun DexEditorPlusModal(
                             Text(
                                 text = activeSmaliTab.simpleName,
                                 fontSize = 12.sp,
-                                color = MtEditorColors.TextPrimary,
+                                color = extras.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -862,7 +922,7 @@ fun DexEditorPlusModal(
                                 text = "$lineNo:$colNo | ${if (activeSmaliTab.syntaxCheck.valid) "OK" else "ERR"}",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
-                                color = if (activeSmaliTab.syntaxCheck.valid) MtEditorColors.TextMuted else Color(0xFFFF8A65)
+                                color = if (activeSmaliTab.syntaxCheck.valid) extras.textMuted else extras.warningGlow
                             )
                         }
 
@@ -870,7 +930,7 @@ fun DexEditorPlusModal(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(MtEditorColors.SubBar)
+                                    .background(extras.surfaceElevated)
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -879,17 +939,17 @@ fun DexEditorPlusModal(
                                     value = smaliSearchQuery,
                                     onValueChange = { smaliSearchQuery = it },
                                     singleLine = true,
-                                    textStyle = TextStyle(color = MtEditorColors.TextPrimary, fontSize = 13.sp, fontFamily = JetBrainsMonoFontFamily),
-                                    cursorBrush = SolidColor(MtEditorColors.AccentBlue),
+                                    textStyle = TextStyle(color = extras.textPrimary, fontSize = 13.sp, fontFamily = JetBrainsMonoFontFamily),
+                                    cursorBrush = SolidColor(extras.primaryGlow),
                                     decorationBox = { inner ->
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .border(0.8.dp, MtEditorColors.GutterDivider, RoundedCornerShape(3.dp))
+                                                .border(0.8.dp, extras.border, RoundedCornerShape(3.dp))
                                                 .padding(horizontal = 8.dp, vertical = 8.dp)
                                         ) {
                                             if (smaliSearchQuery.isEmpty()) {
-                                                Text("Search in Smali...", color = MtEditorColors.TextMuted, fontSize = 12.5.sp)
+                                                Text("Search in Smali...", color = extras.textMuted, fontSize = 12.5.sp)
                                             }
                                             inner()
                                         }
@@ -899,20 +959,20 @@ fun DexEditorPlusModal(
                                 Text(
                                     "${if (smaliSearchQuery.isBlank()) 0 else activeSmaliTab.smaliContent.split(smaliSearchQuery, ignoreCase = true).size - 1}",
                                     fontSize = 11.5.sp,
-                                    color = MtEditorColors.AccentBlue
+                                    color = extras.primaryGlow
                                 )
                                 IconButton(onClick = { showSmaliInlineSearch = false }) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Close search", tint = MtEditorColors.TextMuted)
+                                    Icon(Icons.Filled.Close, contentDescription = "Close search", tint = extras.textMuted)
                                 }
                             }
                         }
 
-                        // Code body with gutter + vertical divider + peeking brush FAB
+                        // Code body with gutter + vertical divider
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .background(MtEditorColors.BodyBg)
+                                .background(extras.background)
                         ) {
                             val lines = remember(smaliFieldValue.text) { smaliFieldValue.text.split('\n') }
                             Row(
@@ -932,17 +992,17 @@ fun DexEditorPlusModal(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 11.sp,
                                             lineHeight = 18.sp,
-                                            color = if (isLineHi) MtEditorColors.TextPrimary else MtEditorColors.LineNum,
+                                            color = if (isLineHi) extras.textPrimary else extras.textMuted.copy(alpha = 0.7f),
                                             textAlign = TextAlign.End,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(if (i == smaliHighlightedLine) MtEditorColors.AccentBlue.copy(alpha = 0.2f) else Color.Transparent)
+                                                .background(if (i == smaliHighlightedLine) extras.primaryGlow.copy(alpha = 0.2f) else Color.Transparent)
                                                 .clickable { smaliHighlightedLine = i }
                                         )
                                     }
                                 }
                                 VerticalDivider(
-                                    color = MtEditorColors.GutterDivider,
+                                    color = extras.border,
                                     thickness = 1.dp,
                                     modifier = Modifier.fillMaxHeight()
                                 )
@@ -963,8 +1023,8 @@ fun DexEditorPlusModal(
                                                     .height(18.dp)
                                                     .background(
                                                         when {
-                                                            isMethodLine -> Color(0xFF3D2D33)
-                                                            isSelected -> Color(0xFF2196F3).copy(alpha = 0.14f)
+                                                            isMethodLine -> if (extras.isDark) Color(0xFF3D2D33) else extras.secondaryGlow.copy(alpha = 0.14f)
+                                                            isSelected -> extras.primaryGlow.copy(alpha = 0.14f)
                                                             else -> Color.Transparent
                                                         }
                                                     )
@@ -992,46 +1052,18 @@ fun DexEditorPlusModal(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 12.sp,
                                             lineHeight = 18.sp,
-                                            color = MtEditorColors.TextCode
+                                            color = extras.textPrimary
                                         ),
-                                        cursorBrush = SolidColor(MtEditorColors.AccentBlue),
+                                        cursorBrush = SolidColor(extras.primaryGlow),
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .padding(horizontal = 8.dp)
                                     )
                                 }
                             }
-
-                            // Floating Orange Brush FAB peeking from right edge (formats Smali)
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .offset(x = 12.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .size(48.dp)
-                                    .clickable { reformatActiveSmali() }
-                                    .testTag("smali_format_fab"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .shadow(6.dp, CircleShape)
-                                        .clip(CircleShape)
-                                        .background(MtEditorColors.BrushOrange),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Brush,
-                                        contentDescription = "Format Smali",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
                         }
 
-                        // Bottom Quick-Symbol Bar (#212121, 48.dp)
+                        // Bottom Quick-Symbol Bar (48.dp)
                         val inserts = listOf(
                             "→" to "->",
                             "/" to "/",
@@ -1052,12 +1084,12 @@ fun DexEditorPlusModal(
                             "invoke-virtual" to "invoke-virtual {p0}, ",
                             "invoke-static" to "invoke-static {}, "
                         )
-                        HorizontalDivider(color = MtEditorColors.GutterDivider, thickness = 0.8.dp)
+                        HorizontalDivider(color = extras.border, thickness = 0.8.dp)
                         BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .background(MtEditorColors.TopBar)
+                                .background(extras.surface)
                         ) {
                             val coreKeyWidth = (maxWidth / 8f).coerceAtLeast(48.dp)
                             Row(
@@ -1089,7 +1121,7 @@ fun DexEditorPlusModal(
                                             text = label,
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = if (label.length == 1) 16.sp else 12.sp,
-                                            color = MtEditorColors.TextPrimary,
+                                            color = extras.textPrimary,
                                             fontWeight = FontWeight.Medium
                                         )
                                     }
@@ -1098,12 +1130,12 @@ fun DexEditorPlusModal(
                         }
                     } else {
                         // ===== DEX EDITOR PLUS MAIN SCREEN (MT Manager Style) =====
-                        // Top Bar (#212121, 56.dp): ☰ | Dex Editor plus + Temporary project | Hammer | ⋮
+                        // Top Bar (56.dp): ☰ | Dex Editor plus + Temporary project | Hammer | ⋮
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(56.dp)
-                                .background(MtEditorColors.TopBar)
+                                .background(extras.surface)
                                 .padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1111,7 +1143,7 @@ fun DexEditorPlusModal(
                                 onClick = { showExitConfirmDialog = true },
                                 modifier = Modifier.testTag("dex_editor_back")
                             ) {
-                                Icon(Icons.Filled.Menu, contentDescription = "Menu", tint = MtEditorColors.TextPrimary)
+                                Icon(Icons.Filled.Menu, contentDescription = "Menu", tint = extras.textPrimary)
                             }
                             Column(
                                 modifier = Modifier
@@ -1123,7 +1155,7 @@ fun DexEditorPlusModal(
                                     text = "Dex Editor plus",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = extras.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1135,7 +1167,7 @@ fun DexEditorPlusModal(
                                 Text(
                                     text = subtitleLabel,
                                     fontSize = 11.5.sp,
-                                    color = MtEditorColors.TextMuted,
+                                    color = extras.textMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1144,27 +1176,30 @@ fun DexEditorPlusModal(
                                 onClick = { showCompileOpts = !showCompileOpts },
                                 modifier = Modifier.testTag("dex_build_opts_btn")
                             ) {
-                                Icon(Icons.Filled.Build, contentDescription = "Compilation Options", tint = MtEditorColors.TextPrimary)
+                                Icon(Icons.Filled.Build, contentDescription = "Compilation Options", tint = extras.textPrimary)
                             }
                             Box {
                                 IconButton(
                                     onClick = { showDexOverflowMenu = true },
                                     modifier = Modifier.testTag("dex_overflow_menu_btn")
                                 ) {
-                                    Icon(Icons.Filled.MoreVert, contentDescription = "DEX Menu", tint = MtEditorColors.TextPrimary)
+                                    Icon(Icons.Filled.MoreVert, contentDescription = "DEX Menu", tint = extras.textPrimary)
                                 }
                                 DropdownMenu(
                                     expanded = showDexOverflowMenu,
                                     onDismissRequest = { showDexOverflowMenu = false },
-                                    containerColor = MtEditorColors.MenuBg
+                                    containerColor = extras.surface
                                 ) {
-                                    DropdownMenuItem(text = { Text("Save as Project", color = MtEditorColors.TextPrimary) }, onClick = { showDexOverflowMenu = false; onSaveAsProject() })
-                                    DropdownMenuItem(text = { Text("Select dex", color = MtEditorColors.TextPrimary) }, onClick = { showDexOverflowMenu = false; onOpenMultiDexPicker() })
-                                    DropdownMenuItem(text = { Text(if (showExplorerFilter) "Hide class filter" else "Filter classes", color = MtEditorColors.TextPrimary) }, onClick = { showDexOverflowMenu = false; onSelectTab(DexEditorTab.EXPLORER); showExplorerFilter = !showExplorerFilter })
-                                    DropdownMenuItem(text = { Text("Compilation options", color = MtEditorColors.TextPrimary) }, onClick = { showDexOverflowMenu = false; showCompileOpts = !showCompileOpts })
-                                    DropdownMenuItem(text = { Text("Backup", color = MtEditorColors.TextPrimary) }, onClick = { showDexOverflowMenu = false; onBackupDex() })
-                                    DropdownMenuItem(text = { Text("Preferences", color = MtEditorColors.TextPrimary) }, onClick = { showDexOverflowMenu = false; onOpenPreferences() })
-                                    DropdownMenuItem(text = { Text("Exit", color = MtEditorColors.TextPrimary) }, onClick = { showDexOverflowMenu = false; showExitConfirmDialog = true })
+                                    DropdownMenuItem(text = { Text("Save and exit", color = extras.primaryGlow, fontWeight = FontWeight.SemiBold) }, onClick = { showDexOverflowMenu = false; onSaveAndExit() })
+                                    DropdownMenuItem(text = { Text("Save as Project", color = extras.textPrimary) }, onClick = { showDexOverflowMenu = false; onSaveAsProject() })
+                                    DropdownMenuItem(text = { Text("Auto sign: ${if (state.autoSignOnSave) "ON" else "OFF"}", color = extras.textPrimary) }, onClick = { showDexOverflowMenu = false; onToggleAutoSign() })
+                                    DropdownMenuItem(text = { Text("Signature settings", color = extras.textPrimary) }, onClick = { showDexOverflowMenu = false; showSignSettings = true })
+                                    DropdownMenuItem(text = { Text("Select dex", color = extras.textPrimary) }, onClick = { showDexOverflowMenu = false; onOpenMultiDexPicker() })
+                                    DropdownMenuItem(text = { Text(if (showExplorerFilter) "Hide class filter" else "Filter classes", color = extras.textPrimary) }, onClick = { showDexOverflowMenu = false; onSelectTab(DexEditorTab.EXPLORER); showExplorerFilter = !showExplorerFilter })
+                                    DropdownMenuItem(text = { Text("Compilation options", color = extras.textPrimary) }, onClick = { showDexOverflowMenu = false; showCompileOpts = !showCompileOpts })
+                                    DropdownMenuItem(text = { Text("Backup", color = extras.textPrimary) }, onClick = { showDexOverflowMenu = false; onBackupDex() })
+                                    DropdownMenuItem(text = { Text("Preferences", color = extras.textPrimary) }, onClick = { showDexOverflowMenu = false; onOpenPreferences() })
+                                    DropdownMenuItem(text = { Text("Exit", color = extras.textPrimary) }, onClick = { showDexOverflowMenu = false; showExitConfirmDialog = true })
                                 }
                             }
                         }
@@ -1174,7 +1209,7 @@ fun DexEditorPlusModal(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFF262626))
+                                    .background(extras.surface)
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1186,19 +1221,19 @@ fun DexEditorPlusModal(
                                     Text(
                                         "DEX ${model?.dexVersion ?: "?"} • $methodCount / ${SmaliDexEngine.DEX_METHOD_LIMIT} methods",
                                         fontSize = 12.sp,
-                                        color = if (methodCount > 60000) Color(0xFFFFB74D) else MtEditorColors.TextMuted
+                                        color = if (methodCount > 60000) extras.warningGlow else extras.textMuted
                                     )
                                     Text(
                                         "Target: ${state.dexVersionTarget}",
                                         fontSize = 11.5.sp,
-                                        color = MtEditorColors.AccentBlue,
+                                        color = extras.primaryGlow,
                                         fontWeight = FontWeight.Medium
                                     )
                                 }
                                 LinearProgressIndicator(
                                     progress = { methodRatio },
-                                    color = if (methodCount > 60000) Color(0xFFFFB74D) else MtEditorColors.AccentBlue,
-                                    trackColor = Color(0xFF3E3E3E),
+                                    color = if (methodCount > 60000) extras.warningGlow else extras.primaryGlow,
+                                    trackColor = extras.border,
                                     modifier = Modifier.fillMaxWidth().height(2.5.dp)
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1221,15 +1256,15 @@ fun DexEditorPlusModal(
                                     StripOptChip(".local", state.stripLocal) { onUpdateCompileOpts(null, null, null, null, null, !state.stripLocal) }
                                 }
                             }
-                            HorizontalDivider(color = MtEditorColors.GutterDivider, thickness = 0.8.dp)
+                            HorizontalDivider(color = extras.border, thickness = 0.8.dp)
                         }
 
-                        // Tab Bar (#2B2B2B, 46.dp): EXPLORER | HISTORY | SEARCH | STRINGS
+                        // Tab Bar (46.dp): EXPLORER | HISTORY | SEARCH | STRINGS
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(46.dp)
-                                .background(MtEditorColors.SubBar)
+                                .background(extras.surface)
                         ) {
                             listOf("EXPLORER", "HISTORY", "SEARCH", "STRINGS").forEachIndexed { idx, label ->
                                 val selected = state.activeTab.ordinal == idx
@@ -1244,8 +1279,8 @@ fun DexEditorPlusModal(
                                     Text(
                                         text = label,
                                         fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (selected) Color.White else Color(0xFFA0A0A0),
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) extras.textPrimary else extras.textMuted,
                                         maxLines = 1
                                     )
                                     if (selected) {
@@ -1254,19 +1289,20 @@ fun DexEditorPlusModal(
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
                                                 .height(2.5.dp)
-                                                .background(MtEditorColors.AccentBlue)
+                                                .background(extras.primaryGlow)
                                         )
                                     }
                                 }
                             }
                         }
+                        HorizontalDivider(color = extras.border, thickness = 0.8.dp)
 
-                        // Tab Content Area (#303030) with peeking orange brush FAB
+                        // Tab Content Area
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .background(MtEditorColors.BodyBg)
+                                .background(extras.background)
                         ) {
                             when (state.activeTab) {
                                 DexEditorTab.EXPLORER -> {
@@ -1276,22 +1312,22 @@ fun DexEditorPlusModal(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .background(MtEditorColors.SubBar)
+                                                    .background(extras.surfaceElevated)
                                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Icon(Icons.Filled.Search, contentDescription = null, tint = MtEditorColors.TextMuted, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Filled.Search, contentDescription = null, tint = extras.textMuted, modifier = Modifier.size(18.dp))
                                                 BasicTextField(
                                                     value = clsFilter,
                                                     onValueChange = { clsFilter = it },
                                                     singleLine = true,
-                                                    textStyle = TextStyle(color = MtEditorColors.TextPrimary, fontSize = 13.5.sp),
-                                                    cursorBrush = SolidColor(MtEditorColors.AccentBlue),
+                                                    textStyle = TextStyle(color = extras.textPrimary, fontSize = 13.5.sp),
+                                                    cursorBrush = SolidColor(extras.primaryGlow),
                                                     decorationBox = { inner ->
                                                         Box(modifier = Modifier.fillMaxWidth()) {
                                                             if (clsFilter.isEmpty()) {
-                                                                Text("Filter ${explorerClasses.size} classes...", color = MtEditorColors.TextMuted, fontSize = 13.sp)
+                                                                Text("Filter ${explorerClasses.size} classes...", color = extras.textMuted, fontSize = 13.sp)
                                                             }
                                                             inner()
                                                         }
@@ -1299,10 +1335,10 @@ fun DexEditorPlusModal(
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 IconButton(onClick = { clsFilter = ""; showExplorerFilter = false }) {
-                                                    Icon(Icons.Filled.Close, contentDescription = "Close filter", tint = MtEditorColors.TextMuted)
+                                                    Icon(Icons.Filled.Close, contentDescription = "Close filter", tint = extras.textMuted)
                                                 }
                                             }
-                                            HorizontalDivider(color = MtEditorColors.GutterDivider, thickness = 0.8.dp)
+                                            HorizontalDivider(color = extras.border, thickness = 0.8.dp)
                                         }
                                         DexExplorerPackageTree(
                                             classes = explorerClasses,
@@ -1318,25 +1354,26 @@ fun DexEditorPlusModal(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(MtEditorColors.BodyBg)
+                                            .background(extras.background)
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(34.dp)
-                                                .background(Color(0xFF383838))
+                                                .background(extras.surfaceElevated)
                                                 .padding(horizontal = 14.dp),
                                             contentAlignment = Alignment.CenterStart
                                         ) {
-                                            Text("Recently", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFFB8B8B8))
+                                            Text("Recently", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = extras.textMuted)
                                         }
+                                        HorizontalDivider(color = extras.border.copy(alpha = 0.55f), thickness = 0.6.dp)
                                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                                             if (state.classHistory.isEmpty()) {
                                                 item {
                                                     Text(
                                                         "Opened classes will appear here.",
                                                         fontSize = 13.sp,
-                                                        color = MtEditorColors.TextMuted,
+                                                        color = extras.textMuted,
                                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
                                                     )
                                                 }
@@ -1351,11 +1388,11 @@ fun DexEditorPlusModal(
                                                             .padding(horizontal = 14.dp),
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        DexCircleBadge("C", Color(0xFF1E88E5), sizeDp = 28.dp)
+                                                        DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 28.dp)
                                                         Spacer(modifier = Modifier.width(12.dp))
                                                         Column(modifier = Modifier.weight(1f)) {
-                                                            Text(simple, fontSize = 14.5.sp, color = MtEditorColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                            Text(desc, fontSize = 11.sp, color = MtEditorColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                            Text(simple, fontSize = 14.5.sp, color = extras.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                            Text(desc, fontSize = 11.sp, color = extras.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                         }
                                                     }
                                                 }
@@ -1368,18 +1405,19 @@ fun DexEditorPlusModal(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(MtEditorColors.BodyBg)
+                                            .background(extras.background)
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(34.dp)
-                                                .background(Color(0xFF383838))
+                                                .background(extras.surfaceElevated)
                                                 .padding(horizontal = 14.dp),
                                             contentAlignment = Alignment.CenterStart
                                         ) {
-                                            Text("Function", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFFB8B8B8))
+                                            Text("Function", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = extras.textMuted)
                                         }
+                                        HorizontalDivider(color = extras.border.copy(alpha = 0.55f), thickness = 0.6.dp)
                                         MtFunctionRow(Icons.Filled.Search, "Start a new search") { showNewSearchDialog = true }
                                         if (state.searchHits.isNotEmpty()) {
                                             MtFunctionRow(Icons.Filled.FilterList, "Search in current results") { showNewSearchDialog = true }
@@ -1391,7 +1429,7 @@ fun DexEditorPlusModal(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .height(40.dp)
-                                                    .background(Color(0xFF383838))
+                                                    .background(extras.surfaceElevated)
                                                     .padding(start = 14.dp, end = 2.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
@@ -1399,23 +1437,23 @@ fun DexEditorPlusModal(
                                                     text = "search results (${state.searchHits.size}) - ${state.searchQuery}",
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.Medium,
-                                                    color = Color(0xFFB8B8B8),
+                                                    color = extras.textMuted,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 Box {
                                                     IconButton(onClick = { showSearchResultsMenu = true }) {
-                                                        Icon(Icons.Filled.MoreVert, contentDescription = "Results menu", tint = Color(0xFFB8B8B8), modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Filled.MoreVert, contentDescription = "Results menu", tint = extras.textMuted, modifier = Modifier.size(18.dp))
                                                     }
                                                     DropdownMenu(
                                                         expanded = showSearchResultsMenu,
                                                         onDismissRequest = { showSearchResultsMenu = false },
-                                                        containerColor = MtEditorColors.MenuBg
+                                                        containerColor = extras.surface
                                                     ) {
-                                                        DropdownMenuItem(text = { Text("New search", color = MtEditorColors.TextPrimary) }, onClick = { showSearchResultsMenu = false; showNewSearchDialog = true })
-                                                        DropdownMenuItem(text = { Text("Replace in results", color = MtEditorColors.TextPrimary) }, onClick = { showSearchResultsMenu = false; showQuickReplace = true })
-                                                        DropdownMenuItem(text = { Text("Clear results", color = MtEditorColors.TextPrimary) }, onClick = { showSearchResultsMenu = false; onClearSearchResults() })
+                                                        DropdownMenuItem(text = { Text("New search", color = extras.textPrimary) }, onClick = { showSearchResultsMenu = false; showNewSearchDialog = true })
+                                                        DropdownMenuItem(text = { Text("Replace in results", color = extras.textPrimary) }, onClick = { showSearchResultsMenu = false; showQuickReplace = true })
+                                                        DropdownMenuItem(text = { Text("Clear results", color = extras.textPrimary) }, onClick = { showSearchResultsMenu = false; onClearSearchResults() })
                                                     }
                                                 }
                                             }
@@ -1445,11 +1483,11 @@ fun DexEditorPlusModal(
                                             }
                                         }.take(400)
                                     }
-                                    Column(modifier = Modifier.fillMaxSize().background(MtEditorColors.BodyBg)) {
+                                    Column(modifier = Modifier.fillMaxSize().background(extras.background)) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(Color(0xFF383838))
+                                                .background(extras.surfaceElevated)
                                                 .horizontalScroll(rememberScrollState())
                                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                                             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1459,25 +1497,25 @@ fun DexEditorPlusModal(
                                                 onClick = onReloadStrings,
                                                 modifier = Modifier.height(48.dp)
                                             ) {
-                                                Icon(Icons.Filled.Refresh, contentDescription = null, tint = MtEditorColors.TextPrimary, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Filled.Refresh, contentDescription = null, tint = extras.textPrimary, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Reload", color = MtEditorColors.TextPrimary, fontSize = 12.5.sp)
+                                                Text("Reload", color = extras.textPrimary, fontSize = 12.5.sp)
                                             }
                                             TextButton(
                                                 onClick = { showStringFilterDialog = true },
                                                 modifier = Modifier.height(48.dp)
                                             ) {
-                                                Icon(Icons.Filled.FilterList, contentDescription = null, tint = if (strFilterQuery.isBlank()) MtEditorColors.TextPrimary else MtEditorColors.AccentBlue, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Filled.FilterList, contentDescription = null, tint = if (strFilterQuery.isBlank()) extras.textPrimary else extras.primaryGlow, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text(if (strFilterQuery.isBlank()) "Filter" else "Filter*", color = if (strFilterQuery.isBlank()) MtEditorColors.TextPrimary else MtEditorColors.AccentBlue, fontSize = 12.5.sp)
+                                                Text(if (strFilterQuery.isBlank()) "Filter" else "Filter*", color = if (strFilterQuery.isBlank()) extras.textPrimary else extras.primaryGlow, fontSize = 12.5.sp)
                                             }
                                             TextButton(
                                                 onClick = { showQuickReplace = true },
                                                 modifier = Modifier.height(48.dp).testTag("dex_quick_replace_btn")
                                             ) {
-                                                Icon(Icons.Filled.FindReplace, contentDescription = null, tint = MtEditorColors.TextPrimary, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Filled.FindReplace, contentDescription = null, tint = extras.textPrimary, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Replace", color = MtEditorColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                                Text("Replace", color = extras.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                                             }
                                             if (state.stringEdits.isNotEmpty()) {
                                                 TextButton(
@@ -1489,7 +1527,7 @@ fun DexEditorPlusModal(
                                                 ) {
                                                     Text(
                                                         "APPLY (${state.stringEdits.size})",
-                                                        color = Color(0xFF4CAF50),
+                                                        color = extras.successGlow,
                                                         fontSize = 12.5.sp,
                                                         fontWeight = FontWeight.Bold
                                                     )
@@ -1500,7 +1538,7 @@ fun DexEditorPlusModal(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .background(Color(0xFF263829))
+                                                    .background(extras.successGlow.copy(alpha = 0.14f))
                                                     .padding(horizontal = 14.dp, vertical = 6.dp),
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
@@ -1508,10 +1546,10 @@ fun DexEditorPlusModal(
                                                     text = "Modified: ${state.modifiedStrings.size + state.stringEdits.size} • Total replaced: ${state.totalReplacedCount}",
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.Medium,
-                                                    color = Color(0xFF81C784)
+                                                    color = extras.successGlow
                                                 )
                                                 if (state.lastBackupPath.isNotEmpty()) {
-                                                    Text(".bak saved", fontSize = 10.5.sp, color = MtEditorColors.TextMuted)
+                                                    Text(".bak saved", fontSize = 10.5.sp, color = extras.textMuted)
                                                 }
                                             }
                                         }
@@ -1521,18 +1559,18 @@ fun DexEditorPlusModal(
                                                 val isAppliedModified = str in state.modifiedStrings
                                                 val displayVal = state.stringEdits[str] ?: str
                                                 val hlColor = when {
-                                                    isPendingEdit -> Color(0xFFFFB74D)
-                                                    isAppliedModified -> Color(0xFF81C784)
-                                                    else -> MtEditorColors.TextPrimary
+                                                    isPendingEdit -> extras.warningGlow
+                                                    isAppliedModified -> extras.successGlow
+                                                    else -> extras.textPrimary
                                                 }
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .background(
                                                             when {
-                                                                isPendingEdit -> Color(0xFF3E3524)
-                                                                isAppliedModified -> Color(0xFF253528)
-                                                                else -> MtEditorColors.BodyBg
+                                                                isPendingEdit -> extras.warningGlow.copy(alpha = 0.12f)
+                                                                isAppliedModified -> extras.successGlow.copy(alpha = 0.10f)
+                                                                else -> extras.background
                                                             }
                                                         )
                                                         .clickable { editStringTarget = str }
@@ -1549,125 +1587,17 @@ fun DexEditorPlusModal(
                                                         Text(
                                                             text = "was: $str",
                                                             fontSize = 11.sp,
-                                                            color = MtEditorColors.TextMuted,
+                                                            color = extras.textMuted,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                 }
-                                                HorizontalDivider(color = MtEditorColors.GutterDivider.copy(alpha = 0.45f), thickness = 0.6.dp)
+                                                HorizontalDivider(color = extras.border.copy(alpha = 0.45f), thickness = 0.6.dp)
                                             }
                                         }
                                     }
                                 }
-                            }
-
-                            // Floating Orange Brush FAB peeking from right edge (matches MT screenshot)
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 84.dp)
-                                    .offset(x = 12.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .size(48.dp)
-                                    .clickable {
-                                        if (state.activeTab == DexEditorTab.EXPLORER) {
-                                            showExplorerFilter = !showExplorerFilter
-                                        } else {
-                                            showNewSearchDialog = true
-                                        }
-                                    }
-                                    .testTag("dex_brush_fab"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .shadow(6.dp, CircleShape)
-                                        .clip(CircleShape)
-                                        .background(MtEditorColors.BrushOrange),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Brush,
-                                        contentDescription = "Quick action",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Persistent MT Charcoal Bottom Workflow Bar (AUTO SIGN | SAVE AND EXIT)
-                        HorizontalDivider(color = MtEditorColors.GutterDivider, thickness = 0.8.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MtEditorColors.TopBar)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = if (state.autoSignOnSave) Color(0xFF1F3142) else Color(0xFF2D2D2D),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .border(
-                                        1.dp,
-                                        if (state.autoSignOnSave) MtEditorColors.AccentBlue else Color(0xFF4B4B4B),
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .combinedClickable(
-                                        onClick = onToggleAutoSign,
-                                        onLongClick = { showSignSettings = true }
-                                    )
-                                    .testTag("dex_auto_sign_toggle")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Security,
-                                        contentDescription = "AUTO SIGN",
-                                        tint = if (state.autoSignOnSave) MtEditorColors.AccentBlue else MtEditorColors.TextMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = if (state.autoSignOnSave) "AUTO SIGN: ON" else "AUTO SIGN: OFF",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (state.autoSignOnSave) Color.White else MtEditorColors.TextMuted,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = "${state.signScheme.label} • Hold for keys",
-                                            fontSize = 9.5.sp,
-                                            color = MtEditorColors.TextMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-
-                            Button(
-                                onClick = onSaveAndExit,
-                                shape = RoundedCornerShape(4.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MtEditorColors.AccentBlue),
-                                modifier = Modifier
-                                    .weight(1.1f)
-                                    .height(48.dp)
-                                    .testTag("dex_save_and_exit_btn")
-                            ) {
-                                Icon(Icons.Filled.Save, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("SAVE AND EXIT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
                             }
                         }
                     }
@@ -1685,7 +1615,7 @@ fun DexEditorPlusModal(
                             modifier = Modifier
                                 .width(300.dp)
                                 .fillMaxHeight()
-                                .background(MtEditorColors.BodyBg)
+                                .background(extras.background)
                                 .clickable(enabled = false) {}
                                 .testTag("smali_open_classes_drawer")
                         ) {
@@ -1693,7 +1623,7 @@ fun DexEditorPlusModal(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(56.dp)
-                                    .background(MtEditorColors.TopBar)
+                                    .background(extras.surface)
                                     .padding(horizontal = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1701,7 +1631,7 @@ fun DexEditorPlusModal(
                                     text = "Dex Editor plus",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = extras.textPrimary,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -1712,7 +1642,7 @@ fun DexEditorPlusModal(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(52.dp)
-                                            .background(if (isAct) MtEditorColors.ActiveDrawerRow else Color.Transparent)
+                                            .background(if (isAct) extras.primaryGlow.copy(alpha = 0.16f) else Color.Transparent)
                                             .clickable {
                                                 onSwitchSmaliTab(idx)
                                                 showSmaliDrawer = false
@@ -1720,32 +1650,32 @@ fun DexEditorPlusModal(
                                             .padding(start = 14.dp, end = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        DexCircleBadge("C", Color(0xFF1E88E5), sizeDp = 26.dp)
+                                        DexCircleBadge("C", DexBadgeClassBlue, sizeDp = 26.dp)
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = sTab.simpleName,
                                                 fontSize = 14.sp,
                                                 fontWeight = if (isAct) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = if (isAct) Color.White else MtEditorColors.TextPrimary,
+                                                color = if (isAct) extras.primaryGlow else extras.textPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = sTab.classDescriptor,
                                                 fontSize = 10.5.sp,
-                                                color = MtEditorColors.TextMuted,
+                                                color = extras.textMuted,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         IconButton(onClick = { onCloseSmaliTab(idx) }) {
-                                            Icon(Icons.Filled.Close, contentDescription = "Close class", tint = MtEditorColors.TextMuted, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Filled.Close, contentDescription = "Close class", tint = extras.textMuted, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
                             }
-                            HorizontalDivider(color = MtEditorColors.GutterDivider, thickness = 0.8.dp)
+                            HorizontalDivider(color = extras.border, thickness = 0.8.dp)
                             TextButton(
                                 onClick = {
                                     showSmaliDrawer = false
@@ -1754,9 +1684,9 @@ fun DexEditorPlusModal(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp)
-                                    .background(MtEditorColors.SubBar)
+                                    .background(extras.surfaceElevated)
                             ) {
-                                Text("BACK TO EXPLORER", color = MtEditorColors.AccentBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                Text("BACK TO EXPLORER", color = extras.primaryGlow, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                             }
                         }
                     }
@@ -1807,27 +1737,29 @@ fun DexEditorPlusModal(
         )
     }
 
-    // Replace Info Popup (Flat Charcoal MT Style)
+    // Replace Info Popup
     if (showReplaceInfoPopup) {
         Dialog(onDismissRequest = { showReplaceInfoPopup = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = Color(0xFF424242),
+                color = extras.surfaceElevated,
                 shadowElevation = 10.dp,
-                modifier = Modifier.fillMaxWidth(0.84f)
+                modifier = Modifier
+                    .fillMaxWidth(0.84f)
+                    .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
             ) {
                 Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) {
-                    Text("Info", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Info", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary)
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         "Total replaced ${state.totalReplacedCount} times in ${state.modifiedStrings.size} string(s).",
                         fontSize = 14.5.sp,
-                        color = Color(0xFFEBEBEB)
+                        color = extras.textPrimary
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = { showReplaceInfoPopup = false }) {
-                            Text("CLOSE", color = MtEditorColors.AccentBlue, fontWeight = FontWeight.Bold)
+                            Text("CLOSE", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1869,38 +1801,40 @@ fun DexEditorPlusModal(
         Dialog(onDismissRequest = { smaliShowJumpDialog = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = Color(0xFF424242),
+                color = extras.surfaceElevated,
                 shadowElevation = 10.dp,
-                modifier = Modifier.fillMaxWidth(0.84f)
+                modifier = Modifier
+                    .fillMaxWidth(0.84f)
+                    .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
             ) {
                 Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) {
-                    Text("Jump to line", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Jump to line", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary)
                     Spacer(modifier = Modifier.height(14.dp))
                     OutlinedTextField(
                         value = smaliJumpInput,
                         onValueChange = { smaliJumpInput = it.filter { c -> c.isDigit() } },
                         singleLine = true,
-                        placeholder = { Text("Line number", color = MtEditorColors.TextMuted) },
+                        placeholder = { Text("Line number", color = extras.textMuted) },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = MtEditorColors.AccentBlue,
-                            unfocusedBorderColor = Color(0xFF888888),
-                            cursorColor = MtEditorColors.AccentBlue
+                            focusedTextColor = extras.textPrimary,
+                            unfocusedTextColor = extras.textPrimary,
+                            focusedBorderColor = extras.primaryGlow,
+                            unfocusedBorderColor = extras.border,
+                            cursorColor = extras.primaryGlow
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = { smaliShowJumpDialog = false }) {
-                            Text("CANCEL", color = MtEditorColors.AccentBlue, fontWeight = FontWeight.Bold)
+                            Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
                         }
                         TextButton(onClick = {
                             val target = smaliJumpInput.toIntOrNull() ?: 1
                             smaliShowJumpDialog = false
                             scrollToSmaliLine(target)
                         }) {
-                            Text("OK", color = MtEditorColors.AccentBlue, fontWeight = FontWeight.Bold)
+                            Text("OK", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1921,18 +1855,20 @@ fun DexEditorPlusModal(
         DexCompilingProgressDialog(label = lbl)
     }
 
-    // Long-Press Signature Settings Dialog (Flat Charcoal MT Style)
+    // Long-Press Signature Settings Dialog
     if (showSignSettings) {
         Dialog(onDismissRequest = { showSignSettings = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = Color(0xFF424242),
+                color = extras.surfaceElevated,
                 shadowElevation = 10.dp,
-                modifier = Modifier.fillMaxWidth(0.88f)
+                modifier = Modifier
+                    .fillMaxWidth(0.88f)
+                    .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
             ) {
                 Column(modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Signature Settings", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("SIGNING SCHEME", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MtEditorColors.AccentBlue)
+                    Text("Signature Settings", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary)
+                    Text("SIGNING SCHEME", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = extras.primaryGlow)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1945,7 +1881,7 @@ fun DexEditorPlusModal(
                             )
                         }
                     }
-                    Text("KEY PROFILE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MtEditorColors.AccentBlue)
+                    Text("KEY PROFILE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = extras.primaryGlow)
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1962,7 +1898,7 @@ fun DexEditorPlusModal(
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(if (selected) Color(0xFF28425C) else Color(0xFF353535))
+                                    .background(if (selected) extras.primaryGlow.copy(alpha = 0.16f) else extras.surface)
                                     .clickable { onUpdateSignSettings(state.signScheme, profile.id) }
                                     .padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1972,25 +1908,25 @@ fun DexEditorPlusModal(
                                         text = profile.displayName,
                                         fontSize = 13.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = Color.White
+                                        color = if (selected) extras.primaryGlow else extras.textPrimary
                                     )
                                     Text(
                                         text = profile.distinguishedName,
                                         fontSize = 10.sp,
-                                        color = MtEditorColors.TextMuted,
+                                        color = extras.textMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 if (selected) {
-                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MtEditorColors.AccentBlue, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = extras.primaryGlow, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = { showSignSettings = false }) {
-                            Text("DONE", color = MtEditorColors.AccentBlue, fontWeight = FontWeight.Bold)
+                            Text("DONE", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -2013,22 +1949,24 @@ fun DexEditorPlusModal(
         )
     }
 
-    // "Do you want to compile and save the file?" Exit Confirmation Dialog (Flat Charcoal MT Style)
+    // "Do you want to compile and save the file?" Exit Confirmation Dialog
     if (showExitConfirmDialog) {
         Dialog(onDismissRequest = { showExitConfirmDialog = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = Color(0xFF424242),
+                color = extras.surfaceElevated,
                 shadowElevation = 10.dp,
-                modifier = Modifier.fillMaxWidth(0.88f)
+                modifier = Modifier
+                    .fillMaxWidth(0.88f)
+                    .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
             ) {
                 Column(modifier = Modifier.padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 10.dp)) {
-                    Text("Exit", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Exit", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = extras.textPrimary)
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         "Do you want to compile and save the file?",
                         fontSize = 14.5.sp,
-                        color = Color(0xFFEBEBEB)
+                        color = extras.textPrimary
                     )
                     Spacer(modifier = Modifier.height(18.dp))
                     Row(
@@ -2037,14 +1975,14 @@ fun DexEditorPlusModal(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         TextButton(onClick = { showExitConfirmDialog = false; onClose() }) {
-                            Text("EXIT", color = MtEditorColors.AccentBlue, fontWeight = FontWeight.Bold)
+                            Text("EXIT", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
                         }
                         Row {
                             TextButton(onClick = { showExitConfirmDialog = false }) {
-                                Text("CANCEL", color = MtEditorColors.AccentBlue, fontWeight = FontWeight.Bold)
+                                Text("CANCEL", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
                             }
                             TextButton(onClick = { showExitConfirmDialog = false; onSaveAndExit() }) {
-                                Text("SAVE & EXIT", color = MtEditorColors.AccentBlue, fontWeight = FontWeight.Bold)
+                                Text("SAVE & EXIT", color = extras.primaryGlow, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -2064,33 +2002,36 @@ fun PendingDexApkUpdateDialog(
     onDismiss: () -> Unit,
     onConfirmUpdate: () -> Unit
 ) {
-    val accentBlue = Color(0xFF2196F3)
+    val extras = LocalNeonExtras.current
+    val accentBlue = extras.primaryGlow
     var showKeyPicker by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onDismiss)
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFF424242),
+            color = extras.surfaceElevated,
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth(0.88f)
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
         ) {
             Column(
                 modifier = Modifier.padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Tip", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Tip", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
                 Text(
                     "File ${pending.dexEntry} has been modified. Do you want to update it?",
                     fontSize = 14.sp,
-                    color = Color(0xFFEBEBEB)
+                    color = extras.textPrimary
                 )
                 Text(
                     "Total replaced ${pending.totalReplaced} times in ${pending.affectedClassCount} classes.\nBackup (.bak) will be saved to Projects/Temp/.",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 11.sp,
-                    color = Color(0xFFBDBDBD)
+                    color = extras.textMuted
                 )
                 Row(
                     modifier = Modifier
@@ -2131,16 +2072,18 @@ fun PendingDexApkUpdateDialog(
             BackHandler { showKeyPicker = false }
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = Color(0xFF424242),
+                color = extras.surfaceElevated,
                 tonalElevation = 0.dp,
                 shadowElevation = 12.dp,
-                modifier = Modifier.fillMaxWidth(0.88f)
+                modifier = Modifier
+                    .fillMaxWidth(0.88f)
+                    .border(0.8.dp, extras.border, RoundedCornerShape(4.dp))
             ) {
                 Column(
                     modifier = Modifier.padding(top = 22.dp, start = 22.dp, end = 22.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Signature Settings", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text("Signature Settings", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ApkSignerEngine.SignScheme.entries.forEach { scheme ->
                             FilterChip(
@@ -2159,7 +2102,7 @@ fun PendingDexApkUpdateDialog(
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(if (selected) Color(0xFF333333) else Color.Transparent)
+                                .background(if (selected) extras.primaryGlow.copy(alpha = 0.16f) else Color.Transparent)
                                 .clickable { onUpdateSignSettings(pending.signScheme, profile.id) }
                                 .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -2168,7 +2111,7 @@ fun PendingDexApkUpdateDialog(
                                 profile.displayName,
                                 fontSize = 14.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) accentBlue else Color(0xFFEBEBEB)
+                                color = if (selected) accentBlue else extras.textPrimary
                             )
                         }
                     }
@@ -2189,6 +2132,7 @@ private fun MtFunctionRow(
     label: String,
     onClick: () -> Unit
 ) {
+    val extras = LocalNeonExtras.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2198,8 +2142,8 @@ private fun MtFunctionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = Color(0xFFCFCFCF), modifier = Modifier.size(20.dp))
-        Text(label, fontSize = 14.5.sp, color = Color(0xFFEBEBEB))
+        Icon(icon, contentDescription = label, tint = extras.textMuted, modifier = Modifier.size(20.dp))
+        Text(label, fontSize = 14.5.sp, color = extras.textPrimary)
     }
 }
 
