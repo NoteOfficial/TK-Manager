@@ -23,8 +23,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.WrapText
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowRight
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
@@ -50,6 +52,8 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.VerticalAlignBottom
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -364,7 +368,11 @@ internal fun MtEditorEditMenu(
     onCustomize: () -> Unit,
     onMinifyCode: (() -> Unit)? = null,
     onQuickTransferText: (() -> Unit)? = null,
-    onOpenColorPicker: (() -> Unit)? = null
+    onOpenColorPicker: (() -> Unit)? = null,
+    onMoveLineUp: (() -> Unit)? = null,
+    onMoveLineDown: (() -> Unit)? = null,
+    onJumpTop: (() -> Unit)? = null,
+    onJumpBottom: (() -> Unit)? = null
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -378,6 +386,18 @@ internal fun MtEditorEditMenu(
         MtEditorMenuRow(Icons.Filled.DeleteOutline, "Empty line", enabled = editable) { onDismiss(); onEmptyLine() }
         MtEditorMenuRow(Icons.Filled.FindReplace, "Replace line", enabled = editable) { onDismiss(); onReplaceLine() }
         MtEditorMenuRow(Icons.Filled.ContentCopy, "Duplicate line", enabled = editable) { onDismiss(); onDuplicateLine() }
+        if (onMoveLineUp != null) {
+            MtEditorMenuRow(Icons.Filled.ArrowUpward, "Move line up", enabled = editable) { onDismiss(); onMoveLineUp() }
+        }
+        if (onMoveLineDown != null) {
+            MtEditorMenuRow(Icons.Filled.ArrowDownward, "Move line down", enabled = editable) { onDismiss(); onMoveLineDown() }
+        }
+        if (onJumpTop != null) {
+            MtEditorMenuRow(Icons.Filled.VerticalAlignTop, "Jump to top") { onDismiss(); onJumpTop() }
+        }
+        if (onJumpBottom != null) {
+            MtEditorMenuRow(Icons.Filled.VerticalAlignBottom, "Jump to bottom") { onDismiss(); onJumpBottom() }
+        }
         MtEditorMenuRow(Icons.Filled.TextFields, "Convert to uppercase", enabled = editable) { onDismiss(); onUppercase() }
         MtEditorMenuRow(Icons.Filled.TextFields, "Convert to lowercase", enabled = editable) { onDismiss(); onLowercase() }
         MtEditorMenuRow(Icons.Filled.FormatIndentIncrease, "Increase Indent", enabled = editable) { onDismiss(); onIncreaseIndent() }
@@ -439,7 +459,7 @@ internal fun MtEditorBufferDrawer(
                     text = "Text Editor",
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = MtEditorColors.TextPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
@@ -667,7 +687,7 @@ internal fun MtEditorFindReplaceBar(
                     onValueChange = onFindQueryChange,
                     singleLine = true,
                     textStyle = TextStyle(
-                        color = Color.White,
+                        color = MtEditorColors.TextPrimary,
                         fontSize = 14.sp,
                         fontFamily = JetBrainsMonoFontFamily
                     ),
@@ -733,7 +753,7 @@ internal fun MtEditorFindReplaceBar(
                         onValueChange = onReplaceQueryChange,
                         singleLine = true,
                         textStyle = TextStyle(
-                            color = Color.White,
+                            color = MtEditorColors.TextPrimary,
                             fontSize = 14.sp,
                             fontFamily = JetBrainsMonoFontFamily
                         ),
@@ -866,7 +886,7 @@ internal fun MtEditorPathDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MtEditorColors.DialogBg,
-        title = { Text(title, color = Color.White, fontWeight = FontWeight.SemiBold) },
+        title = { Text(title, color = MtEditorColors.TextPrimary, fontWeight = FontWeight.SemiBold) },
         text = {
             OutlinedTextField(
                 value = pathInput,
@@ -875,8 +895,8 @@ internal fun MtEditorPathDialog(
                 maxLines = 3,
                 label = { Text("Destination path", color = MtEditorColors.TextMuted) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedTextColor = MtEditorColors.TextPrimary,
+                    unfocusedTextColor = MtEditorColors.TextPrimary,
                     focusedBorderColor = MtEditorColors.AccentBlue,
                     unfocusedBorderColor = MtEditorColors.GutterDivider
                 ),
@@ -914,10 +934,10 @@ internal fun MtEditorStatisticsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MtEditorColors.DialogBg,
-        title = { Text("Statistics", color = Color.White, fontWeight = FontWeight.SemiBold) },
+        title = { Text("Statistics", color = MtEditorColors.TextPrimary, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("File: ${tab.title}", color = Color.White, fontWeight = FontWeight.Medium)
+                Text("File: ${tab.title}", color = MtEditorColors.TextPrimary, fontWeight = FontWeight.Medium)
                 Text("Path: ${tab.filePath ?: tab.apkPath ?: "Memory"}", fontSize = 12.sp, color = MtEditorColors.TextMuted)
                 HorizontalDivider(color = MtEditorColors.GutterDivider, modifier = Modifier.padding(vertical = 4.dp))
                 Text("Lines: $lines", color = MtEditorColors.TextPrimary, fontFamily = JetBrainsMonoFontFamily)
@@ -949,7 +969,7 @@ internal fun MtEditorCustomizeDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MtEditorColors.DialogBg,
-        title = { Text("Customize", color = Color.White, fontWeight = FontWeight.SemiBold) },
+        title = { Text("Customize", color = MtEditorColors.TextPrimary, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column {
@@ -975,12 +995,12 @@ internal fun MtEditorCustomizeDialog(
                             Surface(
                                 onClick = { onChangeTabWidth(w) },
                                 shape = RoundedCornerShape(4.dp),
-                                color = if (tabWidth == w) MtEditorColors.AccentBlue else Color(0xFF4B4B4B),
+                                color = if (tabWidth == w) MtEditorColors.AccentBlue else MtEditorColors.GutterDivider.copy(alpha = 0.7f),
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Text(
                                     text = "$w spaces",
-                                    color = Color.White,
+                                    color = if (tabWidth == w) Color.White else MtEditorColors.TextPrimary,
                                     fontSize = 12.5.sp,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )

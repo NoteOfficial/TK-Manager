@@ -87,7 +87,9 @@ data class AppPreferences(
     val tkShowFileSize: Boolean = true,
     val tkShowFileDate: Boolean = true,
     val tkShowHeaderDiskUsage: Boolean = true,
-    val tkShowPermissionBadge: Boolean = false
+    val tkShowPermissionBadge: Boolean = false,
+    // Security
+    val screenSecureEnabled: Boolean = false
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -133,6 +135,7 @@ class PreferencesRepository(private val context: Context) {
         val TK_SHOW_FILE_DATE = booleanPreferencesKey("tk_show_file_date")
         val TK_SHOW_HEADER_DISK = booleanPreferencesKey("tk_show_header_disk")
         val TK_SHOW_PERM_BADGE = booleanPreferencesKey("tk_show_perm_badge")
+        val SCREEN_SECURE = booleanPreferencesKey("screen_secure_enabled")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -180,7 +183,8 @@ class PreferencesRepository(private val context: Context) {
             tkShowFileSize = prefs[Keys.TK_SHOW_FILE_SIZE] ?: true,
             tkShowFileDate = prefs[Keys.TK_SHOW_FILE_DATE] ?: true,
             tkShowHeaderDiskUsage = prefs[Keys.TK_SHOW_HEADER_DISK] ?: true,
-            tkShowPermissionBadge = prefs[Keys.TK_SHOW_PERM_BADGE] ?: false
+            tkShowPermissionBadge = prefs[Keys.TK_SHOW_PERM_BADGE] ?: false,
+            screenSecureEnabled = prefs[Keys.SCREEN_SECURE] ?: false
         )
     }
 
@@ -230,7 +234,8 @@ class PreferencesRepository(private val context: Context) {
                 tkShowFileSize = prefs[Keys.TK_SHOW_FILE_SIZE] ?: true,
                 tkShowFileDate = prefs[Keys.TK_SHOW_FILE_DATE] ?: true,
                 tkShowHeaderDiskUsage = prefs[Keys.TK_SHOW_HEADER_DISK] ?: true,
-                tkShowPermissionBadge = prefs[Keys.TK_SHOW_PERM_BADGE] ?: false
+                tkShowPermissionBadge = prefs[Keys.TK_SHOW_PERM_BADGE] ?: false,
+                screenSecureEnabled = prefs[Keys.SCREEN_SECURE] ?: false
             )
             val next = transform(current)
             prefs[Keys.THEME_MODE] = next.themeMode.name
@@ -274,6 +279,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.TK_SHOW_FILE_DATE] = next.tkShowFileDate
             prefs[Keys.TK_SHOW_HEADER_DISK] = next.tkShowHeaderDiskUsage
             prefs[Keys.TK_SHOW_PERM_BADGE] = next.tkShowPermissionBadge
+            prefs[Keys.SCREEN_SECURE] = next.screenSecureEnabled
             saveBootCache(context, next.themeMode, next.language)
         }
     }

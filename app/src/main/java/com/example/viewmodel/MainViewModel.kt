@@ -338,9 +338,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val quickPerm = WorkspaceStorageEngine.hasAllFilesPermission(ctx)
         val defaultRoot = WorkspaceStorageEngine.resolveWorkspaceRoot("").absolutePath
         val rawStorageRoot = android.os.Environment.getExternalStorageDirectory()?.absolutePath ?: "/storage/emulated/0"
-        val storageRoot = if (File(rawStorageRoot).exists()) rawStorageRoot else defaultRoot
-        val initialLeft = storageRoot
-        val initialRight = storageRoot
+        val initialLeft = rawStorageRoot.ifEmpty { defaultRoot }
+        val initialRight = initialLeft
 
         // Paint paths and permission state synchronously on frame 1 so the UI opens storage root immediately like MT Manager
         _uiState.update {
@@ -351,22 +350,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        // 1) Immediately list both front panes in parallel on TkTurboEngine I/O pool (ZERO waiting on su/StatFs/DataStore!)
+        // 1) Immediately list front pane(s) on TkTurboEngine I/O pool (ZERO waiting on su/StatFs/DataStore!)
         viewModelScope.launch {
-            val (fastLeft, fastRight) = withContext(turboIoDispatcher) {
-                val lDef = async { TkTurboEngine.readDirectoryFast(initialLeft, true, false) }
-                val rDef = async { TkTurboEngine.readDirectoryFast(initialRight, true, false) }
-                lDef.await() to rDef.await()
+            val (resolvedStart, fastLeft, fastRight) = withContext(turboIoDispatcher) {
+                val verifiedRoot = if (File(initialLeft).exists()) initialLeft else defaultRoot
+                val entries = TkTurboEngine.readDirectoryFast(verifiedRoot, true, false)
+                TkTurboEngine.prefetchDirectory(File(verifiedRoot).parent, true)
+                Triple(verifiedRoot, entries, entries)
             }
             _uiState.update {
                 if (it.leftEntries.isEmpty() && it.rightEntries.isEmpty()) {
-                    it.copy(leftEntries = fastLeft, rightEntries = fastRight)
+                    it.copy(
+                        leftPath = resolvedStart,
+                        rightPath = resolvedStart,
+                        leftEntries = fastLeft,
+                        rightEntries = fastRight
+                    )
                 } else {
                     it
                 }
             }
-            TkTurboEngine.prefetchDirectory(File(initialLeft).parent, true)
-            TkTurboEngine.prefetchDirectory(File(initialRight).parent, true)
         }
 
         // 1b) Pre-decode brand PNG logos off the main thread so switching tabs to ApkSplit/Profile is instant
@@ -377,49 +380,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // 2) Load saved prefs & ensure workspace folders exist in parallel without blocking initial list
         viewModelScope.launch {
             val prefs = prefsRepo.preferencesFlow.first()
-            val (hasStorage, initRes) = withContext(Dispatchers.IO) {
-                val perm = WorkspaceStorageEngine.hasAllFilesPermission(ctx)
-                val res = WorkspaceStorageEngine.initializeWorkspace(ctx, prefs.customWorkspaceDir)
-                perm to res
-            }
-
-            val rootPath = initRes.rootPath
-            val defaultRight = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "apks").absolutePath
-            val effectiveStorageRoot = if (File(rawStorageRoot).exists()) rawStorageRoot else rootPath
-            val configuredHome = prefs.homePath.takeIf { it.isNotEmpty() && File(it).exists() }
-            val defaultStart = configuredHome ?: effectiveStorageRoot
-            val useSavedLeft = prefs.rememberLastPaths &&
-                prefs.lastLeftPath.isNotEmpty() &&
-                prefs.lastLeftPath != rootPath &&
-                File(prefs.lastLeftPath).exists()
-            val useSavedRight = prefs.rememberLastPaths &&
-                prefs.lastRightPath.isNotEmpty() &&
-                prefs.lastRightPath != rootPath &&
-                prefs.lastRightPath != defaultRight &&
-                File(prefs.lastRightPath).exists()
-            val leftStart = if (useSavedLeft) prefs.lastLeftPath else defaultStart
-            val rightStart = if (useSavedRight) prefs.lastRightPath else defaultStart
-
             val savedShowHidden = prefs.showHiddenFiles
             val savedSortMode = FileSortMode.entries.find { it.name == prefs.sortModeName } ?: FileSortMode.NAME_ASC
-            val (leftEntries, rightEntries) = withContext(Dispatchers.IO) {
-                val lDef = async { WorkspaceStorageEngine.listDirectory(leftStart, savedShowHidden) }
-                val rDef = async { WorkspaceStorageEngine.listDirectory(rightStart, savedShowHidden) }
-                lDef.await() to rDef.await()
+            val currentSnapshot = _uiState.value
+
+            val loaded = withContext(Dispatchers.IO) {
+                val perm = WorkspaceStorageEngine.hasAllFilesPermission(ctx)
+                val res = WorkspaceStorageEngine.initializeWorkspace(ctx, prefs.customWorkspaceDir)
+                val rootPath = res.rootPath
+                val defaultRight = WorkspaceStorageEngine.getSubfolder(prefs.customWorkspaceDir, "apks").absolutePath
+                val effectiveStorageRoot = if (File(rawStorageRoot).exists()) rawStorageRoot else rootPath
+                val configuredHome = prefs.homePath.takeIf { it.isNotEmpty() && File(it).exists() }
+                val defaultStart = configuredHome ?: effectiveStorageRoot
+                val useSavedLeft = prefs.rememberLastPaths &&
+                    prefs.lastLeftPath.isNotEmpty() &&
+                    prefs.lastLeftPath != rootPath &&
+                    File(prefs.lastLeftPath).exists()
+                val useSavedRight = prefs.rememberLastPaths &&
+                    prefs.lastRightPath.isNotEmpty() &&
+                    prefs.lastRightPath != rootPath &&
+                    prefs.lastRightPath != defaultRight &&
+                    File(prefs.lastRightPath).exists()
+                val leftStart = if (useSavedLeft) prefs.lastLeftPath else defaultStart
+                val rightStart = if (useSavedRight) prefs.lastRightPath else defaultStart
+
+                val reuseLeft = currentSnapshot.leftEntries.isNotEmpty() &&
+                    currentSnapshot.leftPath == leftStart &&
+                    currentSnapshot.showHiddenFiles == savedShowHidden
+                val reuseRight = currentSnapshot.rightEntries.isNotEmpty() &&
+                    currentSnapshot.rightPath == rightStart &&
+                    currentSnapshot.showHiddenFiles == savedShowHidden
+
+                val lEntries = if (reuseLeft) {
+                    currentSnapshot.leftEntries
+                } else {
+                    WorkspaceStorageEngine.listDirectory(leftStart, savedShowHidden)
+                }
+                val rEntries = when {
+                    reuseRight -> currentSnapshot.rightEntries
+                    rightStart == leftStart -> lEntries
+                    else -> WorkspaceStorageEngine.listDirectory(rightStart, savedShowHidden)
+                }
+                BootstrapLoadResult(
+                    hasStorage = perm,
+                    initRes = res,
+                    leftStart = leftStart,
+                    rightStart = rightStart,
+                    leftEntries = lEntries,
+                    rightEntries = rEntries
+                )
             }
 
             _uiState.update {
                 it.copy(
-                    hasAllFilesAccess = hasStorage,
-                    workspaceInitResult = initRes,
-                    leftPath = leftStart,
-                    rightPath = rightStart,
-                    leftEntries = leftEntries,
-                    rightEntries = rightEntries,
+                    hasAllFilesAccess = loaded.hasStorage,
+                    workspaceInitResult = loaded.initRes,
+                    leftPath = loaded.leftStart,
+                    rightPath = loaded.rightStart,
+                    leftEntries = loaded.leftEntries,
+                    rightEntries = loaded.rightEntries,
                     showHiddenFiles = savedShowHidden,
                     sortMode = savedSortMode,
-                    taskState = if (initRes.success) TaskVisualState.IDLE else TaskVisualState.WARNING_FAIL,
-                    statusBannerText = initRes.message
+                    taskState = if (loaded.initRes.success) TaskVisualState.IDLE else TaskVisualState.WARNING_FAIL,
+                    statusBannerText = loaded.initRes.message
                 )
             }
             apkSplitSuite.refreshKeyProfiles()
@@ -1749,4 +1772,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         cancelRecursiveSearch()
         tkTools.release()
     }
+
+    private data class BootstrapLoadResult(
+        val hasStorage: Boolean,
+        val initRes: WorkspaceStorageEngine.WorkspaceInitResult,
+        val leftStart: String,
+        val rightStart: String,
+        val leftEntries: List<WorkspaceStorageEngine.FileEntry>,
+        val rightEntries: List<WorkspaceStorageEngine.FileEntry>
+    )
 }

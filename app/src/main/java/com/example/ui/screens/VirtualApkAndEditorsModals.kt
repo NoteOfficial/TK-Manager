@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FilterList
@@ -116,6 +117,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.example.core.ApkSignerEngine
 import com.example.core.SmaliDexEngine
+import com.example.core.SmaliToJavaDecompiler
 import com.example.ui.components.ApkFileBadgeIcon
 import com.example.ui.components.ApkIconLoader
 import com.example.ui.components.MtDexIcon
@@ -133,6 +135,8 @@ import com.example.viewmodel.DexEditorTab
 import com.example.viewmodel.DexOpenMode
 import com.example.viewmodel.PendingDexApkUpdate
 import com.example.viewmodel.VirtualApkState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -608,6 +612,7 @@ fun DexEditorPlusModal(
     var activeMemberMenuSymbol by remember { mutableStateOf<SmaliNavSymbol?>(null) }
     var showSmaliInlineSearch by remember { mutableStateOf(false) }
     var smaliSearchQuery by remember { mutableStateOf("") }
+    var javaPreviewSource by remember { mutableStateOf<String?>(null) }
     var smaliSoftWrap by remember { mutableStateOf(false) }
     var smaliReadOnly by remember { mutableStateOf(false) }
     var smaliShowJumpDialog by remember { mutableStateOf(false) }
@@ -894,6 +899,18 @@ fun DexEditorPlusModal(
                                     DropdownMenuItem(text = { Text("Soft wrap: ${if (smaliSoftWrap) "ON" else "OFF"}", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; smaliSoftWrap = !smaliSoftWrap })
                                     DropdownMenuItem(text = { Text("Read-only mode: ${if (smaliReadOnly) "ON" else "OFF"}", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; smaliReadOnly = !smaliReadOnly })
                                     DropdownMenuItem(text = { Text("Copy Smali", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; clipboard.setText(AnnotatedString(activeSmaliTab.smaliContent)) })
+                                    DropdownMenuItem(
+                                        text = { Text("Decompile → Java", color = extras.primaryGlow, fontWeight = FontWeight.SemiBold) },
+                                        onClick = {
+                                            showSmaliOverflowMenu = false
+                                            val smaliText = activeSmaliTab.smaliContent
+                                            smaliScope.launch {
+                                                javaPreviewSource = withContext(Dispatchers.Default) {
+                                                    SmaliToJavaDecompiler.decompile(smaliText)
+                                                }
+                                            }
+                                        }
+                                    )
                                     DropdownMenuItem(text = { Text("Preferences", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; onOpenPreferences() })
                                     DropdownMenuItem(text = { Text("Close", color = extras.textPrimary) }, onClick = { showSmaliOverflowMenu = false; onCloseSmaliTab(state.activeSmaliIndex) })
                                 }
@@ -1784,6 +1801,52 @@ fun DexEditorPlusModal(
             onOpenPreferences = onOpenPreferences,
             onDismiss = { showSmaliNavPopup = false }
         )
+    }
+
+    javaPreviewSource?.let { javaCode ->
+        Dialog(onDismissRequest = { javaPreviewSource = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            BackHandler { javaPreviewSource = null }
+            Surface(color = extras.background, modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .background(extras.surface)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { javaPreviewSource = null }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = extras.textPrimary)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Java Preview", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = extras.textPrimary)
+                            Text("Structural Decompiled Preview (Smali → Java)", fontSize = 10.5.sp, color = extras.textMuted)
+                        }
+                        IconButton(onClick = { clipboard.setText(AnnotatedString(javaCode)) }) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Java", tint = extras.primaryGlow)
+                        }
+                    }
+                    HorizontalDivider(color = extras.border.copy(alpha = 0.5f))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .horizontalScroll(rememberScrollState())
+                            .padding(14.dp)
+                    ) {
+                        Text(
+                            text = javaCode,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = extras.textPrimary
+                        )
+                    }
+                }
+            }
+        }
     }
 
     activeMemberMenuSymbol?.let { sym ->

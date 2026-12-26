@@ -987,4 +987,74 @@ public final class ZipArchiveEngine {
             return new WorkspaceStorageEngine.OperationResult(false, "", "Rename entry failed: " + e.getMessage(), 0, 0L);
         }
     }
+
+    public static final class IntegrityReport {
+        public final boolean valid;
+        public final int totalEntries;
+        public final int checkedFiles;
+        public final long totalBytesRead;
+        public final List<String> corruptedEntries;
+        public final String summary;
+
+        public IntegrityReport(
+                boolean valid,
+                int totalEntries,
+                int checkedFiles,
+                long totalBytesRead,
+                List<String> corruptedEntries,
+                String summary
+        ) {
+            this.valid = valid;
+            this.totalEntries = totalEntries;
+            this.checkedFiles = checkedFiles;
+            this.totalBytesRead = totalBytesRead;
+            this.corruptedEntries = corruptedEntries;
+            this.summary = summary;
+        }
+    }
+
+    public static IntegrityReport testArchiveIntegrity(String archivePath) {
+        File archive = new File(archivePath);
+        if (!archive.exists() || !archive.isFile()) {
+            return new IntegrityReport(false, 0, 0, 0L, Collections.emptyList(), "Archive file not found.");
+        }
+        List<String> bad = new ArrayList<>();
+        int total = 0;
+        int checked = 0;
+        long totalBytes = 0L;
+        byte[] buf = new byte[65536];
+        try (ZipFile zf = new ZipFile(archive)) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry entry = en.nextElement();
+                total++;
+                if (entry.isDirectory()) continue;
+                checked++;
+                try (InputStream is = new BufferedInputStream(zf.getInputStream(entry), 65536)) {
+                    CRC32 crc = new CRC32();
+                    long entryBytes = 0L;
+                    int r;
+                    while ((r = is.read(buf)) != -1) {
+                        crc.update(buf, 0, r);
+                        entryBytes += r;
+                    }
+                    totalBytes += entryBytes;
+                    if (entry.getCrc() >= 0L && crc.getValue() != entry.getCrc()) {
+                        bad.add(entry.getName() + " (CRC mismatch)");
+                    } else if (entry.getSize() >= 0L && entryBytes != entry.getSize()) {
+                        bad.add(entry.getName() + " (size mismatch)");
+                    }
+                } catch (Exception ex) {
+                    bad.add(entry.getName() + " (" + ex.getMessage() + ")");
+                }
+            }
+            boolean ok = bad.isEmpty();
+            String msg = ok
+                    ? "OK: " + checked + " files verified (" + total + " entries, " + totalBytes + " bytes read). No corruption detected."
+                    : "Found " + bad.size() + " corrupted entry(ies) out of " + checked + " files checked.";
+            return new IntegrityReport(ok, total, checked, totalBytes, bad, msg);
+        } catch (Exception e) {
+            return new IntegrityReport(false, total, checked, totalBytes, bad, "Archive unreadable: " + e.getMessage());
+        }
+    }
 }

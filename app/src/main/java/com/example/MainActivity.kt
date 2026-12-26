@@ -45,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderCopy
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.FolderCopy
@@ -130,6 +131,7 @@ import com.example.ui.screens.PendingDexApkUpdateDialog
 import com.example.ui.screens.PreferencesModal
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.TkDrawerSheetContent
+import com.example.ui.screens.TkFontPreviewModal
 import com.example.ui.screens.TkManagerScreen
 import com.example.ui.screens.TkSidebarToolModal
 import com.example.ui.screens.VirtualApkBrowserModal
@@ -174,6 +176,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.onHostResume()
     }
+
+    internal fun applyScreenSecure(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
 }
 
 @Composable
@@ -200,6 +210,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
     var dexDiffPair by remember { mutableStateOf<Pair<String, String>?>(null) }
     var quickTransferInitialFile by remember { mutableStateOf<String?>(null) }
     var activeSoPath by remember { mutableStateOf<String?>(null) }
+    var fontPreviewPath by remember { mutableStateOf<String?>(null) }
     var exportListTarget by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
     val extrasForSync = LocalNeonExtras.current
@@ -316,6 +327,14 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
         prefs.themeMode
     }
 
+    val isPinActive = remember { com.example.security.AppLockGuard.isPinEnabled(context) }
+    var pinUnlocked by rememberSaveable {
+        mutableStateOf(!isPinActive)
+    }
+    LaunchedEffect(prefs.screenSecureEnabled) {
+        (context as? MainActivity)?.applyScreenSecure(prefs.screenSecureEnabled)
+    }
+
     ApkSplitTheme(
         themeMode = effectiveThemeMode,
         highlightIntensity = prefs.highlightIntensity,
@@ -324,6 +343,70 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
         animationMode = prefs.animationMode
     ) {
         val extras = LocalNeonExtras.current
+
+        if (!pinUnlocked && isPinActive) {
+            var pinInput by remember { mutableStateOf("") }
+            var lockError by remember { mutableStateOf<String?>(null) }
+            Surface(
+                color = extras.background,
+                modifier = Modifier.fillMaxSize().statusBarsPadding()
+            ) {
+                Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = "App Locked",
+                            tint = extras.primaryGlow,
+                            modifier = Modifier.height(48.dp)
+                        )
+                        Text(
+                            text = "ApkSplit dev Locked",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = extras.textPrimary
+                        )
+                        Text(
+                            text = "Enter your PIN to unlock the workspace.",
+                            fontSize = 12.5.sp,
+                            color = extras.textMuted
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = pinInput,
+                            onValueChange = { if (it.length <= 12) pinInput = it.filter(Char::isDigit) },
+                            label = { Text("PIN") },
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("app_lock_pin_input")
+                        )
+                        if (lockError != null) {
+                            Text(lockError.orEmpty(), fontSize = 12.sp, color = extras.warningGlow)
+                        }
+                        Button(
+                            onClick = {
+                                val res = com.example.security.AppLockGuard.verifyPin(context, pinInput)
+                                if (res.unlocked) {
+                                    pinUnlocked = true
+                                    pinInput = ""
+                                    lockError = null
+                                } else {
+                                    lockError = res.message
+                                    pinInput = ""
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("app_lock_unlock_btn")
+                        ) {
+                            Text("Unlock", color = extras.background, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            return@ApkSplitTheme
+        }
 
         androidx.activity.compose.BackHandler(enabled = uiState.selectedBottomTab != 0) {
             viewModel.selectBottomTab(0)
@@ -596,6 +679,7 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                             viewModel.tkTools.extractVirtualEntryToTemp(apkPath, entryName) { tempPath ->
                                 when (kind) {
                                     "SO" -> activeSoPath = tempPath
+                                    "FONT" -> fontPreviewPath = tempPath
                                     "IMAGE" -> imageViewerPath = tempPath
                                     "AUDIO" -> musicPlayerPath = tempPath
                                     "SQLITE" -> activeSqlitePath = tempPath
@@ -1008,6 +1092,13 @@ fun ApkSplitRootApp(viewModel: MainViewModel) {
                 createBackup = prefs.createBakBackup,
                 onStatusNotice = { msg -> viewModel.postNotice("SO Editor", msg) },
                 onDismiss = { activeSoPath = null }
+            )
+        }
+
+        fontPreviewPath?.let { fPath ->
+            TkFontPreviewModal(
+                fontPath = fPath,
+                onDismiss = { fontPreviewPath = null }
             )
         }
 

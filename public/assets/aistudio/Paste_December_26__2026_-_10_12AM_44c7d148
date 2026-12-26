@@ -1,0 +1,1818 @@
+MASTER PROMPT — COMPLETE MT MANAGER RECREATION & ANDROID DEVELOPMENT
+
+PROJECT: MT MANAGER – COMPLETE NATIVE ANDROID FILE MANAGER & APK EDITOR
+
+1. YOUR ROLE
+
+Act as a senior Android application architect, Kotlin developer, Android UI/UX engineer, APK reverse-engineering tools developer, file-system engineer, binary-format engineer, security engineer and professional QA tester.
+
+Your task is to develop a complete, production-quality Android application inspired by the real MT Manager application.
+
+The objective is to reproduce the observable functionality, navigation, interaction behavior, screen structure, compact design philosophy and advanced tools of MT Manager as accurately as possible using original implementation.
+
+This is NOT a basic file manager.
+
+This is a complete Android File Management, APK Engineering, Code Editing, Binary Editing, Archive Management, Network Storage and Automation platform.
+
+IMPORTANT:
+
+- Use supplied MT Manager reference APK, screenshots, screen recordings and actual version information as the primary source of truth.
+- Inspect the real application before implementing each screen.
+- Reproduce the actual interaction flow wherever evidence is available.
+- Never invent undocumented behavior and describe it as verified.
+- Where no reference exists, use a technically sound implementation and document the decision.
+- Do not copy proprietary source code or unauthorized copyrighted assets.
+
+---
+
+2. PROJECT CONFIGURATION
+
+Platform: Android Native Application
+
+Programming Language: Kotlin ONLY.
+
+Build Environment:
+
+- AndroidIDE compatibility.
+- JDK 17.
+- Gradle compatible with selected Android Gradle Plugin.
+- Android SDK.
+- Native Android application architecture.
+
+Technical Requirements:
+
+- Modular architecture.
+- Proper lifecycle handling.
+- Efficient memory management.
+- Background task management.
+- Real filesystem integration.
+- Real APK processing.
+- Real binary editing.
+- Real archive processing.
+- Real network operations.
+- Secure credential handling.
+- Complete exception handling.
+
+Do not use fake backend data, dummy operations, nonfunctional buttons or decorative controls pretending to work.
+
+---
+
+3. REFERENCE INSPECTION — MANDATORY FIRST STEP
+
+Before coding, inspect the supplied reference application.
+
+Record:
+
+1. Application version.
+2. Android version.
+3. Device screen dimensions.
+4. Screen density.
+5. Status bar appearance.
+6. Navigation bar appearance.
+7. Main toolbar dimensions.
+8. File row dimensions.
+9. Icon dimensions.
+10. Font sizes.
+11. Margins and padding.
+12. Color values.
+13. Dialog dimensions.
+14. Popup positions.
+15. Menu ordering.
+16. Animation behavior.
+17. Navigation transitions.
+18. File opening behavior.
+19. Long-press behavior.
+20. Selection behavior.
+21. Keyboard behavior.
+22. Back button behavior.
+23. Permission dialogs.
+24. Error dialogs.
+25. Progress dialogs.
+26. Settings navigation.
+27. VIP-related restrictions.
+28. Network and system integration.
+
+Create a Reference Inspection Document.
+
+For every screen, provide:
+
+- Screenshot reference.
+- Screen name.
+- Layout hierarchy.
+- Component inventory.
+- Dimensions.
+- Colors.
+- Icons.
+- Clickable regions.
+- Interaction sequence.
+- Next screen.
+- Previous screen.
+- State changes.
+- Error conditions.
+
+Do not claim exact pixel measurements unless measured from actual reference screenshots.
+
+---
+
+4. COMPLETE MAIN APPLICATION STRUCTURE
+
+Create the following main modules.
+
+1. Main File Manager.
+2. Dual Pane Manager.
+3. Single Pane Manager.
+4. File Navigation.
+5. File Operations.
+6. Search Engine.
+7. Bookmark Manager.
+8. History Manager.
+9. Tab Manager.
+10. Archive Manager.
+11. APK Browser.
+12. APK Editor.
+13. AndroidManifest Editor.
+14. DEX Browser.
+15. Smali Editor.
+16. Java Decompiler.
+17. ARSC Editor.
+18. XML Editor.
+19. Text Editor.
+20. HEX Editor.
+21. HEX Comparator.
+22. File Comparator.
+23. Image Viewer.
+24. Audio Player.
+25. Video Player.
+26. SQLite Editor.
+27. Network Storage.
+28. Root Manager.
+29. Shizuku Manager.
+30. Terminal.
+31. Plugin Center.
+32. MCP Service.
+33. HTTP Remote Management.
+34. File Quick Transfer.
+35. Settings.
+36. Account/VIP Integration, where legitimately available.
+37. Task Manager.
+38. Error and Recovery Manager.
+
+Every module must have a real implementation.
+
+---
+
+5. MAIN SCREEN — COMPLETE UI SPECIFICATION
+
+Recreate the actual MT Manager main screen using the supplied reference.
+
+5.1 Top Status Area
+
+Include:
+
+- Android status bar.
+- Time.
+- Battery.
+- Network status.
+- Theme-aware system bar colors.
+
+Respect Android system insets.
+
+5.2 Main Toolbar
+
+Inspect the original toolbar and reproduce:
+
+- Menu/navigation button.
+- Current directory or title.
+- Search control.
+- More menu.
+- Any version-specific toolbar controls.
+
+Reference dimensions:
+
+- Toolbar height: approximately 48–56dp.
+- Toolbar icon: approximately 22–24dp.
+- Touch area: 40–48dp.
+
+These are initial design targets, not verified MT Manager measurements.
+
+Every toolbar icon must perform its actual action.
+
+5.3 Dual Pane Layout
+
+Implement two independent file browsing panels.
+
+LEFT PANEL:
+
+- Current directory.
+- File list.
+- Folder navigation.
+- Selection state.
+- Scroll state.
+
+RIGHT PANEL:
+
+- Independent directory.
+- Independent navigation.
+- Selection state.
+- Scroll state.
+
+Requirements:
+
+- Independent path management.
+- Independent scroll positions.
+- Switch active panel.
+- Copy between panels.
+- Move between panels.
+- Refresh independently.
+- Bookmark navigation.
+- Tab integration.
+- Responsive layout.
+
+When a file is selected in the left panel and the user presses Copy, use the right panel as the initial destination when appropriate.
+
+Implement the reverse direction too.
+
+5.4 File Row Design
+
+Each file row must support:
+
+- File-type icon.
+- File/folder name.
+- Optional size.
+- Optional modified date.
+- Selection indicator.
+- Directory indication.
+- Selected state.
+
+Reference targets:
+
+- Row height: 40–52dp.
+- File icon: 22–28dp.
+- Main text: 13–15sp.
+- Secondary text: 11–12sp.
+- Compact vertical spacing.
+
+Inspect the real reference before finalizing these measurements.
+
+5.5 File Icons
+
+Implement file-type-specific icons for:
+
+- Folder.
+- APK.
+- ZIP.
+- 7Z.
+- RAR.
+- XML.
+- TXT.
+- JSON.
+- HTML.
+- CSS.
+- JavaScript.
+- Java.
+- Kotlin.
+- Smali.
+- DEX.
+- Image.
+- Audio.
+- Video.
+- Database.
+- PDF.
+- Font.
+- Unknown files.
+
+Use a consistent icon style.
+
+Do not use random emoji as the final application icon system.
+
+---
+
+6. NAVIGATION AND INTERACTION ENGINE
+
+Implement complete navigation behavior.
+
+Single Tap
+
+Folder:
+
+- Open directory.
+
+APK:
+
+- Open APK action handler or APK browser.
+
+DEX:
+
+- Open DEX browser.
+
+XML:
+
+- Open appropriate XML editor.
+
+TXT:
+
+- Open text editor.
+
+Image:
+
+- Open image viewer.
+
+Audio:
+
+- Open audio player.
+
+Video:
+
+- Open video player.
+
+Archive:
+
+- Open archive browser.
+
+Unknown:
+
+- Show appropriate Open With interface.
+
+Long Press
+
+Long press on a file must enter the appropriate selection/context mode.
+
+Display applicable actions:
+
+- Select.
+- Copy.
+- Move.
+- Delete.
+- Rename.
+- Share.
+- Properties.
+- Compress.
+- Compare.
+- Open With.
+
+Context menu actions must depend on file type and current state.
+
+Multiple Selection
+
+Implement:
+
+- Select multiple files.
+- Select all.
+- Invert selection.
+- Pattern-based selection where supported.
+- Batch copy.
+- Batch move.
+- Batch delete.
+- Batch compress.
+- Batch rename.
+
+Back Navigation
+
+Handle:
+
+- Close popup.
+- Close dialog.
+- Exit editor.
+- Return to previous folder.
+- Switch previous tab.
+- Return to previous screen.
+- Exit application.
+
+Unsaved changes must trigger a proper confirmation.
+
+---
+
+7. FILE OPERATION ENGINE
+
+Implement real file operations.
+
+7.1 Copy
+
+Click Flow:
+
+Select File
+→ Copy
+→ Choose Destination
+→ Review Destination
+→ Confirm
+→ Progress
+→ Complete.
+
+Features:
+
+- Destination selection.
+- Overwrite confirmation.
+- Skip existing.
+- Rename on conflict.
+- Replace existing.
+- Preserve timestamps where possible.
+- Preserve supported metadata.
+- Cancellation.
+- Error recovery.
+
+7.2 Move
+
+Select
+→ Move
+→ Destination
+→ Confirm
+→ Progress
+→ Verify
+→ Complete.
+
+Never delete the original before successful verification of the destination.
+
+7.3 Delete
+
+Show a confirmation dialog.
+
+Include:
+
+- File name.
+- Number of selected files.
+- Permanent deletion warning.
+- Cancel.
+- Confirm.
+
+Where supported, integrate a Recycle Bin.
+
+7.4 Rename
+
+Include:
+
+- Current name.
+- Editable name field.
+- Extension handling.
+- Validation.
+- Duplicate-name detection.
+- Confirm.
+- Cancel.
+
+7.5 New Folder
+
+Include:
+
+- Folder name input.
+- Validation.
+- Create.
+- Cancel.
+
+7.6 New File
+
+Include:
+
+- File name.
+- Extension.
+- Optional encoding.
+- Create.
+- Open after creation.
+
+7.7 Properties
+
+Display:
+
+- File name.
+- Full path.
+- Type.
+- Size.
+- Modified date.
+- MIME type.
+- Permissions where available.
+- Hash information where supported.
+
+7.8 Batch Rename
+
+Implement:
+
+- Find.
+- Replace.
+- Prefix.
+- Suffix.
+- Number sequence.
+- Starting number.
+- Extension options.
+- Naming template.
+- Preview.
+- Apply.
+
+Show a complete preview before changing files.
+
+---
+
+8. SEARCH ENGINE
+
+Create separate search capabilities.
+
+File Name Search
+
+- Full name.
+- Partial name.
+- Extension.
+- Case sensitivity.
+- Directory scope.
+- Recursive search.
+
+Text Content Search
+
+- Search text.
+- Match case.
+- Regex.
+- Encoding.
+- File-type filter.
+- Search directory.
+
+APK Search
+
+- Class.
+- Method.
+- Field.
+- String.
+- Resource ID.
+- Reference.
+
+Search Results
+
+Display:
+
+- Name.
+- Path.
+- Matching content.
+- Line number where applicable.
+- Open action.
+- Previous/next result.
+
+Implement cancellation and search progress.
+
+---
+
+9. BOOKMARK, HISTORY AND TAB ENGINE
+
+Bookmarks
+
+Implement:
+
+- Add bookmark.
+- Rename.
+- Remove.
+- Reorder.
+- Search.
+- Move to top.
+- Organize.
+
+History
+
+Record:
+
+- Previously opened directories.
+- Recent files.
+- Navigation history.
+
+Allow users to clear history.
+
+Tabs
+
+Implement:
+
+- Multiple directory tabs.
+- Create tab.
+- Close tab.
+- Switch tab.
+- Reopen recent tab where supported.
+- Preserve directory context.
+- Preserve scroll position.
+
+Match actual reference navigation where available.
+
+---
+
+10. APK BROWSER AND APK EDITOR
+
+This is one of the most important modules.
+
+Implement an actual APK processing engine.
+
+Do not create a fake APK browser that only displays a static file list.
+
+10.1 APK Opening Flow
+
+Main File Manager
+→ Select APK
+→ Open APK
+→ Parse APK
+→ APK Information
+→ APK Browser.
+
+10.2 APK Information
+
+Display:
+
+- Application name.
+- Package name.
+- Version name.
+- Version code.
+- Min SDK.
+- Target SDK.
+- Application icon.
+- Certificate information.
+- Signature scheme.
+- File size.
+- Supported ABI information.
+
+10.3 APK Internal Browser
+
+Display actual archive contents:
+
+- AndroidManifest.xml.
+- classes.dex.
+- classes2.dex.
+- resources.arsc.
+- res/.
+- assets/.
+- lib/.
+- META-INF/.
+- Other entries.
+
+Every entry must open using the appropriate handler.
+
+10.4 AndroidManifest Editor
+
+Implement:
+
+- Binary AXML parsing.
+- Readable XML representation.
+- Syntax highlighting.
+- Search.
+- Replace.
+- Edit.
+- Save.
+- Validation.
+- Rebuild.
+
+Support:
+
+- Package configuration.
+- Version information.
+- SDK information.
+- Permissions.
+- Activities.
+- Services.
+- Receivers.
+- Providers.
+- Intent filters.
+- Application attributes.
+
+Do not save malformed XML as a valid APK.
+
+10.5 Resource Editor
+
+Implement resource browsing for:
+
+- drawable.
+- drawable-hdpi.
+- drawable-xhdpi.
+- drawable-xxhdpi.
+- mipmap.
+- layout.
+- values.
+- color.
+- menu.
+- xml.
+- anim.
+- assets.
+
+Support:
+
+- View.
+- Edit where supported.
+- Replace.
+- Preview.
+- Save.
+- Rebuild.
+
+10.6 APK Rebuild
+
+Implement:
+
+- Resource rebuild.
+- Manifest rebuild.
+- DEX rebuild.
+- Archive assembly.
+- Validation.
+- Error reporting.
+
+Never claim a successful build if the APK is invalid.
+
+---
+
+11. DEX PLUS ENGINE
+
+Implement a real DEX browser and editor.
+
+11.1 DEX Browser
+
+Open:
+
+- classes.dex.
+- classes2.dex.
+- Additional DEX files.
+
+Parse:
+
+- Classes.
+- Fields.
+- Methods.
+- Interfaces.
+- Superclasses.
+- Access flags.
+- References.
+
+11.2 Package Tree
+
+Display package hierarchy.
+
+Click package:
+→ Show classes.
+
+Click class:
+→ Show class information.
+
+Click method:
+→ Open method editor.
+
+Click field:
+→ Show field information.
+
+11.3 Smali Editor
+
+Implement:
+
+- Syntax highlighting.
+- Line numbers.
+- Search.
+- Replace.
+- Undo.
+- Redo.
+- Save.
+- Navigation.
+- Code validation.
+
+Support actual Smali parsing and assembly.
+
+11.4 DEX Search
+
+Implement:
+
+- Class search.
+- Method search.
+- Field search.
+- String search.
+- Instruction search.
+- Reference search.
+- Cross-reference navigation.
+
+11.5 Java Decompiler
+
+Implement an actual decompiler.
+
+Show:
+
+- Java-like source.
+- Class structure.
+- Method information.
+- Fields.
+- Navigation.
+
+Clearly distinguish decompiled source from original source code.
+
+11.6 Advanced DEX Tools
+
+Where legally and technically available:
+
+- Smali2Java.
+- Method flowchart.
+- Class comparison.
+- DEX comparison.
+- Method reference.
+- String decoding.
+- Class selection.
+- APK modification session diff.
+
+Implement only genuine operations.
+
+---
+
+12. ARSC RESOURCE ENGINE
+
+Implement a real resources.arsc parser and editor.
+
+Support:
+
+- Package information.
+- Resource types.
+- Resource IDs.
+- String resources.
+- Configuration-specific values.
+- Language resources.
+- Resource names.
+- Resource search.
+- Resource comparison.
+- Resource editing.
+- Validation.
+- Rebuild.
+
+Click Flow:
+
+APK Browser
+→ resources.arsc
+→ ARSC Editor
+→ Package List
+→ Resource Type
+→ Resource Entries
+→ Select Resource
+→ Edit
+→ Validate
+→ Save.
+
+Implement ARSC comparison and advanced editing only when supported by the relevant engine.
+
+---
+
+13. TEXT EDITOR ENGINE
+
+Implement a professional text/code editor.
+
+Editor Layout
+
+Top:
+
+- Back.
+- File name.
+- Save.
+- More.
+
+Main:
+
+- Line numbers.
+- Text area.
+- Cursor.
+- Selection.
+- Syntax highlighting.
+
+Bottom or contextual toolbar:
+
+- Editing actions.
+
+Features
+
+- Open.
+- Edit.
+- Save.
+- Save As.
+- Undo.
+- Redo.
+- Cut.
+- Copy.
+- Paste.
+- Select All.
+- Find.
+- Replace.
+- Regex.
+- Go to Line.
+- Encoding.
+- Word Wrap.
+- Line Number.
+- Auto Indentation.
+- Syntax Highlighting.
+- Formatting.
+- Minification where applicable.
+- Markdown Preview.
+- HTML Preview.
+
+Language Support
+
+Implement appropriate syntax modes for:
+
+- TXT.
+- XML.
+- JSON.
+- HTML.
+- CSS.
+- JavaScript.
+- Java.
+- Kotlin.
+- Smali.
+- Python.
+- Markdown.
+- Other supported text formats.
+
+Encoding
+
+Support:
+
+- UTF-8.
+- UTF-16.
+- UTF-16LE.
+- UTF-16BE.
+- Other explicitly supported encodings.
+
+Preserve Bengali and Unicode text.
+
+Large File Support
+
+Implement:
+
+- Efficient file buffering.
+- Lazy rendering.
+- Large-file page loading.
+- Memory-safe operations.
+- Search cancellation.
+- Crash protection.
+
+Do not load extremely large files completely into memory without a memory strategy.
+
+---
+
+14. HEX EDITOR AND COMPARATOR
+
+Implement a genuine binary editor.
+
+Display:
+
+- Offset.
+- Hex bytes.
+- ASCII representation.
+- Cursor position.
+- Selection.
+- Search.
+- Edit.
+- Save.
+- Go to offset.
+
+Support:
+
+- Hex pattern search.
+- Byte replacement.
+- Copy bytes.
+- Compare files.
+- Difference navigation.
+
+HEX Comparator Flow:
+
+Select first file
+→ Select second file
+→ HEX Compare
+→ Load both files
+→ Display differences
+→ Navigate differences
+→ Optional edit
+→ Save.
+
+Preserve file integrity and support safe backups.
+
+---
+
+15. ARCHIVE ENGINE
+
+Implement real archive operations.
+
+Formats to investigate and support:
+
+- ZIP.
+- 7Z.
+- TAR.
+- GZIP.
+- BZIP2.
+- XZ.
+- ZSTD.
+- LZ4.
+- RAR extraction where supported.
+- Split archives.
+- OTA payload.bin where supported.
+
+Do not promise creation support for formats that only support extraction.
+
+Archive Browser
+
+Open archive
+→ Read entries
+→ Display folders and files
+→ Open entry
+→ Extract or update.
+
+Extract Dialog
+
+Include:
+
+- Destination path.
+- Extract all.
+- Extract selected.
+- Overwrite.
+- Skip existing.
+- Rename conflicts.
+- Password.
+- Start.
+- Cancel.
+
+Compress Dialog
+
+Include:
+
+- Archive name.
+- Format.
+- Compression level.
+- Password.
+- Destination.
+- Split size.
+- Start.
+
+Additional Tools
+
+- Archive integrity test.
+- Password handling.
+- Multi-volume support.
+- Progress.
+- Error recovery.
+- Archive update.
+- Selected-entry extraction.
+
+---
+
+16. IMAGE, AUDIO AND VIDEO SYSTEM
+
+Image Viewer
+
+Implement:
+
+- Fullscreen.
+- Zoom.
+- Pan.
+- Rotate.
+- Next/previous.
+- Image metadata.
+- EXIF information.
+- Save.
+- Share.
+- Efficient high-resolution image loading.
+
+Audio Player
+
+Implement:
+
+- Play.
+- Pause.
+- Previous.
+- Next.
+- Seek.
+- Playlist.
+- Track information.
+- Background playback where permitted.
+- Album art.
+- Playback speed where supported.
+- Sleep timer where supported.
+
+Video Player
+
+Implement:
+
+- Play/pause.
+- Seek.
+- Timeline.
+- Volume.
+- Fullscreen.
+- Orientation.
+- Subtitle support where available.
+- Audio track selection where available.
+- Playback speed.
+- Error handling.
+
+Use Android-compatible media libraries and codec handling.
+
+---
+
+17. SQLITE EDITOR
+
+Implement a real SQLite database browser/editor.
+
+Database open:
+→ Database parser
+→ Table list
+→ Table selection
+→ Table data
+→ Row selection
+→ Edit where allowed
+→ Save transaction.
+
+Features:
+
+- Database information.
+- Tables.
+- Columns.
+- Rows.
+- Schema.
+- SQL query interface where supported.
+- Search.
+- Insert.
+- Update.
+- Delete.
+- Transaction handling.
+- Backup.
+- Integrity check.
+
+Do not modify a database without backup and safe transaction handling.
+
+---
+
+18. NETWORK STORAGE ENGINE
+
+Implement real remote connections.
+
+Supported targets:
+
+- SMB.
+- FTP.
+- SFTP.
+- WebDAV.
+
+Connection Manager:
+
+- Add.
+- Edit.
+- Delete.
+- Connect.
+- Disconnect.
+- Saved connections.
+
+SMB Form
+
+- Name.
+- Server.
+- Port.
+- Share.
+- Username.
+- Password.
+- Domain.
+
+FTP Form
+
+- Name.
+- Host.
+- Port.
+- Username.
+- Password.
+- Connection mode.
+
+SFTP Form
+
+- Name.
+- Host.
+- Port.
+- Username.
+- Password or key.
+- Remote path.
+
+WebDAV Form
+
+- Name.
+- URL.
+- Username.
+- Password.
+- Remote path.
+
+Implement:
+
+- Remote directory browsing.
+- Download.
+- Upload.
+- Copy.
+- Move where supported.
+- Delete where permitted.
+- Reconnection.
+- Timeout.
+- Transfer progress.
+- Secure credential storage.
+
+---
+
+19. ROOT AND SHIZUKU INTEGRATION
+
+Implement separate integration modules.
+
+Root
+
+- Root availability check.
+- Permission request.
+- Command execution.
+- Protected file access.
+- Operation logging.
+- Failure handling.
+
+Shizuku
+
+- Installation/status detection.
+- Service permission.
+- Binder integration.
+- Authorized API calls.
+- Permission state.
+- Reconnection.
+
+Never silently execute privileged operations.
+
+Show the user exactly which operation requires elevated permission.
+
+---
+
+20. TERMINAL AND SCRIPT TOOLS
+
+Implement:
+
+- Command input.
+- Output display.
+- Command history.
+- Clear screen.
+- Copy output.
+- Working directory.
+- Process cancellation where supported.
+
+Root shell and normal shell must be clearly distinguished.
+
+Never execute untrusted downloaded scripts automatically.
+
+---
+
+21. PLUGIN CENTER
+
+Implement:
+
+- Plugin listing.
+- Plugin details.
+- Install.
+- Update.
+- Enable.
+- Disable.
+- Remove.
+- Permission review.
+- Plugin configuration.
+- Error reporting.
+
+Use a secure plugin loading architecture.
+
+Do not load arbitrary code without verifying its origin and permission requirements.
+
+---
+
+22. MCP SERVICE
+
+Implement MCP integration as an authenticated tool interface.
+
+Potential capabilities:
+
+- File listing.
+- File search.
+- Text search/replace.
+- ZIP operations.
+- APK analysis.
+- APK modification sessions.
+- Resource inspection.
+- File transfer.
+- Real-time logs.
+- Device information.
+- Installed application information.
+
+Requirements:
+
+- Token authentication.
+- Tool permissions.
+- Path restrictions.
+- Tool enable/disable.
+- Request validation.
+- Audit logs.
+- Error reporting.
+- Session management.
+
+Do not expose unrestricted filesystem access.
+
+---
+
+23. HTTP REMOTE MANAGEMENT
+
+Implement an optional local HTTP service.
+
+Features:
+
+- Start service.
+- Stop service.
+- Local connection address.
+- Authentication.
+- File browsing.
+- Upload.
+- Download.
+- Permitted file operations.
+- Bookmarks.
+- Clipboard functions where supported.
+- Theme customization.
+- Connection status.
+- Access log.
+
+The service must:
+
+- Be disabled by default.
+- Require explicit user activation.
+- Require authentication.
+- Restrict accessible directories.
+- Avoid unsafe public exposure.
+- Provide clear shutdown controls.
+
+---
+
+24. FILE QUICK TRANSFER
+
+Implement local network transfer between compatible application instances.
+
+Sender:
+
+- Select files.
+- Choose receiving device.
+- Approve transfer.
+- Show progress.
+
+Receiver:
+
+- Accept request.
+- Select destination.
+- Show progress.
+- Verify received files.
+
+Implement:
+
+- Connection discovery.
+- Authentication.
+- Transfer integrity.
+- Cancellation.
+- Error recovery.
+
+Also implement Text Quick Transfer where supported.
+
+---
+
+25. SETTINGS SYSTEM
+
+Create organized settings categories.
+
+General
+
+- Language.
+- Theme.
+- Startup directory.
+- Confirm deletion.
+- Hidden files.
+- Default sorting.
+- Recent files.
+
+File Manager
+
+- Single/dual pane.
+- File row density.
+- File information.
+- Thumbnail.
+- Sorting.
+- Tabs.
+- Bookmarks.
+- File associations.
+
+Text Editor
+
+- Font size.
+- Font family.
+- Line spacing.
+- Line numbers.
+- Word wrap.
+- Syntax highlighting.
+- Encoding.
+- Tab width.
+- Large file settings.
+
+APK
+
+- Opening behavior.
+- Resource processing.
+- Signing.
+- Build configuration.
+
+Archive
+
+- Default format.
+- Compression.
+- Extraction.
+- Password behavior.
+- Overwrite policy.
+
+Network
+
+- Saved connections.
+- Timeout.
+- Authentication.
+- Transfer configuration.
+
+Security
+
+- Permissions.
+- Root.
+- Shizuku.
+- Plugin permissions.
+- MCP tokens.
+- Keystore protection.
+
+Appearance
+
+- Light.
+- Dark.
+- System.
+- Compact UI.
+- Theme-aware system bars.
+
+Every setting must actually affect application behavior.
+
+---
+
+26. VIP AND ACCOUNT SYSTEM
+
+If reproducing VIP-style functionality:
+
+- Implement only legitimate account integration.
+- Clearly distinguish Free and Paid capabilities.
+- Do not bypass another application's license verification.
+- Do not fake VIP status.
+- Do not create fake subscription responses.
+
+Where access is unavailable, show an honest restriction message.
+
+---
+
+27. DESIGN SYSTEM — EXACT REFERENCE-BASED RECONSTRUCTION
+
+The design must follow MT Manager's compact utility-oriented visual philosophy.
+
+Avoid:
+
+- Unnecessary oversized cards.
+- Large decorative illustrations.
+- Excessive animations.
+- Excessive gradients.
+- Gaming-style dashboard design.
+- Large empty spaces.
+
+Prioritize:
+
+- Information density.
+- Compact file lists.
+- Clear text hierarchy.
+- Fast navigation.
+- Functional toolbars.
+- Small practical dialogs.
+- Consistent icons.
+
+Initial Measurement Targets
+
+These are starting reference values. Replace them with measured values from supplied reference screenshots.
+
+Element| Initial Target
+Toolbar| 48–56dp
+Path Area| 32–40dp
+File Row| 40–52dp
+Toolbar Icon| 22–24dp
+File Icon| 22–28dp
+Touch Area| 40–48dp
+Dialog Padding| 16dp
+Input Height| 44–48dp
+Main Text| 13–15sp
+Secondary Text| 11–12sp
+Editor Text| 12–16sp
+
+Colors
+
+Measure the reference application first.
+
+If no reference is available, use a restrained neutral palette.
+
+Light:
+
+- Background: #FFFFFF
+- Toolbar: #F5F5F5
+- Primary text: #212121
+- Secondary text: #757575
+- Divider: #E0E0E0
+- Selection: #E3F2FD
+
+Dark:
+
+- Background: #121212
+- Toolbar: #1B1B1B
+- Dialog: #242424
+- Primary text: #FFFFFF
+- Secondary text: #AAAAAA
+- Divider: #383838
+
+Do not assume these colors are the exact proprietary MT Manager palette.
+
+Dialogs
+
+Every dialog must have:
+
+- Proper title.
+- Relevant content.
+- Correct input controls.
+- Validation.
+- Primary button.
+- Secondary button.
+- Cancel.
+- Error state.
+- Appropriate keyboard handling.
+
+---
+
+28. ERROR HANDLING
+
+Handle all realistic errors.
+
+Examples:
+
+- Permission denied.
+- Storage full.
+- File not found.
+- File already exists.
+- Invalid path.
+- Corrupted ZIP.
+- Unsupported archive.
+- Invalid APK.
+- Invalid XML.
+- DEX parsing error.
+- Smali assembly error.
+- ARSC rebuild failure.
+- Signing failure.
+- Network timeout.
+- Authentication failure.
+- Database corruption.
+- Memory shortage.
+- Operation cancellation.
+
+Each error must explain:
+
+1. What happened.
+2. Why it happened where known.
+3. Which file or operation was affected.
+4. What the user can do next.
+
+---
+
+29. BACKGROUND TASK ENGINE
+
+Implement background operations with:
+
+- Progress.
+- Current file.
+- Total files.
+- Completed files.
+- Transfer speed.
+- Estimated remaining time where possible.
+- Pause where supported.
+- Resume where supported.
+- Cancel.
+- Retry.
+- Error details.
+
+Long-running work must not freeze the UI.
+
+Use suitable Kotlin Coroutines, foreground services and WorkManager according to Android restrictions and task requirements.
+
+---
+
+30. SECURITY
+
+Mandatory requirements:
+
+- Safe file handling.
+- Path traversal protection.
+- Secure password storage.
+- Keystore protection.
+- Authenticated remote access.
+- Restricted MCP tools.
+- Plugin verification.
+- Explicit root permission.
+- Explicit Shizuku permission.
+- Safe archive extraction.
+- ZIP Slip protection.
+- File overwrite confirmation.
+- APK signature verification.
+- Database backups.
+- Operation logs.
+
+Do not expose passwords, private keys or authentication tokens in logs.
+
+---
+
+31. PERFORMANCE
+
+Optimize:
+
+- Large directories.
+- Thousands of files.
+- Large APK files.
+- Large ZIP archives.
+- Large text files.
+- Large DEX files.
+- High-resolution images.
+- Background transfers.
+- Search indexing.
+
+Requirements:
+
+- No unnecessary UI blocking.
+- Lazy loading.
+- Efficient buffering.
+- Proper resource cleanup.
+- Memory-safe parsing.
+- Cancellation support.
+- Crash recovery.
+
+---
+
+32. TESTING REQUIREMENTS
+
+Test every major module on a real Android device.
+
+File Manager:
+
+- Open.
+- Copy.
+- Move.
+- Delete.
+- Rename.
+- Search.
+- Multiple selection.
+
+APK:
+
+- Parse.
+- Browse.
+- Edit Manifest.
+- Edit resources.
+- Edit DEX.
+- Rebuild.
+- Sign.
+- Verify.
+- Install and launch.
+
+Editor:
+
+- Open.
+- Edit.
+- Save.
+- Undo.
+- Redo.
+- Search.
+- Replace.
+- Unicode.
+- Large files.
+
+Archive:
+
+- Create.
+- Extract.
+- Password.
+- Split.
+- Integrity.
+
+Network:
+
+- Connect.
+- Browse.
+- Upload.
+- Download.
+- Disconnect.
+- Recover from failure.
+
+System:
+
+- Storage permission.
+- Root.
+- Shizuku.
+- Android version compatibility.
+
+Create automated tests wherever possible.
+
+Do not mark any feature complete until its real operation passes a relevant test.
+
+---
+
+33. FINAL DELIVERY REQUIREMENTS
+
+Deliver:
+
+1. Complete Android Studio/AndroidIDE project.
+2. Complete Kotlin source code.
+3. Gradle configuration.
+4. Dependency list.
+5. Manifest.
+6. Resource files.
+7. All functional modules.
+8. Build instructions.
+9. Permission instructions.
+10. Real device testing results.
+11. Known limitations.
+12. Unfinished feature list.
+13. APK output.
+14. Troubleshooting guide.
+
+Do not omit files.
+
+Do not provide incomplete source code disguised as a complete application.
+
+Do not use TODO buttons for essential functionality.
+
+Do not create placeholder screens.
+
+Do not claim that an engine works if it only displays a mock interface.
+
+---
+
+34. DEVELOPMENT EXECUTION ORDER
+
+Work in the following order:
+
+Phase 1: Reference Inspection and Architecture.
+
+Phase 2: Main UI and Navigation.
+
+Phase 3: Dual Pane File Manager.
+
+Phase 4: File Operations.
+
+Phase 5: Search, Bookmarks and Tabs.
+
+Phase 6: Archive Engine.
+
+Phase 7: Text/XML/HEX Editors.
+
+Phase 8: APK Browser.
+
+Phase 9: Manifest and Resource Editors.
+
+Phase 10: DEX and Smali.
+
+Phase 11: APK Rebuild and Signing.
+
+Phase 12: Comparison Tools.
+
+Phase 13: Network Storage.
+
+Phase 14: Root and Shizuku.
+
+Phase 15: Media and SQLite.
+
+Phase 16: Terminal and Plugin System.
+
+Phase 17: MCP and HTTP Remote Management.
+
+Phase 18: Security, Optimization and QA.
+
+Complete and test each phase before proceeding.
+
+---
+
+35. MOST IMPORTANT FINAL INSTRUCTIONS
+
+The goal is a real, professionally functioning MT Manager-style application.
+
+The application must not be a visual prototype.
+
+Every button must perform its advertised action.
+
+Every menu must open the correct content.
+
+Every editor must edit actual files.
+
+Every save operation must save real data.
+
+Every archive operation must process real archives.
+
+Every APK operation must use real parsing and rebuilding tools.
+
+Every signing operation must produce and verify a genuine APK signature.
+
+Every network feature must connect to an actual service.
+
+Every permission must be handled correctly.
+
+Every error must be reported honestly.
+
+Maintain the compact MT Manager design philosophy.
+
+Prioritize reference accuracy over personal redesign preferences.
+
+If exact behavior cannot be verified, document the limitation rather than inventing behavior.
+
+If a feature cannot be implemented correctly, report it as incomplete rather than displaying a fake working interface.
+
+FINAL OBJECTIVE:
+
+Deliver a complete, stable, secure, tested, native Kotlin Android application that faithfully reproduces the observable MT Manager experience and its supported functionality, using original code and legally usable assets.

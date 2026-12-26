@@ -237,13 +237,14 @@ fun MultiBufferTextEditorOverlay(
         return lineStart to lineEnd
     }
 
-    // Real Find/Replace match computation
-    val searchState = remember(fieldValue.text, findQuery, matchCase, wholeWord, useRegex) {
-        computeEditorMatches(fieldValue.text, findQuery, matchCase, wholeWord, useRegex)
+    // Real Find/Replace match computation (only runs when Find bar is visible to keep typing instant)
+    val searchState = remember(showFindBar, fieldValue.text, findQuery, matchCase, wholeWord, useRegex) {
+        if (!showFindBar || findQuery.isEmpty()) emptyList<IntRange>() to false
+        else computeEditorMatches(fieldValue.text, findQuery, matchCase, wholeWord, useRegex)
     }
     val matches = searchState.first
     val regexError = searchState.second
-    LaunchedEffect(matches.size, findQuery) {
+    LaunchedEffect(matches.size, findQuery, showFindBar) {
         activeHitIndex = if (matches.isEmpty()) -1 else activeHitIndex.coerceIn(0, matches.lastIndex)
     }
 
@@ -330,7 +331,7 @@ fun MultiBufferTextEditorOverlay(
                             Icon(
                                 imageVector = Icons.Filled.Menu,
                                 contentDescription = "Open Buffers",
-                                tint = Color.White,
+                                tint = MtEditorColors.TextPrimary,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -345,7 +346,7 @@ fun MultiBufferTextEditorOverlay(
                             Icon(
                                 imageVector = Icons.Filled.PushPin,
                                 contentDescription = "Bookmark file",
-                                tint = Color.White,
+                                tint = MtEditorColors.TextPrimary,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -400,7 +401,7 @@ fun MultiBufferTextEditorOverlay(
                                 tint = when {
                                     !canEdit -> MtEditorColors.TextDisabled
                                     active.dirty -> MtEditorColors.AccentBlue
-                                    else -> Color.White
+                                    else -> MtEditorColors.TextPrimary
                                 },
                                 modifier = Modifier.size(22.dp)
                             )
@@ -413,7 +414,7 @@ fun MultiBufferTextEditorOverlay(
                                 Icon(
                                     imageVector = Icons.Filled.Edit,
                                     contentDescription = "Edit menu",
-                                    tint = Color.White,
+                                    tint = MtEditorColors.TextPrimary,
                                     modifier = Modifier.size(21.dp)
                                 )
                             }
@@ -512,7 +513,39 @@ fun MultiBufferTextEditorOverlay(
                                 onMinifyCode = { minifyCurrentBuffer() },
                                 onQuickTransferText = { showQuickTransferDialog = true },
                                 onOpenColorPicker = { showColorPicker = true },
-                                onCustomize = { showCustomizeDialog = true }
+                                onCustomize = { showCustomizeDialog = true },
+                                onMoveLineUp = {
+                                    val t = fieldValue.text
+                                    val (s, e) = lineBoundsForCursor(t, fieldValue.selection.start)
+                                    if (s > 0) {
+                                        val (ps, pe) = lineBoundsForCursor(t, s - 1)
+                                        val prevLine = t.substring(ps, pe)
+                                        val curLine = t.substring(s, e)
+                                        val swapped = "$curLine\n$prevLine"
+                                        applyTextMutation(t.replaceRange(ps, e, swapped), ps)
+                                    }
+                                },
+                                onMoveLineDown = {
+                                    val t = fieldValue.text
+                                    val (s, e) = lineBoundsForCursor(t, fieldValue.selection.start)
+                                    if (e < t.length) {
+                                        val (ns, ne) = lineBoundsForCursor(t, e + 1)
+                                        val curLine = t.substring(s, e)
+                                        val nextLine = t.substring(ns, ne)
+                                        val swapped = "$nextLine\n$curLine"
+                                        applyTextMutation(t.replaceRange(s, ne, swapped), s + nextLine.length + 1)
+                                    }
+                                },
+                                onJumpTop = {
+                                    fieldValue = fieldValue.copy(selection = TextRange(0))
+                                    scrollToLine(1)
+                                },
+                                onJumpBottom = {
+                                    val len = fieldValue.text.length
+                                    val totalLines = fieldValue.text.count { it == '\n' } + 1
+                                    fieldValue = fieldValue.copy(selection = TextRange(len))
+                                    scrollToLine(totalLines)
+                                }
                             )
                         }
                         Box {
@@ -526,7 +559,7 @@ fun MultiBufferTextEditorOverlay(
                                 Icon(
                                     imageVector = Icons.Filled.MoreVert,
                                     contentDescription = "Overflow menu",
-                                    tint = Color.White,
+                                    tint = MtEditorColors.TextPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -615,7 +648,13 @@ fun MultiBufferTextEditorOverlay(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
                             color = MtEditorColors.TextPrimary,
-                            maxLines = 1
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clickable {
+                                    jumpLineInput = lineNum.toString()
+                                    showJumpDialog = true
+                                }
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
                         )
                     }
 
@@ -651,8 +690,45 @@ fun MultiBufferTextEditorOverlay(
                         }
                     }
 
-                    // 3. Code Editor Body (#303030) with Line-Number Gutter & Vertical Divider
-                    val lines = remember(fieldValue.text) { fieldValue.text.split('\n') }
+                    // 3. Code Editor Body with Single-Node Cached Line-Number Gutter & Vertical Divider
+                    val lineCount = remember(fieldValue.text) {
+                        fieldValue.text.count { it == '\n' } + 1
+                    }
+                    val gutterText = remember(lineCount, lineNum) {
+                        val cap = lineCount.coerceAtMost(15000)
+                        val sb = StringBuilder(cap * 5)
+                        var activeStart = 0
+                        var activeEnd = 0
+                        for (i in 1..cap) {
+                            val s = sb.length
+                            sb.append(i)
+                            val e = sb.length
+                            if (i == lineNum) {
+                                activeStart = s
+                                activeEnd = e
+                            }
+                            if (i < cap) sb.append('\n')
+                        }
+                        AnnotatedString.Builder(sb.toString()).apply {
+                            if (activeEnd > activeStart) {
+                                addStyle(
+                                    SpanStyle(
+                                        color = Color(0xFF42A5F5),
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    activeStart,
+                                    activeEnd
+                                )
+                            }
+                        }.toAnnotatedString()
+                    }
+                    val gutterWidthDp = remember(lineCount) {
+                        when {
+                            lineCount >= 10000 -> 50.dp
+                            lineCount >= 1000 -> 44.dp
+                            else -> 38.dp
+                        }
+                    }
                     val alignedLineHeightStyle = remember {
                         LineHeightStyle(
                             alignment = LineHeightStyle.Alignment.Proportional,
@@ -668,30 +744,22 @@ fun MultiBufferTextEditorOverlay(
                                 .fillMaxSize()
                                 .verticalScroll(editorVerticalScroll)
                         ) {
-                            Column(
+                            Text(
+                                text = gutterText,
+                                style = TextStyle(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = (fontSizeSp - 1.5f).coerceAtLeast(9.5f).sp,
+                                    lineHeight = lineHeightSp.sp,
+                                    color = MtEditorColors.LineNum,
+                                    textAlign = TextAlign.End,
+                                    platformStyle = flatPlatformTextStyle,
+                                    lineHeightStyle = alignedLineHeightStyle
+                                ),
                                 modifier = Modifier
-                                    .width(42.dp)
+                                    .width(gutterWidthDp)
                                     .background(MtEditorColors.BodyBg)
                                     .padding(top = 6.dp, bottom = 24.dp, end = 6.dp, start = 2.dp)
-                            ) {
-                                for (i in 1..lines.size.coerceAtMost(10000)) {
-                                    val isCurrent = i == lineNum
-                                    Text(
-                                        text = i.toString(),
-                                        style = TextStyle(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = (fontSizeSp - 1.5f).coerceAtLeast(9.5f).sp,
-                                            lineHeight = lineHeightSp.sp,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isCurrent) MtEditorColors.TextPrimary else MtEditorColors.LineNum,
-                                            textAlign = TextAlign.End,
-                                            platformStyle = flatPlatformTextStyle,
-                                            lineHeightStyle = alignedLineHeightStyle
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
+                            )
                             // Subtle vertical gutter divider
                             Box(
                                 modifier = Modifier
@@ -708,17 +776,38 @@ fun MultiBufferTextEditorOverlay(
                                 BasicTextField(
                                     value = fieldValue,
                                     onValueChange = { next ->
+                                        val prevText = fieldValue.text
                                         val prevCursor = fieldValue.selection.start
-                                        val textChanged = next.text != fieldValue.text
+                                        val textChanged = next.text != prevText
+                                        var adjusted = next
+                                        // Smart Auto-Indent when inserting a single newline
+                                        if (canEdit && textChanged && next.text.length == prevText.length + 1) {
+                                            val insertPos = (next.selection.start - 1).coerceIn(0, prevText.length)
+                                            if (next.text.getOrNull(insertPos) == '\n') {
+                                                val lineStart = prevText.lastIndexOf('\n', (insertPos - 1).coerceAtLeast(0))
+                                                    .let { if (insertPos == 0 || it < 0) 0 else it + 1 }
+                                                val prevLine = prevText.substring(lineStart, insertPos)
+                                                val indent = prevLine.takeWhile { it == ' ' || it == '\t' }
+                                                val trimmed = prevLine.trimEnd()
+                                                val extra = if (trimmed.endsWith("{") || trimmed.endsWith("(") || trimmed.endsWith("[") ||
+                                                    (ext in setOf("py", "yml", "yaml") && trimmed.endsWith(":"))
+                                                ) " ".repeat(tabWidth) else ""
+                                                val addIndent = indent + extra
+                                                if (addIndent.isNotEmpty()) {
+                                                    val withIndent = next.text.substring(0, insertPos + 1) + addIndent + next.text.substring(insertPos + 1)
+                                                    adjusted = TextFieldValue(withIndent, TextRange(insertPos + 1 + addIndent.length))
+                                                }
+                                            }
+                                        }
                                         if (canEdit && textChanged) {
                                             if (undoStack.size > 50) undoStack.removeAt(0)
-                                            undoStack.add(fieldValue.text)
+                                            undoStack.add(prevText)
                                             redoStack.clear()
                                         }
                                         fieldValue = if (!canEdit) {
                                             fieldValue.copy(selection = next.selection)
                                         } else {
-                                            next
+                                            adjusted
                                         }
                                         val newCursor = fieldValue.selection.start
                                         if (kotlin.math.abs(newCursor - prevCursor) > 12) {
@@ -916,7 +1005,7 @@ fun MultiBufferTextEditorOverlay(
         AlertDialog(
             onDismissRequest = { showJumpDialog = false },
             containerColor = MtEditorColors.DialogBg,
-            title = { Text("Jump to line", color = Color.White, fontWeight = FontWeight.SemiBold) },
+            title = { Text("Jump to line", color = MtEditorColors.TextPrimary, fontWeight = FontWeight.SemiBold) },
             text = {
                 OutlinedTextField(
                     value = jumpLineInput,
@@ -924,8 +1013,8 @@ fun MultiBufferTextEditorOverlay(
                     placeholder = { Text("Line number (1..)", color = MtEditorColors.TextMuted) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = MtEditorColors.TextPrimary,
+                        unfocusedTextColor = MtEditorColors.TextPrimary,
                         focusedBorderColor = MtEditorColors.AccentBlue,
                         unfocusedBorderColor = MtEditorColors.GutterDivider
                     )
@@ -962,7 +1051,7 @@ fun MultiBufferTextEditorOverlay(
         AlertDialog(
             onDismissRequest = { showReplaceLineDialog = false },
             containerColor = MtEditorColors.DialogBg,
-            title = { Text("Replace line", color = Color.White, fontWeight = FontWeight.SemiBold) },
+            title = { Text("Replace line", color = MtEditorColors.TextPrimary, fontWeight = FontWeight.SemiBold) },
             text = {
                 OutlinedTextField(
                     value = replaceLineDraft,
@@ -970,8 +1059,8 @@ fun MultiBufferTextEditorOverlay(
                     singleLine = false,
                     maxLines = 4,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = MtEditorColors.TextPrimary,
+                        unfocusedTextColor = MtEditorColors.TextPrimary,
                         focusedBorderColor = MtEditorColors.AccentBlue,
                         unfocusedBorderColor = MtEditorColors.GutterDivider
                     ),
@@ -1296,6 +1385,26 @@ private class SyntaxHighlightTransformation(
                 applyPattern(PAT_DQUOTE_STR, STYLE_STRING)
                 applyPattern(PAT_HASH_COMMENT, STYLE_COMMENT)
             }
+            ext in setOf("java", "kt", "kts", "js", "ts", "c", "cpp", "h", "gradle") -> {
+                applyPattern(PAT_C_STYLE_KW, STYLE_KEYWORD)
+                applyPattern(PAT_ANY_STR, STYLE_STRING)
+                applyPattern(PAT_C_STYLE_COMMENT, STYLE_COMMENT)
+            }
+            ext == "css" -> {
+                applyPattern(PAT_CSS_PROP, STYLE_ATTR)
+                applyPattern(PAT_ANY_STR, STYLE_STRING)
+                applyPattern(PAT_C_STYLE_COMMENT, STYLE_COMMENT)
+            }
+            ext == "sql" -> {
+                applyPattern(PAT_SQL_KW, STYLE_KEYWORD)
+                applyPattern(PAT_ANY_STR, STYLE_STRING)
+                applyPattern(PAT_SQL_COMMENT, STYLE_COMMENT)
+            }
+            ext in setOf("properties", "ini", "cfg", "yml", "yaml", "toml") -> {
+                applyPattern(PAT_PROP_KEY, STYLE_TAG)
+                applyPattern(PAT_ANY_STR, STYLE_STRING)
+                applyPattern(PAT_HASH_COMMENT, STYLE_COMMENT)
+            }
         }
     }
 
@@ -1394,6 +1503,13 @@ private class SyntaxHighlightTransformation(
         val PAT_SMALI_KW: Pattern = Pattern.compile("\\.(class|super|source|method|end method|field|locals|registers|line|param|prologue)\\b", Pattern.MULTILINE)
         val PAT_SMALI_REG: Pattern = Pattern.compile("\\b[vp][0-9]+\\b", Pattern.MULTILINE)
         val PAT_HASH_COMMENT: Pattern = Pattern.compile("#.*$", Pattern.MULTILINE)
+
+        val PAT_C_STYLE_KW: Pattern = Pattern.compile("\\b(package|import|class|interface|object|fun|val|var|let|const|function|return|if|else|when|switch|case|for|while|do|try|catch|finally|throw|new|public|private|protected|internal|override|static|final|void|int|long|float|double|boolean|true|false|null|async|await|export|default)\\b", Pattern.MULTILINE)
+        val PAT_C_STYLE_COMMENT: Pattern = Pattern.compile("//.*$|/\\*.*?\\*/", Pattern.MULTILINE or Pattern.DOTALL)
+        val PAT_CSS_PROP: Pattern = Pattern.compile("[A-Za-z-]+(?=\\s*:)", Pattern.MULTILINE)
+        val PAT_SQL_KW: Pattern = Pattern.compile("\\b(SELECT|FROM|WHERE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|ALTER|DROP|JOIN|LEFT|RIGHT|INNER|ON|AND|OR|NOT|NULL|PRIMARY|KEY|ORDER|BY|GROUP|LIMIT|AS|DISTINCT)\\b", Pattern.CASE_INSENSITIVE or Pattern.MULTILINE)
+        val PAT_SQL_COMMENT: Pattern = Pattern.compile("--.*$|/\\*.*?\\*/", Pattern.MULTILINE or Pattern.DOTALL)
+        val PAT_PROP_KEY: Pattern = Pattern.compile("^[A-Za-z0-9_.-]+(?=\\s*[=:])", Pattern.MULTILINE)
 
         val LUA_KEYWORDS = hashSetOf(
             "and", "break", "do", "else", "elseif", "end", "false", "for",

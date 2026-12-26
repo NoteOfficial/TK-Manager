@@ -68,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -227,14 +228,16 @@ fun MusicPlayerModal(
     val isLandscape = LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
-    val siblingTracks = remember(file.parent) {
+    val siblingTracks by produceState(initialValue = emptyList<File>(), key1 = file.parent) {
         val exts = setOf("mp3", "m4a", "wav", "ogg", "flac", "aac", "opus", "amr", "mid")
-        runCatching {
-            file.parentFile?.listFiles()
-                ?.filter { it.isFile && it.extension.lowercase(Locale.US) in exts }
-                ?.sortedBy { it.name.lowercase(Locale.US) }
-                .orEmpty()
-        }.getOrDefault(emptyList())
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                file.parentFile?.listFiles()
+                    ?.filter { it.isFile && it.extension.lowercase(Locale.US) in exts }
+                    ?.sortedBy { it.name.lowercase(Locale.US) }
+                    .orEmpty()
+            }.getOrDefault(emptyList())
+        }
     }
 
     var meta by remember(activePath) {
@@ -319,8 +322,8 @@ fun MusicPlayerModal(
         }
     }
 
-    LaunchedEffect(playbackSpeed, activePath) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    LaunchedEffect(playbackSpeed, isPlaying, activePath) {
+        if (isPlaying) {
             runCatching {
                 player.playbackParams = PlaybackParams().setSpeed(playbackSpeed)
             }

@@ -1,0 +1,2503 @@
+### MT Manager – সম্পূর্ণ Deep Analysis ও Screen-by-Screen Technical Documentation
+
+এবার আগের উত্তরের চেয়ে আরও গভীরে যাচ্ছি। শুধু ফিচারের নাম নয়, বরং কোন জায়গায় ট্যাপ করবেন → কী Menu খুলবে → কোন অপশন নির্বাচন করবেন → পরের Screen কেমন হবে → সেখানে কী কী বাটন থাকবে → বাটন চাপলে Engine কী কাজ করবে—এই পুরো প্রক্রিয়াটি ধরে ব্যাখ্যা করছি।
+
+এবারের বিশ্লেষণে MT Manager-এর প্রকাশিত ফিচার, Developer-এর Release Notes, APK Editing Workflow এবং File Manager-এর Navigation System একসঙ্গে বিবেচনা করেছি।
+
+প্রথমে একটি সংশোধন: আগের উত্তরে কিছু সম্ভাব্য ফিচারকে নিশ্চিত MT Manager Feature হিসেবে দেখানো হয়েছিল। এবার তিনটি বিষয় আলাদা রাখছি:
+
+* যাচাইকৃত: প্রকাশিত Feature বা Developer Release Notes-এ পাওয়া যায়।
+
+* Version-dependent: সংস্করণ, VIP, Permission বা Device অনুযায়ী বদলায়।
+
+* Reference: একই ধরনের অ্যাপ তৈরির জন্য প্রস্তাবিত Design বা সম্ভাব্য Workflow; এটিকে MT Manager-এর হুবহু UI বলে ধরে নেওয়া যাবে না।
+
+### ১. অ্যাপ পরিচিতি ও বর্তমান ফিচার ভিত্তি
+
+![MT管理器](https://images.openai.com/static-rsc-4/27-Dqj-MrYJ3w2dH9m8qlBvN6bJlUwLCIj3ioMtgXk1sJuD-KCPsRKP9mqkd-UMdkN4TnxLxvDEUCnbne7nGPfTL7ypMXUV11W7phd7ofYHr4NAffUmIZPt2hK8joSMMlwmFxfTSn_oIRcZwoOIkq2_bYRIzd5_eZe49O23aJKPJbCNPAD9OalXGvXACwt7e?purpose=fullsize)
+
+### MT Manager
+
+Developer: Bin
+
+Package: `bin.mt.plus`
+
+Android File Manager + APK Editor
+
+Developer release information available
+
+মূল Reference:
+
+* [MT Manager Feature Overview](https://mtmanager.app/?utm_source=chatgpt.com)
+
+* [Developer's Official Telegram Release Notes](https://t.me/s/mtmanager?utm_source=chatgpt.com)
+
+* [Version History](https://www.apkmirror.com/apk/lin-jin-bin/mt-manager/?utm_source=chatgpt.com)
+
+* [Developer-published VIP feature list](https://t.me/s/mtmanager?before=12&utm_source=chatgpt.com)
+
+প্রকাশিত তথ্য অনুযায়ী MT Manager-এর শক্তিশালী অংশগুলো হলো:
+
+* Dual-pane File Manager
+
+* APK Browser ও Editor
+
+* DEX / Smali Editor
+
+* Dex-to-Java Conversion
+
+* ARSC Resource Editor
+
+* XML / AXML Editor
+
+* Advanced Text Editor
+
+* HEX Editor
+
+* Archive Manager
+
+* APK Signing ও Verification
+
+* File Compare
+
+* Network Storage
+
+* Root / Shizuku Integration
+
+* Plugin Center
+
+* HTTP Remote Management
+
+* MCP Service
+
+* Image / Video / Audio Viewer ও Player
+
+* Terminal এবং Script-related Tools
+
+### ২. অ্যাপ খোলার পর প্রথম থেকে শেষ পর্যন্ত Navigation
+
+![更新记录 | MT管理器](https://images.openai.com/static-rsc-4/Wtlvq4nYJDbU_cemxxfRMacL0__uJgeHjb_bmQe-Qecilep7KbcGhZLr_V7CU_lCdYaGpM0IjAJK80i4z6VIexXwgg3PaZL7q29E7B-TF0udIQONGIA4dtPhhNpcMFK9ccjlRwVo5R-z7NAvWARK7NAmeq4JAt4adqtDzNhZz_uLp_0ffmZmeRc_ZsUn1YO_?purpose=fullsize)
+
+### ২.১ App Launch
+
+অ্যাপ চালু করলে প্রথমে Android-এর Splash/Launch Transition আসে।
+
+এরপর Main File Manager খোলে।
+
+প্রথমবার ব্যবহারের সময় Permission চাইতে পারে।
+
+| Action             | কী ঘটে                        |
+| ------------------ | ----------------------------- |
+| App Icon Tap       | অ্যাপ চালু                    |
+| Storage Permission | Storage Access চাওয়া          |
+| All Files Access   | Android 11+ এ প্রয়োজন অনুযায়ী |
+| Permission Allow   | File Browser চালু             |
+| Permission Deny    | সীমিত File Access             |
+
+এখানে Android-এর Storage Access Framework এবং All Files Access-এর পার্থক্য গুরুত্বপূর্ণ।
+
+### ২.২ Main Screen-এর সম্পূর্ণ Layout
+
+নিচেরটি বোঝার সুবিধার জন্য তৈরি একটি Structural Diagram।
+
+10:02
+
+MT Manager
+
+Left Window
+
+Right Window
+
+/storage/emulated/0
+
+Android
+
+DCIM
+
+Download
+
+Backup.zip
+
+Notes.txt
+
+/Download
+
+Projects
+
+config.xml
+
+app.apk
+
+logo.png
+
+readme.txt
+
+Dual-pane ধারণামূলক Screen Map। Original App-এর প্রতিটি Icon-এর সঠিক অবস্থানের দাবি নয়।
+
+এখানে পাঁচটি গুরুত্বপূর্ণ Zone:
+
+| Zone                        | কাজ                    |
+| --------------------------- | ---------------------- |
+| Top Toolbar                 | Navigation ও Search    |
+| Left Pane                   | প্রথম File Window      |
+| Right Pane                  | দ্বিতীয় File Window    |
+| Bottom Bookmark/Action Area | দ্রুত কাজ ও Navigation |
+| Contextual Menu             | নির্বাচিত File-এর কাজ  |
+
+### ২.৩ Top Toolbar – প্রতিটি Control-এর কাজ
+
+| Control        | Tap করলে কী হয়              |
+| -------------- | --------------------------- |
+| Menu/Sidebar   | অতিরিক্ত Navigation ও Tools |
+| Current Path   | Path Navigation             |
+| Search         | Search Interface            |
+| Refresh        | Directory পুনরায় Load       |
+| More           | অতিরিক্ত Options            |
+| Window Control | সক্রিয় প্যানেল পরিবর্তন     |
+
+একটি গুরুত্বপূর্ণ পার্থক্য: MT Manager-এর কিছু Control-এর কাজ বর্তমান File Mode অনুযায়ী বদলায়। যেমন, সাধারণ Directory-তে থাকা অবস্থায় এবং Archive-এর ভেতরে থাকা অবস্থায় একই ধরনের More Menu-তে ভিন্ন Action থাকতে পারে।
+
+### ২.৪ Sidebar / Navigation Tools
+
+![MT管理器最新版下载-MT管理器App官方正版下载 v2.26.4安卓版 - 3322软件站](https://images.openai.com/static-rsc-4/k6C2FzVrJXB5cgr4yEK8FiNxXOA6bSRpFSe2ZUo8gQ4na-qlKcSzv7j_Qya3BfV9YeSCL0DxVNfBig8tHvAY7YrACcGwwG1UGMADYdzgVNZ7M5Y4KOWmx5urzMbcEI2S2RNI8jUnNC5iNAE_d2RGTxBVctqjs64w0skAAbBG0JhZdJIsyNm2S93we8M76dmP?purpose=fullsize)
+
+Sidebar বা সংশ্লিষ্ট Navigation Menu থেকে পাওয়া যেতে পারে:
+
+* File Navigation
+
+* Bookmarks
+
+* History
+
+* Network Storage
+
+* Installed Application List
+
+* Tools
+
+* Plugin Center
+
+* Settings
+
+* Account / VIP
+
+* About
+
+কোনো নির্দিষ্ট Tool নির্বাচন করলে সেটি আলাদা Screen বা Dialog খুলে।
+
+### ৩. File Manager – প্রতিটি অপশনের সম্পূর্ণ কাজ
+
+এটি MT Manager-এর সবচেয়ে বেশি ব্যবহৃত অংশ।
+
+### ৩.১ File / Folder-এ Single Tap
+
+কোনো Item-এ একবার Tap করলে তার Type অনুযায়ী কাজ হয়।
+
+| Item         | Tap করলে                          |
+| ------------ | --------------------------------- |
+| Folder       | Folder-এর ভিতরে প্রবেশ            |
+| ZIP          | Archive Browser                   |
+| 7Z           | Archive Browser                   |
+| RAR          | Archive Browser / Extract Support |
+| APK          | APK Action / APK Browser          |
+| DEX          | DEX Editor                        |
+| XML          | Text বা XML Editor                |
+| TXT          | Text Editor                       |
+| PNG/JPG      | Image Viewer                      |
+| MP3          | Audio Player                      |
+| MP4          | Video Player                      |
+| HTML         | HTML Editor অথবা Preview          |
+| DB/SQLite    | Database Editor (সমর্থিত ফাইল)    |
+| Unknown File | Open With নির্বাচন                |
+
+কোনো ফাইলের জন্য একাধিক Open Handler থাকলে `Open with` Dialog আসতে পারে।
+
+### ৩.২ Long Press – Context Menu
+
+![mt管理器安卓版下载-mt管理器app最新版下载v2.26.1-东快软件站](https://images.openai.com/static-rsc-4/tmCpVphLbkJyz_wh_G44mqTlLlEN-Gvkqk723_4uT_1jB6ISr4vZwGtTAVtTQf0I3KC7b4IOfVOzzZM1SZdH6wJBXEr1qBlGP76ilb7-Fd0Z99UxUbKca4SDIdDdNDRj5XXzc9CAh-eXF-jI4it2Iu81JonyZdMYv7ynJo2_pRG0jCrlzoXB4Ql_lEM209q0?purpose=fullsize)
+
+কোনো File-এ Long Press করলে Selection/Context Action পাওয়া যায়।
+
+সাধারণ Action-এর কাজ:
+
+| অপশন       | কাজ                     |
+| ---------- | ----------------------- |
+| Select     | ফাইল নির্বাচন           |
+| Copy       | কপি করার জন্য নির্বাচন  |
+| Move       | অন্য স্থানে সরানো       |
+| Delete     | মুছে ফেলা               |
+| Rename     | নাম পরিবর্তন            |
+| Share      | অন্য অ্যাপে পাঠানো      |
+| Properties | File Information        |
+| Compress   | Archive তৈরি            |
+| Compare    | অন্য ফাইলের সঙ্গে তুলনা |
+| Open With  | অন্য Handler দিয়ে খোলা  |
+
+সব Action একই Context Menu-তে বা একই ক্রমে থাকবে, এমন নয়। ফাইলের Type এবং বর্তমান Mode অনুযায়ী Menu বদলায়।
+
+### ৩.৩ Multiple Selection
+
+একাধিক ফাইল নির্বাচন করলে Selection Toolbar সক্রিয় হয়।
+
+![MT管理器 2.26 下载 - 安卓APK编辑与文件管理工具-下载集](https://images.openai.com/static-rsc-4/SVMWfdPUTn5xUBV5b8jAlrXfXG6H32U6cDwthgUs51xyl_WsZ0_EEGyMaYOA0OvV6iko4H741_hIdYj-0V95uM3yMGdl07pqs8qfqS6U5Abqf02AC6S57iBQbWlTzNGO2eqysnxw7Z5oaenxmqxzoe48XJtE7syFjllxpRFykCzO6pV7_9G10mJIRR-64vwD?purpose=fullsize)
+
+এরপর:
+
+* প্রথম ফাইলে Long Press।
+
+* Selection Mode চালু।
+
+* অন্যান্য ফাইলে Tap করে নির্বাচন।
+
+* প্রয়োজনীয় Action নির্বাচন।
+
+* Destination বা Confirmation দেওয়া।
+
+* Operation সম্পন্ন হওয়া পর্যন্ত অপেক্ষা।
+
+Advanced Selection:
+
+* Select All
+
+* Invert Selection
+
+* Select by Pattern
+
+* Filter Selection
+
+* Batch Rename
+
+* Batch Delete
+
+* Batch Compress
+
+* Batch Move/Copy
+
+### ৩.৪ Copy – একদম শুরু থেকে শেষ
+
+```mermaid
+
+flowchart TD
+    A["Select File"] --> B["Copy"]
+    B --> C["Choose Destination Window"]
+    C --> D["Destination Folder"]
+    D --> E["Confirm Copy"]
+    E --> F["Progress"]
+    F --> G{"Success?"}
+    G -->|Yes| H["Copy Completed"]
+    G -->|No| I["Error / Retry"]
+```
+
+Copy করলে যে Dialog বা Action প্রয়োজন হয়:
+
+* Destination Directory
+
+* File Name
+
+* Overwrite Policy
+
+* Skip Existing
+
+* Replace Existing
+
+* Rename on Conflict
+
+* Cancel
+
+একটি ফাইলের নাম Destination-এ আগে থেকে থাকলে Conflict Dialog প্রয়োজন।
+
+### ৩.৫ Move
+
+Move-এর Workflow Copy-এর মতো, তবে Source থেকে ফাইল সরিয়ে Destination-এ নেওয়া হয়।
+
+```text
+Select File
+   ↓
+Move
+   ↓
+Destination
+   ↓
+Confirm
+   ↓
+Progress
+   ↓
+Verify Destination
+   ↓
+Remove Source
+```
+
+### ৩.৬ Rename
+
+![mt管理器怎么改包名-修改文件名方法_3DM手游](https://images.openai.com/static-rsc-4/8Z8cQeee1HXYW2-NU54uD43QhaPROJhqRs22977oVbzgU4N8z4k0Y7dEmE6RDOkKcDJBLxtIPXdjCN8AXYEkLJQQ8ymotfmrbuFZl2MLqLAD3s9H8NpuXooa5oarDodu0fmjRuXoXlg1JKXDaORHzj1yFrv7u2VnxjOMZcBhfLeJumrA2nOO1UStPlOwygqN?purpose=fullsize)
+
+Rename Dialog-এ:
+
+* বর্তমান File Name
+
+* নতুন File Name Input
+
+* Extension
+
+* Cancel
+
+* Confirm
+
+নতুন Version-এর Release Notes-এ Single APK-এর জন্য Quick Rename ও Custom Naming Pattern যোগ করার কথা উল্লেখ আছে। Telegram
+
+### ৩.৭ Batch Rename
+
+Batch Rename একটি Advanced Tool।
+
+এর সম্ভাব্য Configuration:
+
+* Find Text
+
+* Replace Text
+
+* Prefix
+
+* Suffix
+
+* Number Sequence
+
+* Starting Number
+
+* File Extension
+
+* Naming Template
+
+* Preview
+
+* Apply
+
+উদাহরণ:
+
+```text
+IMG_001.jpg → Photo_001.jpg
+IMG_002.jpg → Photo_002.jpg
+IMG_003.jpg → Photo_003.jpg
+```
+
+এখানে Preview না দেখে Apply করলে ভুল নাম পরিবর্তনের ঝুঁকি থাকে।
+
+### ৩.৮ Properties
+
+![Change icon grid in folder of MIUI Launcher | ANDROID JAM](https://images.openai.com/static-rsc-4/Y0Y76jYfBfM6pGEh7_zI-z3loXVpDALJCBFZ7QgSGazpWdTIiJsoYjZ9--Q_5nDTQmxapwTpMWCUruwU8JRbSlZQTKV6i8Hzjh_E9ZXxFbafT3-8vnX1gd6Fjro9KxPvPdmsC1C1ZBmCZeXRhk3AF4jfB4LHGuoAWv2MIqFCs7wVLnX-6hqMWR8QJ2zZ5mpW?purpose=fullsize)
+
+Properties-এর মধ্যে:
+
+* Name
+
+* Full Path
+
+* File Size
+
+* Last Modified
+
+* File Type
+
+* MIME Type
+
+* File Permission
+
+* Owner/Group (যেখানে পাওয়া যায়)
+
+* Hash/Metadata (প্রাসঙ্গিক Tool-এ)
+
+* Folder Content Size
+
+### ৩.৯ Bookmarks ও Tabs
+
+Bookmarks দিয়ে ঘন ঘন ব্যবহৃত Folder দ্রুত খোলা যায়।
+
+Workflow:
+
+```text
+Open Folder
+   ↓
+Add Bookmark
+   ↓
+Bookmark List
+   ↓
+Select Bookmark
+   ↓
+Folder Opens
+```
+
+Bookmark Management-এ প্রয়োজনীয় Action:
+
+* Add
+
+* Rename
+
+* Delete
+
+* Reorder
+
+* Search
+
+* Move to Top
+
+* Group
+
+Developer Release Notes-এ Bookmark-এর Position পরিবর্তন, Search এবং Move to Top-এর মতো উন্নতির কথা পাওয়া যায়। Telegram +1
+
+Tabs থাকলে আলাদা Directory-তে একাধিক কাজ ধরে রাখা যায়। একটি Tab থেকে অন্য Tab-এ গেলে আগের Directory Context ধরে রাখা সুবিধাজনক।
+
+### ৩.১০ Recycle Bin
+
+File Delete এবং Permanent Delete এক বিষয় নয়।
+
+Recycle Bin সমর্থিত থাকলে:
+
+```text
+Delete
+  ↓
+Recycle Bin
+  ├── Restore
+  ├── Delete Permanently
+  └── Empty Bin
+```
+
+ফাইল Trash-এ পাঠানো এবং সরাসরি স্থায়ীভাবে মুছে ফেলার আচরণ Operation ও Settings অনুযায়ী আলাদা হতে পারে।
+
+### ৪. Search Engine – সম্পূর্ণ ব্যবহার
+
+![MT管理器2.4最新版软件下载-MT管理器2.4最新版2025下载地址v2.4_电视猫](https://images.openai.com/static-rsc-4/95FbWgHbBR5Q1eThKM82V9B7loAuUPCVpdvSfj8_1Ux74Ll22K0MBnabieGZdWzeueTPBf5_wngEYYFFhiHW-GsQ2mjSy8LJZa42MZ9q6EEXzdUgnnaq-frdDUs3tnq6JsBltZjA6URUkR6jAaheQdLliKt0-N2MpF7CIKQAETv5ERH8wApesojt1ScB4qM-?purpose=fullsize)
+
+Search Engine-কে কয়েকটি আলাদা কাজের জন্য ব্যবহার করা হয়।
+
+### A. File Name Search
+
+* File Name
+
+* Partial Name
+
+* Extension
+
+* Directory Scope
+
+* Case Sensitivity
+
+### B. Content Search
+
+ফাইলের ভিতরের লেখা খোঁজা।
+
+* Text Search
+
+* String Search
+
+* Regex
+
+* Case Sensitive
+
+* Encoding
+
+### C. APK / DEX Search
+
+* Class Search
+
+* Method Search
+
+* Field Search
+
+* String Search
+
+* Reference Search
+
+### D. Search Results
+
+একটি Result-এ সাধারণত:
+
+* File Name
+
+* Path
+
+* Matching Text
+
+* Line Number (Text Search)
+
+* Open Action
+
+* Next/Previous Result
+
+একটি গুরুত্বপূর্ণ পার্থক্য হলো File Name Search এবং DEX String Search এক Engine নয়। এদের Data Source এবং Search Algorithm আলাদা।
+
+### ৫. APK Editor – সম্পূর্ণ ভিতরের Structure ও Navigation
+
+![高德地图车机版共存版、无遮挡版制作教程 ~ Pureth](https://images.openai.com/static-rsc-4/LXpW0WJ2779x6SPOKhCmiMw7Oea3vnPfktXnp943xb6P0dtibb1nwZAomiPsB5zHcAT1VjU3wa-d-k6vb5_rnVFpH-G8FOcnI0Ia9bDgV70PEKv0r9uz63NReOn3HMWLRMUUi3DWj7LRIjA4ijfrUmT06k-kZwbI2OevhF1zSSPEB4M_y_JkfUY1jCL3cnC8?purpose=fullsize)
+
+এখন APK Editor-এর ভিতরের প্রতিটি অংশ ব্যাখ্যা করছি।
+
+### ৫.১ APK নির্বাচন
+
+```text
+Main File Manager
+    ↓
+Download/
+    ↓
+MyApp.apk
+    ↓
+Open / View / Edit
+```
+
+APK নির্বাচন করলে File Type অনুযায়ী APK Handler কাজ করে।
+
+### APK Information Screen
+
+এখানে দেখার বিষয়:
+
+* App Name
+
+* Package Name
+
+* Version Name
+
+* Version Code
+
+* Min SDK
+
+* Target SDK
+
+* App Icon
+
+* Certificate
+
+* Signature Scheme
+
+* File Size
+
+* ABI Information (যেখানে প্রাসঙ্গিক)
+
+APK-এর Signature Details Screen-এ Certificate এবং Public Key Information দেখার সুবিধাও Release Notes-এ রয়েছে। APKMirror +1
+
+### ৫.২ APK Browser
+
+এখানে APK-কে Archive-এর মতো দেখা যায়।
+
+![MT Manager - A powerful file manager with APK editor (Android)](https://images.openai.com/static-rsc-4/2sT9KNpXBYu0Lzk6l9Zsx0VqxOIPvAqH3Aq6JDF2pk5MbeAekg_YsTpPAjk_rypfCpeSGIPQIDK3MyWPdel5Ns0BTVSI3LNLB7J6oQXyYigzB6LSWhvKvr3R77xRnTOwD29nf3dHXo4i07eFBMMiIKtUVwWHXMugNRx8j-bXk2ZWoxHEgIJlpfXD6AvnHysZ?purpose=fullsize)
+
+উদাহরণ:
+
+```text
+MyApp.apk
+│
+├── AndroidManifest.xml
+├── classes.dex
+├── classes2.dex
+├── resources.arsc
+├── res/
+├── assets/
+├── lib/
+├── META-INF/
+└── Other files
+```
+
+এখানে একটি Folder-এ Tap করলে তার ভিতরের ফাইল দেখা যায়।
+
+কোনো নির্দিষ্ট File-এ Tap করলে সংশ্লিষ্ট Editor/Viewer খুলে।
+
+### ৫.৩ AndroidManifest.xml Editor
+
+![MT Manager - A powerful file manager with APK editor (Android)](https://images.openai.com/static-rsc-4/au5lYUtD-zgLo67ibJYaL0KK1cOjYYwCsmhlG0e_CVZ1LAdduTG_b5vQ4H1zNNO5voHpUYlotDkm3qlBYwcUtm2XxLY9d3IrY15RzdVBg7twmnCYFsNzQv3FzXoQmme_rdQJb4TE3B-6v64G1EXZQ8yixjNjBvM45zGi6lsj7Xl88ZonA4sbE5Xzn8LpWgRD?purpose=fullsize)
+
+Manifest খুললে Readable XML Representation দেখা যায়।
+
+উদাহরণ:
+
+```xml
+<manifest>
+    <uses-sdk />
+    <uses-permission />
+
+    <application>
+        <activity />
+        <service />
+        <receiver />
+        <provider />
+    </application>
+</manifest>
+```
+
+Editor-এর ভিতরের কাজ:
+
+| Action     | ফলাফল                 |
+| ---------- | --------------------- |
+| Tap Text   | Cursor                |
+| Long Press | Text Selection        |
+| Search     | Find Dialog           |
+| Replace    | Replace Dialog        |
+| Save       | Changes Write         |
+| More       | Editor Tools          |
+| Back       | Unsaved Changes Check |
+
+Manifest-এর ভিতরে পরিবর্তনের বিষয়:
+
+* Package Information
+
+* SDK Configuration
+
+* Permissions
+
+* Activity
+
+* Service
+
+* Receiver
+
+* Provider
+
+* Application Attributes
+
+* Intent Filters
+
+Binary AXML-কে Readable XML-এ Decode করে Edit করার পর সঠিকভাবে Rebuild করতে হয়।
+
+### ৫.৪ DEX Plus Editor
+
+![מדריך | הוספת חיפוש בהגדרות ע"י לחיצה על המקשים! | מתמחים טופ - פורום הטכנולוגיה של הציבור החרדי](https://images.openai.com/static-rsc-4/FPhG_9fW3Qk_8lHzPlh7aCJfmHFAsaBbWvbJ42M-UQOfxseP8QzizvhlEzcVz_q8nKeosS2kUrLPmgXsQ0ZuqkjOTBugjNQjYrWh9NWwY81EXKjwHDoZgXjYGc4Wen_QwCU7my4FS8caiWJyQTTEYww-EYND4ImLtt3iROK5tkKv96UrnmvV5uS7dpTWGrE4?purpose=fullsize)
+
+![Dex 编辑 | MT管理器](https://images.openai.com/static-rsc-4/TQK-dgCxWl4o1oiM9P0z_0rDEZ8_HcnOv7RbTpnlWXIUEu_lQi6sK5nbJOXnORoT1HokH665unpgGIzHXrDbjyR-KRO_7wH3Fn7vD3HYL1PuQQRYC-fKVA5Zwa212sS0RdAaivg-ZTem_Wukg0e85kKtjwjrHUacCLA_uyXfc1vNgSE2DP5VrPXzqkEXxxcD?purpose=fullsize)
+
+![超星学习通逆向接口参数加密分析 - 课程页面切换tab接口 - 碱式碳酸铜- - 博客园](https://images.openai.com/static-rsc-4/OFoxyIRspArg16hKt-z4CqFU4XhX7mODdlg_Ml8xdhs9_QXismFInbGYcKDqQKJ2Ax3l6wjMVnXR1DmVUWfRvsGUsRoaboYlh_W4xrSbtMnSF_9lwXCyg3nmprXlvRQtS3r3UZR8cZ1k1jEHxEiVO9uev8f2CTxZzsq4ID5lDL00VHt9iDILihOe-kxMAh10?purpose=fullsize)
+
+![Dex 编辑 | MT管理器](https://images.openai.com/static-rsc-4/ybV_OgFb8qf3yp5Ch4XqKKIKI5nlGU1jPI9orEohJ1QWiKDielMtV31_eeMCcqD4VHkKztumQfUA6Q4tz0yGlhydpv5LO0uFEQmNaK3mDpfsshh0CfoJ0yJcRnzAWnPa-jLH9GSG3q53Tm1pPV5MUoL23K88HMj-DJ9cibfO7yP7IzqOcibJmQUA6eVz8nlJ?purpose=fullsize)
+
+![Dex 编辑 | MT管理器](https://images.openai.com/static-rsc-4/zffr8zmCq8zkhNVh2e-k5E6j3F2-YBneIXc-dqh0L9BdCMCmWsELY-qXIwZotDxwwxGqrOMPuGEkGYCCsNG9sTloLMW5VZE-teXrKxm8u-8h_mAao04On-H3S1UTAmqsjkadsNU2dWa9da7STxZiwrpIALuurvMjDezwkPsOMfWXkE7hEOcH7covBwSGemH9?purpose=fullsize)
+
+![MT Manager - A powerful file manager with APK editor (Android)](https://images.openai.com/static-rsc-4/2WYUOkLiZMG50hNrDSq8k9Ub2MtKuSwgd9-R_Sm8NLTgpJKDWdvMkOrEqFl-dtDAd0JaKpzh6d-HJ87ltyMYf_saEDUmd1QTBVoziqA9vMfuN5MCPknCI3Rg1p-ikK3nuB086w_k28aArO27E3GJUyOWEtuyoKxDECVsFtIffBh8uOd-c5IA3jy7hoqRscB8?purpose=fullsize)
+
+![Dex 编辑 | MT管理器](https://images.openai.com/static-rsc-4/oC-udXKOR_0Go6Og4f_C517ZR7_zolWPGwnmVtEbD3HaGhOMBg9mrN-kRiwMps0iB236cytDemJCYiMlDJWNaE6tz4S_2OPyzKukrTPGS_GAgQwEfOfc9kvZaB7RjzB4QpChQgdgPNp_fvO5UYAxFSLzS4v0lSbzBHjnlE989WS0eTG3lISyPbdBvCnWx6eP?purpose=fullsize)
+
+![Dex 编辑 | MT管理器](https://images.openai.com/static-rsc-4/X4itePWUEs3oQK35UovnMg-DylVnzdFuJneoPn94hk4TOwTl-pt_NnlrHF4JPx42dn644t-YDVSkiFM751rOs0rLgzyfwFD1x5yOhSMGw-J1eT-nh0RurMXGoxUr4aJDez-LI9no55pbT40NoGqWEHPuMHXzE3len6uZ7okpWW9oNz4xbXL9zmqHHXnS_0pu?purpose=fullsize)
+
+![](https://images.openai.com/static-rsc-4/7qHExY_xK1KbWs92Ix9-jL1a29UuiBnm7H19Y7c1Y9ZpEafsneUyYWQETwA_V4KaUaDpyiCks2kuCb3Z8mrPrYXWQuLq3feCzlRb0T8Z_DDgc3xaisbD5d5Wiqa2sraFCldOGQk_CTTPdeWqEmrdCdQWZaRmB0G_OAylUuxebmy2sYApCN8mY1ItUxlojUbF?purpose=fullsize)
+
+![MT Manager Mod APK 最新バージョンをダウンロード | PureMods](https://images.openai.com/static-rsc-4/IhEgehpVLHjJTBH7shBqKcu0YRoyCaHnIO-LWQwt6yv7lIXgmaC0feiJr4NGO__H6fFkrXkJyLJ_oYpTIbkuSEHTyn5atZihEuidTPGJuKbT9EMuCbjKI0AmuOa43ndlNM4kxpq1qItDNcGjQFFLkbu0zxggjkPB9uKt72_2sPUiEhW6mI_bKJQpwiiQe7Cg?purpose=fullsize)
+
+![关于拼多多以图搜图的探索和分析-CSDN博客](https://images.openai.com/static-rsc-4/bRekohn5NaICc0kpwaxMgrBXHkkKbwWqZDjBMbZOAk7_cLzQ2lZeYGzgIhlN3qoEe6GiJzzfQOUtUgr37K8m2ODfz9ys68QmfPSabf9iFNO7hV8GiEFBxbGKK6DIKACDbweyWAPsISWXJT3CYqb72Fhc_51Ta3bfnf4RKIiKGw0UjqbLakhTKp5M0d7vlxBD?purpose=fullsize)
+
+![android逆向奇技淫巧三：MT管理器替代android killer修改和重新编译smail代码/frida hook 更改so层代码 - 第七子007 - 博客园](https://images.openai.com/static-rsc-4/E_lOYchPc_m_9Da3SyNHyvCCRT8Kd-0RFkNNsmXduRRm751kJIE_JBZ2VRb30hYtMdHHjpITMMOMbpu76PMpkfN5tp4X8ByDyYy4XhmYt9W4K2tfxP4MrSWmoe9etoME7MktSGddfmxuK7a9iOQn7IQLIwT-WIF_zF720laPnx-T9AnFbXR2BDccblVaJINZ?purpose=fullsize)
+
+![Beginners guide to reverse engineering with Android apps | by Niloy Chandra | Apr, 2026 | Medium](https://images.openai.com/static-rsc-4/t_rbN7FAKhn91b43rCVglcMuP6X18Fnd9Cbqm2AJ7Ea_U2_CWFg0JPzFZm2uqwke6bry2x6K3BZ4p9LlRbGnlgbmc5sfV4KEqMY8EWe5wfe-PYsY03gbMTgEZ5RLvs3QxeqWh23ZanNRtM8uLOlhpoU_jpMt6beUXXO30Qx-CtpzRKlWv2utIfL4_rT8RfP3?purpose=fullsize)
+
+DEX Plus হলো APK-এর Bytecode নিয়ে কাজ করার অংশ।
+
+### DEX Open করলে
+
+```text
+classes.dex
+    ↓
+DEX Parser
+    ↓
+Package Tree
+    ↓
+Class List
+    ↓
+Class Details
+    ↓
+Method / Field
+    ↓
+Smali Editor
+```
+
+### Class List
+
+প্রতিটি Class-এর মধ্যে:
+
+* Class Name
+
+* Package
+
+* Superclass
+
+* Interfaces
+
+* Fields
+
+* Methods
+
+* Inner Classes
+
+### Class-এ Tap করলে
+
+Class Details বা সংশ্লিষ্ট Member List খুলবে।
+
+সেখানে:
+
+* Field List
+
+* Method List
+
+* Class Information
+
+* Search/Reference Tools
+
+* সংশ্লিষ্ট Code Navigation
+
+### Method-এ Tap করলে
+
+Smali Editor খুলবে।
+
+একটি Smali Method-এর উদাহরণ:
+
+```smali
+.method public example()V
+    .locals 1
+
+    const-string v0, "Hello"
+
+    return-void
+.end method
+```
+
+### Smali Editor-এর Layout
+
+| Zone           | কাজ                           |
+| -------------- | ----------------------------- |
+| Editor Toolbar | Save, Search, More            |
+| Code Area      | Smali Instructions            |
+| Syntax Colors  | Instruction/Keyword Highlight |
+| Cursor         | Editing Position              |
+| Selection      | Code Select                   |
+| Search Result  | Matching Location             |
+
+### DEX Search Tools
+
+* Search Class
+
+* Search Method
+
+* Search Field
+
+* Search String
+
+* Search Instruction
+
+* Cross Reference
+
+* Method Reference
+
+* Class Reference
+
+### Dex-to-Java
+
+সমর্থিত Decompiler ব্যবহার করে DEX-এর Code-কে Java-সদৃশ Source হিসেবে দেখা যায়।
+
+তবে Decompiled Java মূল Source Code নয়। Obfuscation, Compiler Optimization এবং Missing Debug Information-এর কারণে কিছু নাম বা Structure হারিয়ে যেতে পারে।
+
+### Advanced DEX Tools
+
+* Smali2Java
+
+* Method Flowchart
+
+* Class Comparison
+
+* DEX Comparison
+
+* String Decoding
+
+* Method Reference
+
+* Inner Class Selection
+
+এগুলোর কিছু VIP-নির্ভর। Telegram +1
+
+### ৫.৫ ARSC Editor
+
+![VIP 介绍 | MT管理器](https://images.openai.com/static-rsc-4/Qpo_xKlkGcsEuhtVNpcw2WnD_0ESHMJeIf-AQcdSCDA8yiedZujIw_l8HZL-csHhMt7zcQGQ6utRy0H-qgfsm1A_3ObvEkzgOZLC-KrxlSM0T6l5UQLFMdKjI-NhBpSrQifYUrMX2XQKfWv_H1LMTRwhsgmtg8NaZ2MovNnwELYKnwVwPAzf0XacABmoiiPf?purpose=fullsize)
+
+এটি Resource Table Editor।
+
+`resources.arsc` খুললে Resource-এর বিভিন্ন Category দেখা যায়।
+
+সম্ভাব্য Structure:
+
+```text
+resources.arsc
+    |
+    ├── Packages
+    ├── Types
+    ├── Configurations
+    ├── Resource IDs
+    └── Resource Values
+```
+
+### String Editing
+
+ধরুন:
+
+```text
+app_name = My Application
+welcome = Welcome
+login = Login
+```
+
+এখানে String নির্বাচন করে Value পরিবর্তন করা যায়।
+
+### Language Resource
+
+একাধিক Language থাকলে আলাদা Configuration দেখা যেতে পারে।
+
+* Default
+
+* English
+
+* Bengali
+
+* Other Languages
+
+### Resource Search
+
+* String Key
+
+* String Value
+
+* Resource ID
+
+* Package
+
+* Resource Type
+
+### ARSC++ / Advanced Resource Tools
+
+* Resource Decoding
+
+* Resource Naming
+
+* Resource Editing
+
+* Resource Comparison
+
+* Add Resource Values
+
+* Resource Table Operations
+
+কোন Advanced Operation কোন Version/VIP-এ উপলব্ধ, তা পরীক্ষা করতে হবে।
+
+### ৫.৬ Image / Drawable / 9-Patch Editor
+
+APK-এর `res/drawable` এবং সংশ্লিষ্ট Directory-তে Image Resource থাকে।
+
+Image Editor/Viewer-এ:
+
+* Preview
+
+* Zoom
+
+* Rotate
+
+* Image Details
+
+* Replace
+
+* Save
+
+9-patch Image-এর ক্ষেত্রে Stretch Region এবং Content Region গুরুত্বপূর্ণ। Developer Release Notes-এ 9-patch Region-এর Code Editing সুবিধার উল্লেখ রয়েছে। APKMirror
+
+### ৫.৭ APK Rebuild ও Sign
+
+এটি সম্পূর্ণ APK Editing-এর শেষ ধাপ।
+
+```mermaid
+
+flowchart TD
+    A["Edit APK Contents"] --> B["Save Changes"]
+    B --> C["Rebuild Resources / DEX"]
+    C --> D["Create APK"]
+    D --> E["Validate Output"]
+    E --> F["Signing Options"]
+    F --> G["Select Key / Scheme"]
+    G --> H["Sign"]
+    H --> I["Verify Certificate"]
+    I --> J["Install / Test"]
+```
+
+Signing Screen-এ প্রয়োজন হতে পারে:
+
+* Signing Key
+
+* Key Alias
+
+* Password
+
+* V1
+
+* V2
+
+* Other supported scheme options
+
+* Output File
+
+নিজের অ্যাপের ক্ষেত্রে নিজের Keystore ব্যবহার করতে হবে। অন্য Developer-এর Private Key না থাকলে তার আগের Signature ধরে রাখা সম্ভব নয়।
+
+### ৬. Text Editor – সম্পূর্ণ Screen ও Tools
+
+![Xml 编辑 | MT管理器](https://images.openai.com/static-rsc-4/7YQ4heH4eiQ7EVEWBo4AFDDumitfFh22d9f539kFHkLnEjYC_pwr622KOqzI5fA4Y2btpX8D32SAl6tkcvLSXOEuj_y2rcu67e2ozuuTTdKFe1aQRDKsTcfLy6rEA-tTr_Ml1m_hsvLoCvscL89YOY-kaot_GAW2o7gJFKjK5dbPlyOWGXMZPBPFdnUkUHCY?purpose=fullsize)
+
+MT Manager-এর Text Editor শুধু TXT ফাইল লেখার জন্য নয়। এটি Code Editor হিসেবেও কাজ করে।
+
+### ৬.১ Editor Screen Layout
+
+```text
+┌──────────────────────────────┐
+│ ←  config.xml       Save  ⋮  │
+├──────────────────────────────┤
+│                              │
+│  1  <?xml version="1.0"?>    │
+│  2  <resources>              │
+│  3      <string name="app">  │
+│  4          My App           │
+│  5      </string>            │
+│  6  </resources>             │
+│                              │
+│                              │
+├──────────────────────────────┤
+│ Floating Editing Toolbar    │
+└──────────────────────────────┘
+```
+
+এটি একটি Conceptual Editor Layout।
+
+### ৬.২ Editor Toolbar
+
+| অপশন      | কাজ                  |
+| --------- | -------------------- |
+| Back      | Editor থেকে বের হওয়া |
+| File Name | Current File         |
+| Save      | Save Changes         |
+| Undo      | আগের পরিবর্তন ফেরত   |
+| Redo      | Undo ফিরিয়ে দেওয়া    |
+| Search    | শব্দ খোঁজা           |
+| Replace   | শব্দ পরিবর্তন        |
+| More      | অতিরিক্ত Tools       |
+
+### ৬.৩ More Menu-এর ভিতরে প্রয়োজনীয় Tools
+
+* Find
+
+* Replace
+
+* Go to Line
+
+* Select All
+
+* Copy
+
+* Paste
+
+* Cut
+
+* Undo
+
+* Redo
+
+* Encoding
+
+* Word Wrap
+
+* Syntax Highlight
+
+* Formatting
+
+* Minify
+
+* Preview
+
+* File Information
+
+কোনগুলো সরাসরি Menu-তে থাকবে আর কোনগুলো Floating Toolbar-এ থাকবে, সেটি Mode ও Version অনুযায়ী পরিবর্তিত হতে পারে।
+
+### ৬.৪ Syntax Highlighting
+
+ফাইলের Extension বা নির্বাচিত Language অনুযায়ী Syntax Highlighting কাজ করে।
+
+সমর্থিত বা প্রাসঙ্গিক Language:
+
+* XML
+
+* JSON
+
+* HTML
+
+* CSS
+
+* JavaScript
+
+* Java
+
+* Kotlin
+
+* Smali
+
+* Python
+
+* Markdown
+
+* অন্যান্য Custom Syntax
+
+উদাহরণ:
+
+Syntax Highlight Example
+
+XML
+
+1 <resources>
+
+2 <string name="app_name"\>
+
+3 My App
+
+4 </string>
+
+5 </resources>
+
+### ৬.৫ Find / Replace
+
+Find Screen:
+
+* Search Input
+
+* Previous
+
+* Next
+
+* Match Case
+
+* Regex
+
+* Search Direction
+
+* Result Count
+
+Replace Screen:
+
+* Find Text
+
+* Replace Text
+
+* Replace Current
+
+* Replace All
+
+* Preview
+
+### ৬.৬ Encoding System
+
+Encoding পরিবর্তন করার সুবিধা গুরুত্বপূর্ণ।
+
+* UTF-8
+
+* UTF-16
+
+* UTF-16LE
+
+* UTF-16BE
+
+* Other Supported Encodings
+
+ভুল Encoding-এ Save করলে বাংলা বা অন্যান্য Unicode লেখা নষ্ট হতে পারে।
+
+### ৬.৭ Markdown Editor ও Preview
+
+Developer-এর 2.26.10 Release Notes-এ Markdown Preview, Automatic Page Size এবং Custom Line Spacing-এর কথা উল্লেখ আছে।
+
+এখানে:
+
+* Markdown Source
+
+* Preview Mode
+
+* Heading Rendering
+
+* List Rendering
+
+* Code Block
+
+* Document Layout
+
+* Line Spacing
+
+* Page Size
+
+এগুলো Text Editor-কে Document Reader হিসেবেও ব্যবহার করতে সাহায্য করে। Telegram
+
+### ৬.৮ HTML Editor ও Preview
+
+HTML ফাইলের ক্ষেত্রে আলাদা Workflow:
+
+```text
+HTML File
+    |
+    ├── Edit Directly
+    |
+    └── Preview
+          |
+          ├── Search
+          ├── Select File
+          ├── Root Directory
+          └── Web Content
+```
+
+HTML Preview-এ CSS/JavaScript/JSON Formatting-এর সুবিধা এবং Network Storage থেকে HTML/MHTML Preview করার সুবিধাও প্রকাশিত Release Notes-এ আছে। Telegram
+
+### ৭. HEX Editor ও HEX Comparator
+
+![MT Manager - Powerful file manager and apk editor - 2.26.7 | XenVn.Com](https://images.openai.com/static-rsc-4/OKY6ODt8DsWZXF90VHmjpXB1wVK1av3cqGkBswGyIELdMkH98G5SzNa99xhd5S9pRbhb8KQzoyD3a73vUA0qAbfy6mX_-pZq-fUggZq1AIir2l2tLWJRpKo7UbIfkNngqWelTZ9tGfzfmRIWVIs-FS7r66ZEsFKbnGZ0FzcqZPeGYQ8L6zGp7zeSH0YTDLgP?purpose=fullsize)
+
+### ৭.১ HEX Editor Screen
+
+একটি Binary File খুললে Hexadecimal Data দেখা যায়।
+
+```text
+OFFSET       HEX DATA              ASCII
+00000000     4D 5A 90 00 03 00     MZ....
+00000006     04 00 00 00  FF FF    ........
+0000000C     B8 00 00 00 00 00     ........
+```
+
+প্রধান অংশ:
+
+* Offset Column
+
+* Hex Byte Column
+
+* ASCII Representation
+
+* Cursor Position
+
+* Search
+
+* Edit
+
+* Save
+
+* Go to Offset
+
+### ৭.২ HEX Editor-এর Action
+
+| Action       | কাজ                        |
+| ------------ | -------------------------- |
+| Tap Byte     | Byte নির্বাচন              |
+| Edit         | Byte পরিবর্তন              |
+| Search       | Hex Pattern খোঁজা          |
+| Go to Offset | নির্দিষ্ট Position         |
+| Save         | Binary Save                |
+| Copy         | Byte Copy                  |
+| Compare      | অন্য Binary-এর সঙ্গে তুলনা |
+
+### ৭.৩ HEX Comparator
+
+এটি Version 2.26.11-এর Developer Release Notes-এ নতুন Feature হিসেবে প্রকাশিত।
+
+ব্যবহারের ধাপ:
+
+* দুটি File নির্বাচন করুন।
+
+* প্রথম File Long Press করে Selection Mode চালু করুন।
+
+* দ্বিতীয় File নির্বাচন করুন।
+
+* File Menu খুলুন।
+
+* `HEX Compare` নির্বাচন করুন।
+
+* Comparator Screen খুলবে।
+
+![](https://images.openai.com/static-rsc-4/HxiGPxvBbOEU71fkSs4soTeRmHK6Ef-khF3wBf2vATcJxKiUw2nJ4a1tHfp4R4leFTzoEs3e7OfnD3k_jxOnp-C8VgCdaMpX8Y3V0TzImkTIxvSvkAeoZA7xj7jTK6_G4-MeuM2wII6C2MJw3l-dKMEOJ-xenS-ocWNOM5-l3myeYbDI8JxvWhg4CDjCCJUv?purpose=fullsize)
+
+এখানে:
+
+* দুই File-এর Hex Data
+
+* Byte Difference
+
+* Matching Position
+
+* Difference Navigation
+
+* Simultaneous Editing
+
+থাকে। Telegram
+
+### ৮. Archive Manager – সম্পূর্ণ Menu ও System
+
+![MT管理器官方正版免费下载安装-MT管理器2026最新版本下载 v2.26.2安卓版 - 3322软件站](https://images.openai.com/static-rsc-4/W0XYf8u7HC7Yn2F-nCv8AZQFoGXX7rWw3lSvy64NqTdAOqYs502M9mtl0p0zawGAO1Fut1sFfP8hdjTb53Xp7tnjxmJkwOItCFgSrGJQSydeuGuino2dHv_5lEtbqRut2iC1QCEOL8B4TkNEoMLlM-OICiwRERltjlGUHeRfwpd30zgTLbwDfW3NEYh3BHLa?purpose=fullsize)
+
+### ৮.১ Archive Open
+
+ZIP বা 7Z-এ Tap করলে Archive Browser খোলে।
+
+```text
+backup.zip
+│
+├── Android/
+├── Documents/
+├── Images/
+├── config.xml
+└── backup.json
+```
+
+Archive-এর ভিতরে ফাইল দেখার জন্য Extract করা সবসময় প্রয়োজন হয় না।
+
+### ৮.২ Archive-এর File-এ Tap
+
+* Folder → Folder Open
+
+* TXT → Text Viewer/Editor
+
+* XML → XML/Text Editor
+
+* Image → Image Viewer
+
+* APK → APK Handler
+
+* Other → Open With
+
+Archive-এর ভেতরের File Editing-এর পরে Archive Update/Save করার প্রয়োজন হতে পারে।
+
+### ৮.৩ Extract
+
+![Ứng dụng RAR: Giải nén, đọc file nén rar, winrar | Link tải free, cách sử dụng](https://images.openai.com/static-rsc-4/_b0KmQO9QWMa8U4i0CwbQZSuhiuc8FAgV21x7i_RiAl2LiyjkOLDmvOLYdWZhLfHzPxrwXwILl1QD2-3ychTe92M6y3r-LaGON1Rqb-9ZSfTFug5cu6M61s9ygVT91O_-KKvz0GBhzzyyqX1XfUQ5YNdKF4-4VBBf9_vChSlC18tJD6WY2qT6LC1ktBvzDgQ?purpose=fullsize)
+
+Extract Dialog-এ:
+
+* Destination Path
+
+* Selected Files
+
+* Extract All
+
+* Extract Selected
+
+* Overwrite
+
+* Skip Existing
+
+* Rename Conflict
+
+* Password (যদি দরকার হয়)
+
+* Start
+
+### ৮.৪ Compress
+
+![MT管理器使用教程 - 七匣子](https://images.openai.com/static-rsc-4/7JSZOYW3ZYtFXHCkdMbExzGcoxiIC1u7TvAU2ew7GqzUjSRDGUnpGs9jmTnOKf-XjJlFpRIYrPfH9S94JKmpHdgTBZsnnU8takHqeab32dJrqbgkWsq2wK_FiUt3eiKWxGif8_s2E6BEDF2evu4iHg3qgo2a0Q3fevJEV4oXdLO0yooKJQ8uL8BIyqKMKIw9?purpose=fullsize)
+
+Compress Screen-এ প্রয়োজনীয় Settings:
+
+| Setting           | কাজ                 |
+| ----------------- | ------------------- |
+| Archive Name      | Archive নাম         |
+| Format            | ZIP / 7Z ইত্যাদি    |
+| Compression Level | Compression Quality |
+| Password          | Encryption          |
+| Split Volume      | ভাগ করে Archive     |
+| Destination       | কোথায় Save হবে      |
+| Start             | Compression শুরু    |
+
+### ৮.৫ Supported Archive Format
+
+প্রকাশিত Feature Overview ও Release Notes অনুযায়ী:
+
+* ZIP
+
+* 7Z
+
+* TAR
+
+* GZIP
+
+* BZIP2
+
+* XZ
+
+* ZSTD
+
+* LZ4
+
+* RAR Extraction
+
+* Split Archives
+
+* OTA `payload.bin`
+
+সব Format-এ Create এবং Extract—দুটিই সমানভাবে সমর্থিত নয়। যেমন RAR Extraction এবং ZIP Creation আলাদা Capability। MT Manager +1
+
+### ৮.৬ Archive Integrity Test
+
+Archive খুলে উপরের More Menu থেকে Integrity Test চালানো যায়।
+
+Workflow:
+
+```text
+Open Archive
+   ↓
+More Menu
+   ↓
+Test Archive
+   ↓
+Read & Verify Entries
+   ↓
+Result
+```
+
+এতে Archive-এর Data Corruption বা Read Error পরীক্ষা করা যায়।
+
+### ৮.৭ Multi-volume Archive
+
+বড় Archive ছোট ছোট অংশে ভাগ করা যায়।
+
+উদাহরণ:
+
+```text
+backup.7z.001
+backup.7z.002
+backup.7z.003
+```
+
+সব প্রয়োজনীয় অংশ একই জায়গায় রেখে Extraction করতে হয়।
+
+### ৯. Network Storage – সম্পূর্ণ Connection System
+
+![注入文件提供器 | MT管理器](https://images.openai.com/static-rsc-4/gZmKL9fBOaIEkw1IxPeLoRqHVSPKtZaAzbfiKIYlUFN4gIfBYYY_tTBz6p4rAYmmV9cFlkMMKrmDPdJxmETyDzr49joK_dJhzOX-6pxs02dxn-QKoGl2xUs4mPTvUlK4pUxxYw-KJUMVE37xpY5Q84d2GoXLUA11pJXQWsooRl0poSqudCQnfDve8Br7-Vo1?purpose=fullsize)
+
+Network Storage দিয়ে নিজের ফোনের বাইরে থাকা Storage Access করা যায়।
+
+### ৯.১ Connection Manager
+
+প্রথমে Network Storage খুললে Saved Connection List আসে।
+
+সেখানে সাধারণত:
+
+* Add Connection
+
+* Edit
+
+* Delete
+
+* Connect
+
+* Disconnect
+
+* Group Management
+
+### ৯.২ SMB
+
+SMB Connection Form:
+
+```text
+Connection Name
+Server Address
+Port
+Share Name
+Username
+Password
+Domain (optional)
+```
+
+তারপর Connect।
+
+### ৯.৩ FTP
+
+```text
+Name
+Host
+Port
+Username
+Password
+Connection Mode
+```
+
+FTP Encryption ছাড়া ব্যবহার করলে Password ও Data নিরাপদ নাও থাকতে পারে। তাই নিরাপদ পরিবেশে SFTP বা HTTPS-ভিত্তিক সমাধান অগ্রাধিকার দেওয়া ভালো।
+
+### ৯.৪ SFTP
+
+```text
+Name
+Host
+Port
+Username
+Password / Key
+Remote Path
+```
+
+SFTP হলো SSH-ভিত্তিক Secure File Transfer।
+
+### ৯.৫ WebDAV
+
+```text
+Name
+Server URL
+Username
+Password
+Remote Directory
+```
+
+Custom User Agent-সহ কিছু Advanced Configuration থাকতে পারে।
+
+### ৯.৬ Remote File Management
+
+একটি Remote Folder-কে একটি Pane-এ এবং Local Folder-কে অন্য Pane-এ খুললে:
+
+* Copy
+
+* Move
+
+* Sync
+
+* Browse
+
+* Media Streaming
+
+করা যায়। MT Manager
+
+### ১০. Image, Audio, Video ও Other Viewers
+
+এই অংশ আগের বিশ্লেষণে যথেষ্ট বিস্তারিত ছিল না।
+
+### ১০.১ Image Viewer
+
+![Game Reverse Engineering Tools Analysis and Solutions](https://images.openai.com/static-rsc-4/1GJbSOlK1r6iNTqvg5abZHl-WHBSYsLsBlO8inTzQQLqyt0OdWmu5gkOBV4uYAkEg5JKOXAsJ2Bj3YsPDdW1kvnHJ2z6PeaeGXg5pcArQFL40FgLSJnWm2ny4PdpcbKdD7lYCzBLlEGTp3HydX1VDqrfvesF_cS-bJS_8a-gLyIsc2z2TTdO76VLePo7JRvW?purpose=fullsize)
+
+Image Open করলে:
+
+* Fullscreen Preview
+
+* Zoom In/Out
+
+* Two-finger Rotate
+
+* Swipe Next/Previous
+
+* Image Details
+
+* EXIF Information
+
+* Save
+
+* Share
+
+2026 সালের 2.26.10 Release Notes-এ Vertical Continuous Browsing, Video Cover Display এবং High-resolution Image Loading Improvement-এর কথা রয়েছে। Telegram
+
+### ১০.২ Audio Player
+
+![MY FIRST STORYの「花」-0714-という曲について｜XXUX(読み方:ゆー)](https://images.openai.com/static-rsc-4/ZyVJr6wUv7h_htdHxqynmsJ4HcPSfu2ahOExq30Z5kdbfVt_fnVVGUPmyP_hvlJDMAeZKPz1lNqCItneBMJ9yjAHJaeWXBxj4st4evl6r02h4-PhP57IjTicsi0gDfiDSvm2uGUjgklp1p6aaTGAmTaq-wsHxOB_NUGl3atu1bvBf-WhCccTyfhLeYO3XS1C?purpose=fullsize)
+
+Player-এর সাধারণ অংশ:
+
+* Album Art
+
+* Track Name
+
+* Play/Pause
+
+* Previous/Next
+
+* Seek Bar
+
+* Playback Time
+
+* Playlist
+
+* Background Playback
+
+* Sleep Timer
+
+Album Art Long Press করে Full-screen View এবং Menu থেকে File Save করার সুবিধাও 2.26.11 Release Notes-এ এসেছে।
+
+### ১০.৩ Video Player
+
+![Why MX Player Pro having low colours on HDR10 vide... - Samsung Members](https://images.openai.com/static-rsc-4/EXTsAho-2Ex9rvM2H5JFLHzxwWLGHPWBofGg0LJ0M20Ut-qHefBf3N8Jyrlu4hap_TGFXmOfllOl2TWdDpXX2cIzJrT6cvgdpWziXGTdsK2-Po7fkmlhGZJVuXW8EUlhQYsDynYyyZsveK4ChsRiO_TI00B9SzoXyKh4o4W6xnVGY7UWo8EoFPXbotmWf-vE?purpose=fullsize)
+
+সম্ভাব্য Player Controls:
+
+* Play/Pause
+
+* Seek
+
+* Timeline
+
+* Volume
+
+* Fullscreen
+
+* Orientation
+
+* Subtitle
+
+* Audio Track
+
+* Playback Speed
+
+* Scheduled Shutdown
+
+সব Video Format ও Codec একইভাবে চলবে, এমন নিশ্চয়তা নেই।
+
+### ১০.৪ Font / Document Preview
+
+ফাইলের Type অনুযায়ী Font বা Document Viewer ব্যবহার করা যায়।
+
+* Font Preview
+
+* HTML Preview
+
+* Markdown Preview
+
+* Text Preview
+
+* Image Metadata
+
+* File Details
+
+### ১১. নতুন Advanced Features – 2.26.10, 2.26.11 ও 2.26.12
+
+এই অংশটি গুরুত্বপূর্ণ, কারণ আগের উত্তরে নতুন Features বাদ পড়েছিল।
+
+Developer Release Notes যাচাইকৃত
+
+### ১১.১ UI Analysis
+
+2.26.11-এ UI Analysis Feature যোগ হয়েছে।
+
+এর কাজ:
+
+* Activity Logging
+
+* Layout Inspection
+
+অর্থাৎ Android অ্যাপের UI-তে কী Activity চলছে এবং Layout-এর Structure কী, তা বিশ্লেষণ করার Tool।
+
+এটি সাধারণ File Browser নয়; এটি UI Inspection Tool।
+
+### ১১.২ MCP Service
+
+MCP Service হলো External AI/Automation Client-এর সঙ্গে MT Manager-এর Tool Interface।
+
+![Using an MCP server with Google Antigravity and Gemini CLI for Android development | by Andrea Bresolin | Medium](https://images.openai.com/static-rsc-4/8rW5i7___9wdSIRUbFCUsd1fy7e0g0IDP7jViwqSI96ujrsgUibRPiVuFbDdcr-SMGA6cHkOHLTY--an_6AKLJgH4BRh-GejzBIuqeOo4x8q5JMvXbRgs2mwgVvLE4D97Cq7x1qQVEbQNgsJRp5Km6YiDjKvB407KrKGtDOu7x_2p_WDMlyJheSwTQEfZMnd?purpose=fullsize)
+
+প্রকাশিত Features:
+
+* ZIP View
+
+* ZIP Create
+
+* ZIP Modify
+
+* ZIP Extract
+
+* APK Analysis
+
+* APK Modification
+
+* Resource Operations
+
+* Real-time Logging
+
+* Installed App List
+
+* File Transfer
+
+* Path Permission
+
+* Token Authentication
+
+### ১১.৩ SQLite Editor – 2.26.12
+
+এটি নতুন গুরুত্বপূর্ণ Feature।
+
+![SQLite Editor Master - APK Download for Android | Aptoide](https://images.openai.com/static-rsc-4/yw19_IOeVKAdVGkxH2yAn1qONbb7H9NjBsT9_jPgy2RwxFZL9CddtOJfkqbR8gMxiQxjwF3T2EeqaVGNXpiEHEvLkJNwDDg58uWRmN9CkinGuuA83VfW8UGjH8FoCvWUsmMHF_U-Uy1aa2gMMoJ1Fmm9Sx0aCs-icewtjpjpaedHc-2NSfpsfqds0PFeUTRl?purpose=fullsize)
+
+SQLite Database File খুলে:
+
+* Database Browser
+
+* Table List
+
+* Table Data
+
+* Row Information
+
+* Database Editing
+
+করা যায়।
+
+Developer-এর 2.26.12 Release Note অনুযায়ী Non-VIP User-রা এটি চেষ্টা করতে পারে, কিন্তু পরিবর্তন Save করতে পারে না। Telegram
+
+### ১১.৪ File Quick Transfer – 2.26.12
+
+দুটি MT Manager Instance একই LAN-এ থাকলে এক ফোন থেকে অন্য ফোনে File Transfer করার সুবিধা যোগ হয়েছে।
+
+Workflow:
+
+```text
+Phone A                   Phone B
+   |                         |
+MT Manager                MT Manager
+   |                         |
+Share File                Receive
+   |                         |
+Local Network Transfer
+   |                         |
+Transfer Completed
+```
+
+Release Notes-এ File Menu-এর Long Press Share থেকে Sending Method-এর উল্লেখ রয়েছে।
+
+### ১১.৫ Text Quick Transfer
+
+Text Editor-এর Floating Menu থেকে Text দ্রুত অন্য MT Manager Instance-এ পাঠানোর সুবিধা।
+
+এটি File Transfer Feature-এর সঙ্গে একই Settings ব্যবহার করে।
+
+### ১১.৬ MCP Tools Configuration
+
+2.26.12-এ MCP Settings-এর ভিতরে Tools Page যোগ হয়েছে।
+
+এখানে বিভিন্ন MCP Tool Enable/Disable করার ব্যবস্থা রয়েছে।
+
+উদাহরণ:
+
+* Device Information
+
+* Text Search/Replace
+
+* HEX Search/Replace
+
+* APK Modification Session Diff
+
+* ZIP Operations
+
+* File Operations
+
+### ১১.৭ HTTP Remote Management
+
+![MT Manager APK Download for Android Free](https://images.openai.com/static-rsc-4/dh2T2tJYk11EuxTco3vBE3F-uM_2ZHusQ2tHxFHWsZSET8Rhu1GIxugd9eSxLnEJdSmpz64GQrmktg92z8t7-iyAyVif4jfA3hyr17kV5qIxJO6ZFrAUUKE7p3YwWYz3M-Ou-8SfYdhrkWHBT5eSwFyue7avSYko27TCfuoQgCrtcwUNe2vNUfnnTOce1qZX?purpose=fullsize)
+
+এটি দিয়ে ফোনের File Browser অন্য ডিভাইসের Browser থেকে ব্যবহার করা যায়।
+
+প্রধান কাজ:
+
+* Remote File Browsing
+
+* File Download
+
+* File Upload
+
+* File Operations
+
+* Bookmarks
+
+* Clipboard Operations
+
+* Theme Colors
+
+* Operation Help
+
+* Device Management
+
+Remote Access চালু করলে Authentication ও Access Permission সঠিকভাবে সেট করা জরুরি।
+
+### ১১.৮ Terminal
+
+Terminal Emulator-এ Command চালানোর সুবিধা রয়েছে।
+
+* Command Input
+
+* Output
+
+* History
+
+* Custom Font
+
+* Shell Interaction
+
+Root Command চালাতে হলে Root Permission প্রয়োজন।
+
+### ১১.৯ UI Analysis ও MCP-এর মধ্যে পার্থক্য
+
+| Feature     | কাজ                                |
+| ----------- | ---------------------------------- |
+| UI Analysis | অ্যাপের Activity/Layout পর্যবেক্ষণ |
+| MCP         | External Automation Tool Interface |
+| HTTP Remote | Browser থেকে File Management       |
+| Terminal    | সরাসরি Shell Command               |
+
+এগুলো চারটি আলাদা System। একটিকে আরেকটির বিকল্প ভাবা যাবে না। Telegram
+
+### ১২. Settings – প্রতিটি সেটিংসের বিস্তারিত কাঠামো
+
+![MT管理器 2.18.1 修复已知bug _ 酷库博客](https://images.openai.com/static-rsc-4/sChrps-NX5LhkplfB7gBp_2sbgfjCpY7Xns1cQV_cjhv2hEpoSTC9azLXnTP_S4RRTxHDfwVBfmOzTkFs2MJ4GEOUTQCalIqYQWcHXrkh_unQlqrRl8NFK5DOeOEttyo1igbyqpFiPOYlGcWqRNKM_2HNECpZTWM5Wdx9MSaPx1-zeqq-MGPsKNY1qu29Cd-?purpose=fullsize)
+
+Settings হলো অ্যাপের আচরণ, Design, Editor এবং File Management নিয়ন্ত্রণের জায়গা।
+
+নিচে Settings-এর একটি পূর্ণাঙ্গ Functional Breakdown দেওয়া হলো। সব Submenu-র সঠিক নাম ও অবস্থান প্রতিটি Version-এ একই নাও হতে পারে।
+
+### ১২.১ General Settings
+
+| Setting               | কাজ                         |
+| --------------------- | --------------------------- |
+| Language              | অ্যাপের ভাষা                |
+| Theme                 | Light / Dark / System       |
+| Startup Directory     | চালুর সময় কোন Folder খুলবে  |
+| Confirm Before Delete | Delete Confirmation         |
+| Show Hidden Files     | Hidden Files                |
+| Default Sort          | File Sorting                |
+| Bookmark Position     | Bookmark-এর অবস্থান         |
+| History               | Navigation History          |
+| Recent Files          | Recent Access               |
+| File Associations     | কোন File কোন Editor-এ খুলবে |
+
+### ১২.২ File Manager Settings
+
+* Single / Dual Window
+
+* File List Display
+
+* Show File Size
+
+* Show Modified Date
+
+* Show Hidden Files
+
+* Show Thumbnail
+
+* Sort by Name
+
+* Sort by Size
+
+* Sort by Date
+
+* Sort by Extension
+
+* Ascending / Descending
+
+* Folder First
+
+* Bookmark Bar
+
+* Tab Behaviour
+
+* Default Open Handler
+
+### ১২.৩ Text Editor Settings
+
+* Font Size
+
+* Font Family
+
+* Line Spacing
+
+* Line Number
+
+* Word Wrap
+
+* Auto Indentation
+
+* Syntax Highlighting
+
+* Encoding
+
+* Tab Width
+
+* Search Behaviour
+
+* Auto Save-related Behaviour
+
+* Large File Page Size
+
+* Markdown Layout
+
+### ১২.৪ APK Settings
+
+* APK Opening Behaviour
+
+* APK Processing Options
+
+* Resource Decoding
+
+* Signing Configuration
+
+* Certificate Information
+
+* Build Behaviour
+
+* Installation Method
+
+### ১২.৫ Archive Settings
+
+* Default Format
+
+* Compression Level
+
+* Default Destination
+
+* Password Handling
+
+* Overwrite Behaviour
+
+* Split Volume
+
+* Extraction Behaviour
+
+### ১২.৬ Network Settings
+
+* Saved Connections
+
+* Connection Timeout
+
+* Authentication
+
+* Remote Storage
+
+* Sync Options
+
+* HTTP Service
+
+* FTP Service
+
+### ১২.৭ Theme ও Appearance
+
+* Light Theme
+
+* Dark Theme
+
+* System Theme
+
+* Accent/Color Preferences যেখানে উপলব্ধ
+
+* File List Density
+
+* Editor Colors
+
+### ১২.৮ Plugin Center
+
+![Download MT Manager APK v2.14.5 Clone mod for Android · Appteka](https://images.openai.com/static-rsc-4/29J5qLOpDBujIOowgsx_3B7rydeaZDE2U2VE_2M_wzVedDau9E4zkZuiM0XJVRd4l536AhSnggGdZ1g0WASV257g2xD0ZeBkvbXhUeiE_89nQlJcPtJOBkQ9MWDrZbSK9SiIskUNAny2vlwXOhbvUmRHTY5XIWSFSNXCnVhzhh1bKQr5fNEDeMPpi9lAEzNd?purpose=fullsize)
+
+Plugin Center-এর কাজ:
+
+* Plugin List
+
+* Plugin Details
+
+* Plugin Download
+
+* Plugin Install
+
+* Plugin Update
+
+* Plugin Enable/Disable
+
+* Plugin Management
+
+Plugin ইনস্টল করার আগে Source এবং Permission যাচাই করা উচিত।
+
+### ১৩. VIP এবং Free System
+
+MT Manager-এর VIP System-এ Free এবং Paid সুবিধা আলাদা।
+
+পুরোনো Developer-published VIP তালিকা এবং নতুন Version-এর Release Notes মিলিয়ে নিচের বিষয়গুলো পাওয়া যায়।
+
+| Feature               | Access                    |
+| --------------------- | ------------------------- |
+| Basic File Manager    | Core                      |
+| Basic File Operations | Core                      |
+| Basic APK Browser     | Core                      |
+| Text Editing          | Core                      |
+| Archive Operations    | Core                      |
+| Advanced DEX Tools    | কিছু VIP                  |
+| Smali2Java            | VIP তালিকাভুক্ত           |
+| ARSC Editor+          | VIP তালিকাভুক্ত           |
+| Advanced Comparisons  | VIP তালিকাভুক্ত           |
+| Plugin Features       | VIP তালিকাভুক্ত           |
+| Cloud Backup          | VIP তালিকাভুক্ত           |
+| Advanced Hex Editing  | VIP তালিকাভুক্ত           |
+| JKS Creation          | VIP তালিকাভুক্ত           |
+| SQLite Editing        | 2.26.12-এ Save সীমাবদ্ধতা |
+
+VIP-এর Feature ও Entitlement সময়ের সঙ্গে বদলাতে পারে। তাই কোনো একটি পুরোনো তালিকাকে চূড়ান্ত ধরে নেওয়া ঠিক হবে না। Telegram +1
+
+### ১৪. Design System – সাইজ, Position, Spacing ও Icon
+
+এবার UI Design-এর মাপ নিয়ে বিস্তারিত বলছি।
+
+এখানে MT Manager-এর হুবহু Source Measurement পাওয়া যায়নি। তাই নিচেরগুলো হলো Original App-এর Compact Utility Design অনুকরণে একটি Android Reference Specification।
+
+### ১৪.১ Screen Measurement
+
+360dp × 800dp Screen ধরে:
+
+Screen Reference
+
+360 × 800dp
+
+Status Bar · 24dp
+
+Top Toolbar · 48–56dp
+
+Path / Bookmark Area
+
+LEFT
+
+File Window
+
+RIGHT
+
+File Window
+
+Bottom Action Area · 48–56dp
+
+Navigation / System Area
+
+একটি Reference Layout, Original MT Manager-এর পরিমাপ করা Screenshot নয়।
+
+### ১৪.২ Component Sizes
+
+| Component            | Suggested Size |
+| -------------------- | -------------- |
+| Top Toolbar          | 48–56dp        |
+| Toolbar Icon         | 22–24dp        |
+| File Icon            | 22–28dp        |
+| File Row             | 40–52dp        |
+| Path Bar             | 32–40dp        |
+| Bottom Action Bar    | 48–56dp        |
+| Dialog Padding       | 16dp           |
+| Dialog Button Height | 40–48dp        |
+| Search Input         | 44–48dp        |
+| Text Editor Font     | 12–16sp        |
+| Normal UI Font       | 13–15sp        |
+| Dialog Title         | 18–20sp        |
+
+### ১৪.৩ Icon Design
+
+File Type অনুযায়ী Icon:
+
+Folder
+
+APK
+
+ZIP
+
+XML
+
+TXT
+
+Image
+
+Audio
+
+Video
+
+Database
+
+JSON
+
+Script
+
+Unknown
+
+### ১৪.৪ Dialog Design
+
+প্রতিটি Dialog-এ নিচের বিষয়গুলো থাকা উচিত:
+
+* Clear Title
+
+* প্রয়োজনীয় Input
+
+* Option Description
+
+* Validation Message
+
+* Primary Action
+
+* Secondary Action
+
+* Cancel
+
+* Progress/Error Feedback
+
+Dialog-এর ডিজাইন Utility-focused হওয়া উচিত। অপ্রয়োজনীয় 3D Animation, অতিরিক্ত Shadow বা বড় Illustration না রাখাই ভালো।
+
+### ১৫. MT Manager-এর সম্পূর্ণ Engine Architecture
+
+এখন সব ফিচারকে একসঙ্গে যুক্ত করলে অ্যাপের ভিতরের Software Architecture কেমন হওয়া উচিত, তা দেখা যাক।
+
+```mermaid
+
+flowchart TB
+    A["MT Manager Application"] --> B["UI Layer"]
+    B --> C["Navigation Controller"]
+    B --> D["File Interaction"]
+    B --> E["Editor Controller"]
+    B --> F["Tool Controller"]
+
+    C --> G["Dual Pane Engine"]
+    D --> H["File System Engine"]
+    D --> I["Selection Engine"]
+
+    E --> J["Text Editor Engine"]
+    E --> K["XML / AXML Engine"]
+    E --> L["HEX Engine"]
+    E --> M["DEX / Smali Engine"]
+
+    F --> N["APK Engine"]
+    F --> O["ARSC Engine"]
+    F --> P["Archive Engine"]
+    F --> Q["Signing Engine"]
+    F --> R["Compare Engine"]
+
+    B --> S["Network Engine"]
+    B --> T["Settings / Account"]
+
+    S --> U["SMB / FTP / SFTP / WebDAV"]
+    T --> V["Plugin / VIP / MCP"]
+
+    H --> W["Storage API"]
+    N --> X["APK Parser / Rebuilder"]
+    Q --> Y["Signature Verification"]
+```
+
+### ১৫.১ Engine-by-Engine Breakdown
+
+| Engine            | ভিতরের দায়িত্ব        |
+| ----------------- | --------------------- |
+| File Engine       | Directory Read/Write  |
+| Navigation Engine | Path & Tabs           |
+| Dual Pane Engine  | দুই Window            |
+| Search Engine     | File/Text Search      |
+| Selection Engine  | Multi Select          |
+| Archive Engine    | Compression           |
+| APK Engine        | APK Structure         |
+| DEX Engine        | Bytecode              |
+| Smali Engine      | Smali Parsing         |
+| XML Engine        | XML/AXML              |
+| ARSC Engine       | Resource Table        |
+| HEX Engine        | Binary Editing        |
+| Compare Engine    | Difference Detection  |
+| Signing Engine    | APK Signature         |
+| Network Engine    | Remote Protocol       |
+| Media Engine      | Image/Audio/Video     |
+| Database Engine   | SQLite                |
+| Terminal Engine   | Shell Commands        |
+| Plugin Engine     | Extensions            |
+| MCP Engine        | AI Tool Integration   |
+| Permission Engine | Storage/Root/Shizuku  |
+| Task Engine       | Background Operations |
+| Error Engine      | Recovery              |
+
+### ১৫.২ Recommended Technical Libraries
+
+নিজে এমন অ্যাপ বানাতে চাইলে নিচের Technology ব্যবহার করা যায়।
+
+| Technology      | কাজ                     |
+| --------------- | ----------------------- |
+| Kotlin          | Main Language           |
+| Android SDK     | Android Platform        |
+| Java NIO        | File Operations         |
+| SAF             | Storage Access          |
+| Apktool         | APK Resource Processing |
+| dexlib2         | DEX Parsing             |
+| smali/baksmali  | Smali                   |
+| apksig          | APK Signing             |
+| SQLite          | Database                |
+| Room            | Local Database          |
+| Coroutines      | Background Work         |
+| WorkManager     | Long-running Work       |
+| 7-Zip Libraries | Archive                 |
+| SSH Libraries   | SFTP                    |
+| SMB Libraries   | Network Storage         |
+| Custom Views    | Editor UI               |
+
+এগুলো MT Manager-এর নিশ্চিত Internal Libraries নয়; একই ধরনের অ্যাপ তৈরির জন্য উপযুক্ত প্রযুক্তির উদাহরণ।
+
+### ১৬. Android Permission ও Root System
+
+Android Version অনুযায়ী Storage Access আলাদা।
+
+| Android Version | Storage Behaviour                           |
+| --------------- | ------------------------------------------- |
+| Android 5–9     | তুলনামূলক বিস্তৃত Storage Access            |
+| Android 10      | Scoped Storage Transition                   |
+| Android 11–12   | All Files Access                            |
+| Android 13–14   | আরও কঠোর Directory Restrictions             |
+| Android 15–16   | Storage Policy ও Compatibility Restrictions |
+
+বিশেষ করে:
+
+* `/storage/emulated/0` — সাধারণ User Storage।
+
+* `/Android/data` — Restricted Access।
+
+* `/Android/obb` — Restricted Access।
+
+* `/data/data` — সাধারণত Root ছাড়া Access করা যায় না।
+
+* `/system` — Protected System Directory।
+
+### Root ও Shizuku
+
+দুটি আলাদা ব্যবস্থা।
+
+Root:
+
+* Elevated System Access
+
+* Protected Files
+
+* Ownership/Permission Operations
+
+* System Partition Access (Device অনুযায়ী)
+
+Shizuku:
+
+* ADB-ভিত্তিক Elevated API Access
+
+* নির্দিষ্ট System Service-এর অনুমোদিত ব্যবহার
+
+* Root ছাড়াই কিছু Restricted Operation
+
+সব Shizuku Operation Root-এর সমান নয়। MT Manager
+
+### ১৭. সম্পূর্ণ Feature Master Checklist
+
+এখানে MT Manager-এর মতো একটি অ্যাপের বাস্তবায়নের জন্য সব প্রধান Feature একত্র করেছি।
+
+### Master Implementation Checklist
+
+নিজের অগ্রগতি যাচাই করুন
+
+0/108
+
+1. File Manager
+
+0 / 19 completed
+
+Dual Pane
+
+Single Pane
+
+Directory Browser
+
+Tabs
+
+Bookmarks
+
+History
+
+Copy
+
+Move
+
+Delete
+
+Rename
+
+Batch Rename
+
+Multi Select
+
+Search
+
+Sort
+
+Filter
+
+Properties
+
+Recycle Bin
+
+Folder Compare
+
+File Compare
+
+2. APK & Android
+
+0 / 19 completed
+
+APK Browser
+
+APK Information
+
+Installed App Extraction
+
+Manifest Editor
+
+AXML Editor
+
+DEX Browser
+
+Smali Editor
+
+Java Decompiler
+
+Method Search
+
+Field Search
+
+Cross Reference
+
+ARSC Editor
+
+Resource Search
+
+Resource Translation
+
+Image Replacement
+
+APK Rebuild
+
+APK Signing
+
+Certificate Verification
+
+Split APK Handling
+
+3. Editors
+
+0 / 20 completed
+
+Text Editor
+
+XML Editor
+
+JSON Editor
+
+HTML Editor
+
+CSS Editor
+
+JavaScript Editor
+
+Kotlin Editor
+
+Python Editor
+
+Markdown Editor
+
+Syntax Highlighting
+
+Find & Replace
+
+Regex
+
+Undo/Redo
+
+Encoding
+
+Line Numbers
+
+Formatting
+
+Minification
+
+Preview
+
+HEX Editor
+
+HEX Compare
+
+4. Archives
+
+0 / 14 completed
+
+ZIP
+
+7Z
+
+RAR Extraction
+
+TAR
+
+GZIP
+
+BZIP2
+
+XZ
+
+ZSTD
+
+LZ4
+
+Split Archives
+
+Password Archives
+
+Extract Selected
+
+Integrity Test
+
+OTA payload.bin
+
+5. Network & System
+
+0 / 13 completed
+
+SMB
+
+FTP
+
+SFTP
+
+WebDAV
+
+Remote HTTP Management
+
+Folder Sync
+
+Root Access
+
+Shizuku
+
+Terminal
+
+Plugin Center
+
+MCP Service
+
+File Quick Transfer
+
+Text Quick Transfer
+
+6. Media & Database
+
+0 / 11 completed
+
+Image Viewer
+
+EXIF Information
+
+Image Browser
+
+Audio Player
+
+Video Player
+
+Subtitle Support
+
+Audio Track Selection
+
+Markdown Preview
+
+HTML Preview
+
+SQLite Editor
+
+Font Preview
+
+7. Settings & Security
+
+0 / 12 completed
+
+Light/Dark/System Theme
+
+File List Settings
+
+Editor Settings
+
+Archive Settings
+
+Network Settings
+
+Permission Manager
+
+Keystore Handling
+
+Signing Verification
+
+Plugin Permissions
+
+MCP Token
+
+Path Permissions
+
+Error Recovery
+
+Reset All
+
+### ১৮. কোন ফিচার আগে তৈরি করতে হবে?
+
+সব ফিচার একসঙ্গে তৈরি করতে গেলে Architecture জটিল হবে। তাই Development Order:
+
+| Phase | কাজ                               |
+| ----- | --------------------------------- |
+| 1     | Main UI + Navigation              |
+| 2     | Dual Pane File Manager            |
+| 3     | Copy/Move/Delete/Search           |
+| 4     | Archive Engine                    |
+| 5     | Text/XML/HEX Editor               |
+| 6     | APK Browser                       |
+| 7     | Manifest / ARSC                   |
+| 8     | DEX / Smali                       |
+| 9     | APK Rebuild / Sign                |
+| 10    | Compare Engine                    |
+| 11    | Network Storage                   |
+| 12    | Root / Shizuku                    |
+| 13    | SQLite / Media                    |
+| 14    | Plugin / Terminal                 |
+| 15    | HTTP / MCP                        |
+| 16    | Security / Testing / Optimization |
+
+প্রতিটি Phase-এ বাস্তব File দিয়ে পরীক্ষা করতে হবে। শুধু Screen তৈরি করলেই Phase Complete হবে না।
+
+### ১৯. এই বিশ্লেষণে গুরুত্বপূর্ণ নতুন তথ্য ও সীমাবদ্ধতা
+
+একটি Version বিষয় পরিষ্কার করছি।
+
+Developer-এর Telegram Release Notes-এ 2.26.12-এর উল্লেখ রয়েছে। সেখানে SQLite Editor, LAN File Quick Transfer, Text Quick Transfer, MCP Tools এবং HTTP Remote Management-এর উন্নতির কথা আছে। তাই 2.26.11-কে বর্তমান সর্বশেষ ধরে নেওয়া ঠিক হবে না। Telegram
+
+এছাড়া:
+
+* Official Release Notes-এ Feature যোগ হওয়ার তথ্য পাওয়া যায়।
+
+* Official Feature Overview-এ মূল Toolset-এর বর্ণনা পাওয়া যায়।
+
+* কিন্তু প্রতিটি Dialog-এর হুবহু Pixel Size, প্রতিটি Menu-এর নির্দিষ্ট ক্রম এবং সব Screen-এর প্রতিটি Button-এর সম্পূর্ণ Interactive Map প্রকাশিত নয়।
+
+* সেজন্য যেখানে সঠিক UI Capture পাওয়া যায়নি, সেখানে আমি Reference Layout দিয়েছি, নিশ্চিত Original Layout বলিনি।
+
+### ২০. যাচাই করার জন্য সবচেয়ে গুরুত্বপূর্ণ রিসোর্স
+
+![Descargar MT Manager 2.26.4 para Android - Filehippo.com](https://images.openai.com/static-rsc-4/WeZafYnNcdg_NgvZ2qfwrWuJw6pg87Gi_es2s0r8uYEjdsICB4CjKHyyW2W638zSpnicT34ibPg_rIccEaWiPDnwWOmfBMyg7o4jVwkP56SY1TCJPOwzogiZb-QbA1-dFkBuaFqRZiwrGmt2o--eFMNH8R6NuPtY_yf7DxL021W2RMtDppIMwybfNyfmT1eR?purpose=fullsize)
+
+MT Manager Official
+
+Developer: Bin
+
+[Official Download Website](https://mt.cc/download?utm_source=chatgpt.com)
+
+Official Developer Release Notes
+
+Version updates and new features
+
+[Open Official Telegram Channel](https://t.me/s/mtmanager?utm_source=chatgpt.com)
+
+Feature & Workflow Overview
+
+File Manager, APK, Archive, Network ও Editors
+
+[Open Feature Documentation](https://mtmanager.app/?utm_source=chatgpt.com)
+
+### আমার চূড়ান্ত সিদ্ধান্ত
+
+MT Manager-এর সম্পূর্ণ System-কে ৭টি বড় অংশে ধরতে হবে:
+
+* File Management: Dual Pane, Copy, Move, Search, Bookmark, Tabs।
+
+* Android Package Engineering: APK, DEX, Smali, ARSC, XML, Signing।
+
+* Code & Binary Editing: Text, XML, HEX, Java, Markdown, SQLite।
+
+* Compression: ZIP, 7Z, TAR, RAR Extraction, Split Archive।
+
+* Connectivity: SMB, FTP, SFTP, WebDAV, HTTP Remote।
+
+* Automation: Plugins, Terminal, MCP, File Transfer।
+
+* System Integration: Root, Shizuku, Permissions, Security।
+
+এটাই MT Manager-এর একটি বিস্তৃত Functional ও Technical Blueprint।
+
+আরও নির্ভুলভাবে প্রতিটি বাটনের আসল অবস্থান, Menu-এর ক্রম এবং কোন ক্লিকের পরে ঠিক কোন Dialog আসে তা জানতে হলে নির্দিষ্ট MT Manager APK Version-এর বাস্তব Screen Recording বা Screenshot ধরে Screen-by-Screen Inspection করতে হবে। শুধু Public Release Notes থেকে অপ্রকাশিত UI-র বিবরণ নিশ্চিত করা যায় না।
+
+আপনি MT Manager-এর নিজের ফোনে ব্যবহৃত Version-এর Home Screen, More Menu, Sidebar এবং Settings-এর Screenshot দিলে আমি সেগুলোর ওপর ভিত্তি করে পরবর্তী ধাপে প্রতিটি জায়গার সুনির্দিষ্ট UI Map, Click Flow এবং Dialog Specification তৈরি করতে পারব।

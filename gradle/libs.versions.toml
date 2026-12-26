@@ -42,6 +42,13 @@ credentials = "1.5.0"
 googleid = "1.1.1"
 documentfile = "1.0.1"
 smali = "3.0.9"
+commonsCompress = "1.27.1"
+tukaaniXz = "1.10"
+jsch = "0.2.21"
+shizuku = "13.1.5"
+junrar = "7.5.5"
+aircompressor = "0.27"
+smbj = "0.13.0"
 
 
 [libraries]
@@ -101,6 +108,14 @@ android-tools-dexlib2 = { group = "com.android.tools.smali", name = "smali-dexli
 android-tools-smali = { group = "com.android.tools.smali", name = "smali", version.ref = "smali" }
 android-tools-baksmali = { group = "com.android.tools.smali", name = "smali-baksmali", version.ref = "smali" }
 android-tools-apksig = { group = "com.android.tools.build", name = "apksig", version.ref = "agp" }
+commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
+tukaani-xz = { group = "org.tukaani", name = "xz", version.ref = "tukaaniXz" }
+mwiede-jsch = { group = "com.github.mwiede", name = "jsch", version.ref = "jsch" }
+shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
+shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
+junrar = { group = "com.github.junrar", name = "junrar", version.ref = "junrar" }
+aircompressor = { group = "io.airlift", name = "aircompressor", version.ref = "aircompressor" }
+smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
 
 
 [plugins]

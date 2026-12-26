@@ -937,17 +937,16 @@ private fun SplitMergerPane(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(splitApps, key = { it.packageName }) { app ->
-                            val rowInteraction = remember { MutableInteractionSource() }
+                            val rowInteraction = remember(app.packageName) { MutableInteractionSource() }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .mtPressScale(rowInteraction, pressedScale = 0.97f)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(extras.surface)
                                     .border(0.8.dp, extras.border, RoundedCornerShape(12.dp))
                                     .clickable(
                                         interactionSource = rowInteraction,
-                                        indication = null
+                                        indication = androidx.compose.foundation.LocalIndication.current
                                     ) {
                                         showInstalledPicker = false
                                         onLoadInstalledAppSplits(app)

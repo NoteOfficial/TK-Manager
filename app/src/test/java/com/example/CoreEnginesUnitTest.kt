@@ -700,4 +700,72 @@ class CoreEnginesUnitTest {
         }
         return dest
     }
+
+    @Test
+    fun `testArchiveIntegrity validates healthy corrupted and missing archives`() {
+        val missing = ZipArchiveEngine.testArchiveIntegrity(File(tempFolder.root, "nonexistent.zip").absolutePath)
+        assertFalse(missing.valid)
+        assertTrue(missing.summary.contains("not found", ignoreCase = true))
+
+        val goodZip = File(tempFolder.root, "healthy.zip")
+        ZipOutputStream(FileOutputStream(goodZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("alpha.txt"))
+            zos.write("ApkSplit integrity payload 123".toByteArray(StandardCharsets.UTF_8))
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("nested/beta.txt"))
+            zos.write("বাংলা ইউনিকোড পরীক্ষা".toByteArray(StandardCharsets.UTF_8))
+            zos.closeEntry()
+        }
+        val goodReport = ZipArchiveEngine.testArchiveIntegrity(goodZip.absolutePath)
+        assertTrue(goodReport.valid)
+        assertEquals(2, goodReport.checkedFiles)
+        assertTrue(goodReport.corruptedEntries.isEmpty())
+
+        // Corrupt a byte inside a STORED zip entry to deterministically verify CRC32 detection
+        val storedZip = File(tempFolder.root, "corrupt.zip")
+        val payload = "ApkSplit integrity payload 123".toByteArray(StandardCharsets.UTF_8)
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value
+        ZipOutputStream(FileOutputStream(storedZip)).use { zos ->
+            val e = ZipEntry("payload.txt").apply {
+                method = ZipEntry.STORED
+                size = payload.size.toLong()
+                compressedSize = payload.size.toLong()
+                this.crc = crc
+            }
+            zos.putNextEntry(e)
+            zos.write(payload)
+            zos.closeEntry()
+        }
+        val raw = storedZip.readBytes()
+        val idx = raw.indices.first { i ->
+            i + payload.size <= raw.size && payload.indices.all { raw[i + it] == payload[it] }
+        }
+        raw[idx] = 'X'.code.toByte()
+        storedZip.writeBytes(raw)
+        val badReport = ZipArchiveEngine.testArchiveIntegrity(storedZip.absolutePath)
+        assertFalse(badReport.valid)
+        assertTrue(badReport.corruptedEntries.any { it.contains("CRC mismatch") })
+    }
+
+    @Test
+    fun `renameEntryOrFolder renames real zip entry and preserves content`() {
+        val zipFile = File(tempFolder.root, "rename_test.zip")
+        ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+            zos.putNextEntry(ZipEntry("dir/old_name.txt"))
+            zos.write("hello rename".toByteArray(StandardCharsets.UTF_8))
+            zos.closeEntry()
+        }
+        val res = ZipArchiveEngine.renameEntryOrFolder(
+            zipFile.absolutePath,
+            "dir/old_name.txt",
+            "new_name.txt",
+            false,
+            false
+        )
+        assertTrue(res.success)
+        val entries = ZipArchiveEngine.listArchiveEntries(zipFile.absolutePath)
+        assertTrue(entries.valid)
+        assertFalse(entries.entries.any { it.name == "dir/old_name.txt" })
+        assertTrue(entries.entries.any { it.name == "dir/new_name.txt" })
+    }
 }

@@ -76,8 +76,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.launch
@@ -545,21 +548,23 @@ fun HtmlPreviewModal(
         if (isMarkdown) renderMarkdownToHtml(activeContent, extras.isDark) else activeContent
     }
 
-    val siblingFiles = remember(activeRootDir) {
-        runCatching {
-            File(activeRootDir).listFiles()
-                ?.filter {
-                    it.isFile && (
-                        it.name.endsWith(".html", true) ||
-                            it.name.endsWith(".htm", true) ||
-                            it.name.endsWith(".md", true) ||
-                            it.name.endsWith(".markdown", true) ||
-                            it.name.endsWith(".svg", true)
-                        )
-                }
-                ?.sortedBy { it.name.lowercase(Locale.US) }
-                .orEmpty()
-        }.getOrDefault(emptyList())
+    val siblingFiles by produceState(initialValue = emptyList<File>(), key1 = activeRootDir) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                File(activeRootDir).listFiles()
+                    ?.filter {
+                        it.isFile && (
+                            it.name.endsWith(".html", true) ||
+                                it.name.endsWith(".htm", true) ||
+                                it.name.endsWith(".md", true) ||
+                                it.name.endsWith(".markdown", true) ||
+                                it.name.endsWith(".svg", true)
+                            )
+                    }
+                    ?.sortedBy { it.name.lowercase(Locale.US) }
+                    .orEmpty()
+            }.getOrDefault(emptyList())
+        }
     }
 
     val rootChoices = remember(activeFilePath) {

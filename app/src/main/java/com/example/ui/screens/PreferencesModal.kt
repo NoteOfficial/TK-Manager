@@ -296,19 +296,134 @@ fun PreferencesModal(
                         }
                     }
 
-                    // 5. App Security & Permissions Summary
+                    // 5. App Security & Vault Hardening
                     item {
-                        PrefGroupCard(title = strings.prefOptionalPermissions) {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        var pinEnabled by remember { mutableStateOf(com.example.security.AppLockGuard.isPinEnabled(ctx)) }
+                        var showPinSetupDialog by remember { mutableStateOf(false) }
+                        var pinDraft by remember { mutableStateOf("") }
+                        var pinConfirm by remember { mutableStateOf("") }
+                        var pinError by remember { mutableStateOf<String?>(null) }
+
+                        PrefGroupCard(title = "Security & Credential Vault") {
+                            PrefToggleRow(
+                                label = "Block screenshots & recents preview (FLAG_SECURE)",
+                                checked = prefs.screenSecureEnabled,
+                                onCheckedChange = { c -> onUpdatePrefs { it.copy(screenSecureEnabled = c) } }
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        pinDraft = ""
+                                        pinConfirm = ""
+                                        pinError = null
+                                        showPinSetupDialog = true
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("prefs_set_pin_btn")
+                                ) {
+                                    Text(
+                                        if (pinEnabled) "Change App PIN" else "Enable App PIN",
+                                        color = extras.background,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                if (pinEnabled) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            com.example.security.AppLockGuard.clearPin(ctx)
+                                            pinEnabled = false
+                                            android.widget.Toast.makeText(ctx, "App PIN lock disabled", android.widget.Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.height(48.dp).testTag("prefs_clear_pin_btn")
+                                    ) {
+                                        Text("Disable", fontSize = 11.5.sp)
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val cleared = com.example.core.NetworkStorageEngine.clearKnownHosts(ctx)
+                                    android.widget.Toast.makeText(
+                                        ctx,
+                                        "Cleared $cleared pinned SSH host key(s)",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                },
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("prefs_reset_ssh_hosts_btn")
+                            ) {
+                                Text("Reset Pinned SSH Host Keys (TOFU)", fontSize = 11.5.sp)
+                            }
                             Text(
-                                text = "Accessibility Service and Overlay permissions are not used in this build for safer device installation.",
+                                text = "Active safeguards: Hardware-backed Keystore AES-256-GCM password vault • SSH host-key pinning • HTTPS-only WebDAV with XXE protection • FTP command-character guard • PBKDF2-SHA256 PIN lock.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = extras.successGlow
                             )
                             Text(
-                                text = "Only local file management and standard package installer intents are used.",
-                                fontSize = 11.5.sp,
+                                text = "Accessibility Service and Overlay permissions are not used in this build.",
+                                fontSize = 11.sp,
                                 color = extras.textMuted
                             )
+                        }
+
+                        if (showPinSetupDialog) {
+                            com.example.ui.components.Neon3DGlassDialog(
+                                title = if (pinEnabled) "Change App PIN" else "Enable App PIN Lock",
+                                subtitle = "Salted PBKDF2-HMAC-SHA256 • 4–12 digits",
+                                onDismiss = { showPinSetupDialog = false }
+                            ) {
+                                OutlinedTextField(
+                                    value = pinDraft,
+                                    onValueChange = { if (it.length <= 12) pinDraft = it.filter(Char::isDigit) },
+                                    label = { Text("New PIN (4–12 digits)") },
+                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("prefs_pin_input")
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = pinConfirm,
+                                    onValueChange = { if (it.length <= 12) pinConfirm = it.filter(Char::isDigit) },
+                                    label = { Text("Confirm PIN") },
+                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("prefs_pin_confirm_input")
+                                )
+                                if (pinError != null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(pinError.orEmpty(), fontSize = 11.5.sp, color = extras.warningGlow)
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { showPinSetupDialog = false },
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) { Text("Cancel") }
+                                    Button(
+                                        onClick = {
+                                            when {
+                                                pinDraft.length < 4 -> pinError = "PIN must be at least 4 digits."
+                                                pinDraft != pinConfirm -> pinError = "PINs do not match."
+                                                com.example.security.AppLockGuard.setPin(ctx, pinDraft) -> {
+                                                    pinEnabled = true
+                                                    showPinSetupDialog = false
+                                                    android.widget.Toast.makeText(ctx, "App PIN lock enabled", android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                                else -> pinError = "Unable to save PIN."
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = extras.primaryGlow),
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("prefs_pin_save_btn")
+                                    ) {
+                                        Text("Save PIN", color = extras.background, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -403,6 +403,25 @@ class TkEngineController(
         }
     }
 
+    private fun isArchiveTextExtension(lower: String): Boolean {
+        return lower.endsWith(".txt") || lower.endsWith(".json") || lower.endsWith(".html") ||
+            lower.endsWith(".htm") || lower.endsWith(".md") || lower.endsWith(".markdown") ||
+            lower.endsWith(".properties") || lower.endsWith(".mf") || lower.endsWith(".sf") ||
+            lower.endsWith(".js") || lower.endsWith(".ts") || lower.endsWith(".css") ||
+            lower.endsWith(".lua") || lower.endsWith(".aly") || lower.endsWith(".smali") ||
+            lower.endsWith(".yaml") || lower.endsWith(".yml") || lower.endsWith(".csv") ||
+            lower.endsWith(".ini") || lower.endsWith(".cfg") || lower.endsWith(".sql") ||
+            lower.endsWith(".pro") || lower.endsWith(".sh") || lower.endsWith(".svg") ||
+            lower.endsWith(".gradle") || lower.endsWith(".kts") || lower.endsWith(".java") ||
+            lower.endsWith(".kt") || lower.endsWith(".py") || lower.endsWith(".php") ||
+            lower.endsWith(".log") || lower.endsWith(".version")
+    }
+
+    private fun isBinaryAxml(bytes: ByteArray): Boolean {
+        return bytes.size >= 4 && bytes[0] == 0x03.toByte() && bytes[1] == 0x00.toByte() &&
+            bytes[2] == 0x08.toByte() && bytes[3] == 0x00.toByte()
+    }
+
     fun openApkEntryInBufferEditor(apkPath: String, entryName: String) {
         val existingIdx = _state.value.openBuffers.indexOfFirst { it.apkPath == apkPath && it.apkEntryName == entryName }
         if (existingIdx >= 0) {
@@ -415,37 +434,51 @@ class TkEngineController(
                 runCatching {
                     val bytes = ZipArchiveEngine.readArchiveEntryBytes(apkPath, entryName, 8 * 1024 * 1024)
                     val lower = entryName.lowercase(Locale.US)
+                    val archiveName = File(apkPath).name
+                    val entryTitle = File(entryName).name
                     when {
                         lower == "androidmanifest.xml" || lower.endsWith(".xml") -> {
-                            val parsed = AxmlParser.parse(bytes)
-                            TextBufferTab(
-                                id = "apk:$apkPath:$entryName",
-                                title = File(entryName).name,
-                                subtitle = "${File(apkPath).name} • AXML",
-                                kind = EditorKind.AXML,
-                                content = if (parsed.valid) parsed.xmlText else formatHex(bytes),
-                                apkPath = apkPath,
-                                apkEntryName = entryName,
-                                editable = entryName == "AndroidManifest.xml" && parsed.valid
-                            )
+                            if (isBinaryAxml(bytes)) {
+                                val parsed = AxmlParser.parse(bytes)
+                                TextBufferTab(
+                                    id = "apk:$apkPath:$entryName",
+                                    title = entryTitle,
+                                    subtitle = "$archiveName • AXML",
+                                    kind = EditorKind.AXML,
+                                    content = if (parsed.valid) parsed.xmlText else formatHex(bytes),
+                                    apkPath = apkPath,
+                                    apkEntryName = entryName,
+                                    editable = parsed.valid
+                                )
+                            } else {
+                                TextBufferTab(
+                                    id = "apk:$apkPath:$entryName",
+                                    title = entryTitle,
+                                    subtitle = "$archiveName • XML • ${bytes.size} B",
+                                    kind = EditorKind.CODE,
+                                    content = String(bytes, Charsets.UTF_8),
+                                    apkPath = apkPath,
+                                    apkEntryName = entryName,
+                                    editable = true
+                                )
+                            }
                         }
-                        lower.endsWith(".txt") || lower.endsWith(".json") || lower.endsWith(".html") ||
-                            lower.endsWith(".properties") || lower.endsWith(".mf") || lower.endsWith(".sf") -> {
+                        isArchiveTextExtension(lower) -> {
                             TextBufferTab(
                                 id = "apk:$apkPath:$entryName",
-                                title = File(entryName).name,
-                                subtitle = "${File(apkPath).name} • ${bytes.size} B",
+                                title = entryTitle,
+                                subtitle = "$archiveName • ${bytes.size} B",
                                 kind = EditorKind.CODE,
                                 content = String(bytes, Charsets.UTF_8),
                                 apkPath = apkPath,
                                 apkEntryName = entryName,
-                                editable = false
+                                editable = true
                             )
                         }
                         else -> {
                             TextBufferTab(
                                 id = "apk:$apkPath:$entryName",
-                                title = File(entryName).name,
+                                title = entryTitle,
                                 subtitle = "Hex (${bytes.size} B)",
                                 kind = EditorKind.HEX,
                                 content = formatHex(bytes),
@@ -584,6 +617,10 @@ class TkEngineController(
             onTaskState(vState)
             onPopup(GlassPopupState("Save ${buf.title}", res.message, vState))
             workspaceRepo.logOperation("SAVE_BUFFER", buf.title, res.outputPath, if (res.success) "SUCCESS" else "WARNING_FAIL", res.message)
+            if (res.success && buf.apkPath != null) {
+                if (_state.value.leftVirtualApk?.apkPath == buf.apkPath) refreshVirtualApk(ActivePane.LEFT)
+                if (_state.value.rightVirtualApk?.apkPath == buf.apkPath) refreshVirtualApk(ActivePane.RIGHT)
+            }
             onRefreshPanes()
         }
     }
@@ -615,6 +652,9 @@ class TkEngineController(
             val vState = if (okCount == dirtyBuffers.size) TaskVisualState.SUCCESS else TaskVisualState.WARNING_FAIL
             onTaskState(vState)
             onPopup(GlassPopupState("Save All", "Saved $okCount of ${dirtyBuffers.size} file(s)", vState))
+            val savedApkPaths = dirtyBuffers.filter { it.id in savedIds }.mapNotNull { it.apkPath }.toSet()
+            if (_state.value.leftVirtualApk?.apkPath in savedApkPaths) refreshVirtualApk(ActivePane.LEFT)
+            if (_state.value.rightVirtualApk?.apkPath in savedApkPaths) refreshVirtualApk(ActivePane.RIGHT)
             onRefreshPanes()
         }
     }
@@ -691,8 +731,12 @@ class TkEngineController(
                             val bytes = ZipArchiveEngine.readArchiveEntryBytes(buf.apkPath, buf.apkEntryName, 8 * 1024 * 1024)
                             val lower = buf.apkEntryName.lowercase(Locale.US)
                             if (lower == "androidmanifest.xml" || lower.endsWith(".xml")) {
-                                val parsed = AxmlParser.parse(bytes)
-                                if (parsed.valid) parsed.xmlText else formatHex(bytes)
+                                if (isBinaryAxml(bytes)) {
+                                    val parsed = AxmlParser.parse(bytes)
+                                    if (parsed.valid) parsed.xmlText else formatHex(bytes)
+                                } else {
+                                    String(bytes, Charsets.UTF_8)
+                                }
                             } else if (buf.kind == EditorKind.HEX) {
                                 formatHex(bytes)
                             } else {
@@ -763,17 +807,26 @@ class TkEngineController(
         createBakBackup: Boolean,
         preserveTimestamp: Boolean
     ): WorkspaceStorageEngine.OperationResult {
-        return if (buf.apkPath != null && buf.apkEntryName == "AndroidManifest.xml") {
-            val enc = AxmlEditorEngine.encodeXmlToBinaryAxml(buf.content)
-            if (!enc.success) {
-                WorkspaceStorageEngine.OperationResult(false, "", enc.message, 0, 0L)
-            } else {
-                AxmlEditorEngine.patchEntryInApkWithRollback(buf.apkPath, "AndroidManifest.xml", enc.axmlBytes, createBakBackup)
+        return when {
+            buf.apkPath != null && buf.apkEntryName != null -> {
+                if (buf.kind == EditorKind.AXML) {
+                    val enc = AxmlEditorEngine.encodeXmlToBinaryAxml(buf.content)
+                    if (!enc.success) {
+                        WorkspaceStorageEngine.OperationResult(false, "", enc.message, 0, 0L)
+                    } else {
+                        AxmlEditorEngine.patchEntryInApkWithRollback(buf.apkPath, buf.apkEntryName, enc.axmlBytes, createBakBackup)
+                    }
+                } else if (buf.kind == EditorKind.CODE) {
+                    val rawBytes = buf.content.toByteArray(Charsets.UTF_8)
+                    AxmlEditorEngine.patchEntryInApkWithRollback(buf.apkPath, buf.apkEntryName, rawBytes, createBakBackup)
+                } else {
+                    WorkspaceStorageEngine.OperationResult(false, "", "Buffer is read-only", 0, 0L)
+                }
             }
-        } else if (buf.filePath != null) {
-            WorkspaceStorageEngine.writeTextFile(buf.filePath, buf.content, createBakBackup, preserveTimestamp)
-        } else {
-            WorkspaceStorageEngine.OperationResult(false, "", "Buffer is read-only", 0, 0L)
+            buf.filePath != null -> {
+                WorkspaceStorageEngine.writeTextFile(buf.filePath, buf.content, createBakBackup, preserveTimestamp)
+            }
+            else -> WorkspaceStorageEngine.OperationResult(false, "", "Buffer is read-only", 0, 0L)
         }
     }
 
